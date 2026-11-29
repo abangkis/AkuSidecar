@@ -38,6 +38,21 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  // Older content scripts expect the native reply directly. Opt-in clients
+  // receive that same reply alongside the worker's own categorical observation.
+  let diagnostic = { phase: "broker_admission", outcome: "rejected" };
+  const respond = (value) => reply(message?.includeHelperDiagnostic === true
+    ? { helperReply: value, diagnostic } : value);
+  const recordHelper = (event) => {
+    diagnostic = { phase: event.phase, outcome: event.outcome ?? "pending" };
+    reportHelperEvent(event);
+    if (event.phase === "helper_start" && message.includeHelperDiagnostic === true && sender.documentId) {
+      // Defer notification so the native call retains its original activation timing.
+      void Promise.resolve().then(() => chrome.tabs.sendMessage(sender.tab.id, {
+        type: "AKU_BROWSER_READER_HELPER_STARTED", requestId: event.requestId,
+      }, { documentId: sender.documentId })).catch(() => {});
+    }
+  };
   void (async () => {
     if (!uiSender(sender)) throw new Error("Reader click origin rejected.");
     const tabId = sender.tab.id;
@@ -71,12 +86,12 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     // sendNativeMessage launches a fresh executable for each explicit click.
     // Keep diagnostics free of the native URL and browser capability data.
     const startedAt = performance.now();
-    reportHelperEvent({ requestId: message.requestId, phase: "helper_start" });
+    recordHelper({ requestId: message.requestId, phase: "helper_start" });
     try {
       const result = await chrome.runtime.sendNativeMessage("com.akubrowser.reader_activation", {
         requestId: message.requestId, source: message.source, url: message.url,
       });
-      reportHelperEvent({
+      recordHelper({
         requestId: message.requestId,
         phase: "helper_result",
         outcome: result?.ok === true ? "accepted" : "rejected",
@@ -92,7 +107,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       });
       return result;
     } catch (error) {
-      reportHelperEvent({
+      recordHelper({
         requestId: message.requestId,
         phase: "helper_result",
         outcome: "transport_error",
@@ -100,6 +115,6 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       });
       throw error;
     }
-  })().then(reply, (error) => reply({ ok: false, message: String(error?.message ?? error) }));
+  })().then(respond, (error) => respond({ ok: false, message: String(error?.message ?? error) }));
   return true;
 });

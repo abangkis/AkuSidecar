@@ -14,6 +14,33 @@ if (window === window.top && location.pathname === "/" && !window.__akuReaderBro
     try { return Promise.resolve(chrome.runtime.sendMessage(message)); }
     catch (error) { return Promise.reject(error); }
   };
+  let latestHelper = null;
+  const publishHelper = () => {
+    try {
+      if (latestHelper) window.postMessage({ type: "AKU_BROWSER_READER_HELPER_STATUS", ...latestHelper }, location.origin);
+    } catch { /* Diagnostics must not affect a click or its reply. */ }
+  };
+  chrome.runtime.onMessage?.addListener((message, sender) => {
+    if (sender.id !== chrome.runtime.id || message?.type !== "AKU_BROWSER_READER_HELPER_STARTED"
+        || !latestHelper || latestHelper.requestId !== message.requestId || latestHelper.outcome !== "pending") return;
+    latestHelper = { requestId: message.requestId, phase: "helper_start", outcome: "pending" };
+    publishHelper();
+  });
+  const finishHelper = (requestId, diagnostic) => {
+    if (latestHelper?.requestId !== requestId) return;
+    let phase = latestHelper.phase, outcome = "result_unknown";
+    if (diagnostic?.phase === "helper_result" && ["accepted", "rejected", "transport_error"].includes(diagnostic.outcome)) {
+      phase = "helper_result";
+      outcome = diagnostic.outcome;
+    } else if (diagnostic?.phase === "broker_admission" && diagnostic.outcome === "rejected") {
+      phase = "broker_admission";
+      outcome = "rejected";
+    } else if (phase === "broker_dispatch" && diagnostic?.phase === "broker_dispatch" && diagnostic.outcome === "transport_error") {
+      outcome = "transport_error";
+    }
+    latestHelper = { requestId, phase, outcome };
+    publishHelper();
+  };
   const reportStage = (phase) => window.postMessage({
     type: "AKU_BROWSER_READER_BROKER_DIAGNOSTIC", phase,
     brokerRevision: "listener-first-v1",
@@ -24,7 +51,9 @@ if (window === window.top && location.pathname === "/" && !window.__akuReaderBro
     window.postMessage({ type: "AKU_BROWSER_READER_BROKER_READY" }, location.origin);
   };
   window.addEventListener("message", (event) => {
-    if (event.source === window && event.origin === location.origin && event.data?.type === "AKU_BROWSER_READER_BROKER_PROBE") announceReady();
+    if (event.source !== window || event.origin !== location.origin) return;
+    if (event.data?.type === "AKU_BROWSER_READER_BROKER_PROBE") announceReady();
+    if (event.data?.type === "AKU_BROWSER_GET_READER_HELPER_STATUS") publishHelper();
   });
   document.addEventListener("click", (event) => {
     if (!event.isTrusted || event.defaultPrevented || event.button !== 0 || document.visibilityState !== "visible") return;
@@ -39,8 +68,17 @@ if (window === window.top && location.pathname === "/" && !window.__akuReaderBro
     // direct-child-of-foreground-UI eligibility window.
     link.dataset.akuReaderRequest = requestId;
     const request = { requestId, source, url: link.href };
-    void sendMessage(request).then((reply) => {
+    const response = sendMessage({ ...request, includeHelperDiagnostic: true });
+    latestHelper = { requestId, phase: "broker_dispatch", outcome: "pending" };
+    publishHelper();
+    void response.then((value) => {
+      const wrapped = value != null && Object.hasOwn(value, "helperReply");
+      const reply = wrapped ? value.helperReply : value;
+      finishHelper(requestId, wrapped ? value.diagnostic : null);
       if (!reply?.ok) throw new Error(reply?.message || "Native reader broker failed.");
+    }, (error) => {
+      finishHelper(requestId, { phase: "broker_dispatch", outcome: "transport_error" });
+      throw error;
     }).catch((error) => {
       window.postMessage({ type: "AKU_BROWSER_NATIVE_POST_OPEN_FAILED", requestId, source, message: String(error?.message ?? error) }, location.origin);
     });

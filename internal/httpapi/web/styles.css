@@ -1006,6 +1006,9 @@ h3 { letter-spacing: -0.02em; }
 .settings-row:hover { background: rgba(255,255,255,0.018); }
 .settings-row:focus-within { background: rgba(183,242,108,0.035); box-shadow: 3px 0 0 rgba(183,242,108,0.45) inset; }
 .settings-copy { display: grid; gap: 4px; }
+#reader-helper-fields { margin: 0; }
+#reader-helper-fields dt { color: var(--muted); font-size: 0.8rem; }
+#reader-helper-fields dd { margin: 0 0 4px; overflow-wrap: anywhere; }
 .settings-copy small { color: var(--muted); line-height: 1.4; }
 .settings-row select, .settings-row input[type="text"], .settings-row input[type="number"] { width: 100%; padding: 9px 10px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel-raised); color: var(--text); }
 .settings-row select:disabled, .settings-row input:disabled { color: var(--quiet); opacity: 0.62; }

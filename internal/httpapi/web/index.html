@@ -593,6 +593,17 @@
                   <button id="export-diagnostics" class="primary-button" type="button">Export diagnostics…</button>
                 </div>
               </div>
+              <div class="settings-row">
+                <strong>Latest reader helper</strong>
+                <div id="reader-helper-status" class="settings-copy" role="status" aria-live="polite" aria-atomic="true">
+                  <small id="reader-helper-empty">No request recorded in this tab.</small>
+                  <dl id="reader-helper-fields" hidden>
+                    <dt>Request ID</dt><dd id="reader-helper-id"></dd>
+                    <dt>Phase</dt><dd id="reader-helper-phase"></dd>
+                    <dt>Outcome</dt><dd id="reader-helper-outcome"></dd>
+                  </dl>
+                </div>
+              </div>
               <div id="scroll-trace-controls" class="settings-row hidden">
                 <span class="settings-copy"><strong>Timeline performance trace</strong><small id="scroll-trace-status">Record 30 seconds of timing while scrolling. No post content or URLs are recorded.</small></span>
                 <div class="diagnostics-controls">
@@ -1157,6 +1168,7 @@
     <script src="/diagnostic-state-core.js"></script>
     <script src="/diagnostic-recorder.js"></script>
     <script src="/web-diagnostics.js"></script>
+    <script src="/reader-helper-status.js"></script>
     <script src="/native-post-diagnostics.js?runtime=release-0.9.0-rc.8"></script>
     <script type="module" src="/app.js?runtime=release-0.9.0-rc.8"></script>
     <div id="scroll-trace-banner" class="scroll-trace-banner hidden" role="status">Recording scroll timing · 30 seconds <button id="stop-scroll-trace" type="button">Stop trace</button></div>
