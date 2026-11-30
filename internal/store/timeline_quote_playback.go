@@ -12,7 +12,7 @@ func enrichTimelineQuotePlayback(source domain.Source, previous, current domain.
 	if source != domain.SourceX || previous.EvidenceKey != current.EvidenceKey ||
 		previous.RelationshipType != "quote" || current.RelationshipType != "quote" ||
 		previous.Text != current.Text || !strings.EqualFold(previous.Author, current.Author) ||
-		!sameXQuoteText(previous, current) {
+		!sameXQuoteText(previous, current) || !compatibleXQuoteTimes(previous, current) {
 		return previous
 	}
 	primary := timelineItemPostIdentity(domain.TimelineItem{Source: source, Evidence: &previous})

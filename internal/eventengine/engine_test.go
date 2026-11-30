@@ -121,6 +121,7 @@ func TestUserMergeConstraintPreservesConfirmedInformationNovelty(t *testing.T) {
 	candidate := domain.SemanticCandidate{Alias: "candidate_001", EvidenceKey: "x:luna-pricing"}
 	constraints := map[string]map[string]string{candidate.EvidenceKey: {event.ID: "must_merge"}}
 	novelty := map[string]map[string]string{candidate.EvidenceKey: {event.ID: "material_update"}}
+	applyExactReplayConstraints(constraints, map[string]string{candidate.EvidenceKey: event.ID}, []domain.SemanticEvent{event})
 	reports := resolveReports([]domain.SemanticCandidate{candidate}, nil, []domain.SemanticEvent{event}, domain.SemanticResolution{}, constraints, novelty, 30, domain.DefaultSemanticMergeThreshold)
 	if len(reports) != 1 || reports[0].Event.ID != event.ID || reports[0].Relation != "material_update" || reports[0].Confidence != 1 {
 		t.Fatalf("reports=%+v", reports)

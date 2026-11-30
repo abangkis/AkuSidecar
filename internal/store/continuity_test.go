@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"maps"
 	"strings"
 	"testing"
 
@@ -182,6 +183,47 @@ func TestXQuoteContinuityWithIntermittentParentPermalink(t *testing.T) {
 					t.Fatalf("capture %d got %+v, want %s/%s", i+1, decision, step.status, action)
 				}
 				finishIdentityRun(t, state, run)
+			}
+		})
+	}
+}
+
+func TestXQuoteClockDriftRequiresMatchingNativeIdentityAndContent(t *testing.T) {
+	const parent = "https://x.com/fixture_news/status/2127000000000000001"
+	previous := domain.Block{
+		Permalink: "https://x.com/fixture_author/status/2127000000000000002", ParentPermalink: parent,
+		QuotedPost: map[string]any{
+			"author": "Fixture News", "text": "The appeal process is available.", "permalink": parent,
+			"publishedAt": "2026-11-30T05:05:30.653Z", "presentation": map[string]any{"timestampEstimated": true},
+		},
+	}
+	current := previous
+	current.QuotedPost = maps.Clone(previous.QuotedPost)
+	current.QuotedPost["publishedAt"] = "2026-11-30T04:10:34.355Z"
+	current.QuotedPost["presentation"] = map[string]any{"timestampEstimated": false}
+	if !sameXQuoteContinuityVersion(previous, current) {
+		t.Fatal("a reliable time should supersede the estimate for the same quote")
+	}
+	for _, tt := range []struct {
+		name   string
+		change func(*domain.Block, *domain.Block)
+	}{
+		{"two different reliable timestamps", func(a, _ *domain.Block) { delete(a.QuotedPost, "presentation") }},
+		{"different quote content", func(_, b *domain.Block) { b.QuotedPost["text"] = "The appeal process has closed." }},
+		{"missing quote identity", func(_, b *domain.Block) { b.ParentPermalink = "" }},
+		{"conflicting quote identity", func(_, b *domain.Block) { b.QuotedPost["identityStatus"] = "conflicting_identity" }},
+		{"different quote identity", func(_, b *domain.Block) {
+			b.ParentPermalink = "https://x.com/fixture_news/status/2127000000000000003"
+			b.QuotedPost["permalink"] = b.ParentPermalink
+		}},
+		{"conflicting post identity", func(_, b *domain.Block) { b.PlatformID = "x:status:2127000000000000004" }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			a, b := previous, current
+			a.QuotedPost, b.QuotedPost = maps.Clone(a.QuotedPost), maps.Clone(b.QuotedPost)
+			tt.change(&a, &b)
+			if sameXQuoteContinuityVersion(a, b) {
+				t.Fatal("these observations need an independent evaluation")
 			}
 		})
 	}

@@ -265,7 +265,7 @@ func applyExactReplayConstraints(constraints map[string]map[string]string, exact
 		if constraints[evidenceKey] == nil {
 			constraints[evidenceKey] = map[string]string{}
 		}
-		if constraints[evidenceKey][eventID] == "must_not_merge" {
+		if constraints[evidenceKey][eventID] == "must_not_merge" || constraints[evidenceKey][eventID] == "must_merge" {
 			continue
 		}
 		constraints[evidenceKey][eventID] = "exact_source_replay"

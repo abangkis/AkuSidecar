@@ -93,7 +93,7 @@ func (s *Store) ClassifyContentContinuity(ctx context.Context, run domain.Run, o
 			if !contentChanged && contextChanged && run.Source == domain.SourceX && strings.TrimSpace(block.RelationshipType) == "quote" {
 				priorBlocks, loaded := priorXBlocks[previous.lastRunID]
 				if !loaded {
-					priorBlocks, err = priorXContinuityBlocks(ctx, tx, previous.lastRunID)
+					priorBlocks, err = continuityBlocksForRun(ctx, tx, run.Source, previous.lastRunID)
 					if err != nil {
 						return nil, err
 					}
@@ -168,17 +168,17 @@ func (s *Store) ClassifyContentContinuity(ctx context.Context, run domain.Run, o
 	return decisions, nil
 }
 
-func priorXContinuityBlocks(ctx context.Context, tx *sql.Tx, runID string) (map[string]domain.Block, error) {
-	observations, err := observationsFrom(ctx, tx, runID)
+func continuityBlocksForRun(ctx context.Context, queryer evidenceQueryer, source domain.Source, runID string) (map[string]domain.Block, error) {
+	observations, err := observationsFrom(ctx, queryer, runID)
 	if err != nil {
-		return nil, fmt.Errorf("read prior X quote evidence: %w", err)
+		return nil, err
 	}
 	var snapshots []domain.Snapshot
 	for _, observation := range observations {
 		snapshots = append(snapshots, observation.Snapshots...)
 	}
 	blocks := make(map[string]domain.Block)
-	for _, block := range canonicalContinuityBlocks(domain.Observation{Snapshots: capture.ReconcileSnapshots(domain.SourceX, snapshots)}) {
+	for _, block := range canonicalContinuityBlocks(domain.Observation{Snapshots: capture.ReconcileSnapshots(source, snapshots)}) {
 		blocks[strings.TrimSpace(block.EvidenceKey)] = block
 	}
 	return blocks, nil
@@ -189,7 +189,7 @@ func reconcileXQuoteFingerprint(prior, current domain.Block, stored, observed st
 	currentPost := domain.ContextObjectIdentity(domain.ContextObject{Kind: "post", Permalink: current.Permalink})
 	if priorPost == "" || priorPost != currentPost || strings.TrimSpace(prior.RelationshipType) != "quote" ||
 		continuityContentFingerprint(prior) != continuityContentFingerprint(current) ||
-		!sameXQuoteText(prior, current) {
+		!sameXQuoteContinuityVersion(prior, current) {
 		return "", false
 	}
 	priorLink, priorOK := xQuoteParentID(prior, priorPost)
@@ -234,14 +234,49 @@ func sameXQuoteText(prior, current domain.Block) bool {
 	currentAuthor, _ := current.QuotedPost["author"].(string)
 	priorText, _ := prior.QuotedPost["text"].(string)
 	currentText, _ := current.QuotedPost["text"].(string)
-	priorTime, _ := prior.QuotedPost["publishedAt"].(string)
-	currentTime, _ := current.QuotedPost["publishedAt"].(string)
 	priorAuthor = strings.Join(strings.Fields(priorAuthor), " ")
 	priorText = strings.Join(strings.Fields(priorText), " ")
 	return priorAuthor != "" && priorText != "" &&
 		strings.EqualFold(priorAuthor, strings.Join(strings.Fields(currentAuthor), " ")) &&
-		priorText == strings.Join(strings.Fields(currentText), " ") &&
-		(priorTime == "" || currentTime == "" || priorTime == currentTime)
+		priorText == strings.Join(strings.Fields(currentText), " ")
+}
+
+func compatibleXQuoteTimes(prior, current domain.Block) bool {
+	priorTime, _ := prior.QuotedPost["publishedAt"].(string)
+	currentTime, _ := current.QuotedPost["publishedAt"].(string)
+	return priorTime == "" || currentTime == "" || priorTime == currentTime
+}
+
+func sameXQuoteContinuityVersion(prior, current domain.Block) bool {
+	if !sameXQuoteText(prior, current) {
+		return false
+	}
+	if compatibleXQuoteTimes(prior, current) {
+		return true
+	}
+	priorPresentation, _ := prior.QuotedPost["presentation"].(map[string]any)
+	currentPresentation, _ := current.QuotedPost["presentation"].(map[string]any)
+	priorEstimated, _ := priorPresentation["timestampEstimated"].(bool)
+	currentEstimated, _ := currentPresentation["timestampEstimated"].(bool)
+	// Relative labels drift between captures. Relax timestamp matching only
+	// when both captures independently bind the same post and quote.
+	return (priorEstimated || currentEstimated) && sameIdentifiedXQuote(prior, current)
+}
+
+func sameIdentifiedXQuote(prior, current domain.Block) bool {
+	priorPost := domain.ContextObjectIdentity(domain.ContextObject{Kind: "post", Permalink: prior.Permalink})
+	currentPost := domain.ContextObjectIdentity(domain.ContextObject{Kind: "post", Permalink: current.Permalink})
+	if priorPost == "" || priorPost != currentPost {
+		return false
+	}
+	for _, block := range []domain.Block{prior, current} {
+		if block.PlatformID != "" && domain.ContextObjectIdentity(domain.ContextObject{Kind: "post", ID: block.PlatformID}) != priorPost {
+			return false
+		}
+	}
+	priorQuote, priorOK := xQuoteParentID(prior, priorPost)
+	currentQuote, currentOK := xQuoteParentID(current, currentPost)
+	return priorOK && currentOK && priorQuote != "" && priorQuote == currentQuote
 }
 
 func (s *Store) ContentContinuityDecisions(ctx context.Context, runID string) (map[string]domain.ContentContinuityDecision, error) {
@@ -265,31 +300,88 @@ func (s *Store) ContentContinuityDecisions(ctx context.Context, runID string) (m
 
 func (s *Store) ResurfaceSemanticReevaluationKeys(ctx context.Context, sessionID string) (map[string]bool, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT o.evidence_key
-		FROM content_continuity_occurrences o JOIN runs r ON r.id=o.run_id
-		WHERE r.session_id=? AND o.action='evaluate' AND (
-		  o.status IN ('resurfaced_changed','resurfaced_after_cooldown') OR
-		  (o.status='resurfaced_unchanged' AND r.status='completed' AND EXISTS (
-		    SELECT 1 FROM json_each(r.coverage_json,'$.continuityEvaluationPending') p
-		    WHERE p.value=o.evidence_key
-		  ) AND EXISTS (
-		    SELECT 1 FROM candidate_assessments a
-		    WHERE a.run_id=r.id AND a.source=r.source AND a.evidence_key=o.evidence_key
-		  ))
-		)`, sessionID)
+		WITH resurfaced AS (
+		  SELECT o.evidence_key,r.id AS run_id,r.source
+		  FROM content_continuity_occurrences o JOIN runs r ON r.id=o.run_id
+		  WHERE r.session_id=?1 AND o.action='evaluate' AND (
+		    o.status IN ('resurfaced_changed','resurfaced_after_cooldown') OR
+		    (o.status='resurfaced_unchanged' AND r.status='completed' AND EXISTS (
+		      SELECT 1 FROM json_each(r.coverage_json,'$.continuityEvaluationPending') p
+		      WHERE p.value=o.evidence_key
+		    ) AND EXISTS (
+		      SELECT 1 FROM candidate_assessments a
+		      WHERE a.run_id=r.id AND a.source=r.source AND a.evidence_key=o.evidence_key
+		    ))
+		  )
+		), prior_x_reports AS (
+		  SELECT sr.evidence_key,sr.run_id,
+		    ROW_NUMBER() OVER (PARTITION BY sr.evidence_key ORDER BY sr.created_at DESC) AS recency
+		  FROM semantic_event_reports sr JOIN semantic_events e ON e.id=sr.event_id
+		  WHERE sr.source='x' AND sr.session_id<>?1 AND sr.evidence_key IN (
+		    SELECT o.evidence_key FROM resurfaced o JOIN timeline_items t
+		      ON t.session_id=?1 AND t.run_id=o.run_id AND t.evidence_key=o.evidence_key
+		    WHERE o.source='x'
+		  )
+		)
+		SELECT o.evidence_key,o.run_id,COALESCE(p.run_id,'') FROM resurfaced o
+		LEFT JOIN prior_x_reports p ON o.source='x' AND p.evidence_key=o.evidence_key AND p.recency=1`, sessionID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	values := map[string]bool{}
+	type resurface struct{ key, runID, priorRunID string }
+	var resurfaced []resurface
 	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
+		var item resurface
+		if err := rows.Scan(&item.key, &item.runID, &item.priorRunID); err != nil {
 			return nil, err
 		}
-		values[key] = true
+		resurfaced = append(resurfaced, item)
 	}
-	return values, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+
+	values := map[string]bool{}
+	cache := map[string]map[string]domain.Block{}
+	for _, item := range resurfaced {
+		if item.priorRunID == "" {
+			values[item.key] = true
+			continue
+		}
+		current, err := s.continuityBlockForSemanticReplay(ctx, cache, item.runID, item.key)
+		if err != nil {
+			return nil, err
+		}
+		if current.RelationshipType != "quote" {
+			values[item.key] = true
+			continue
+		}
+		previous, err := s.continuityBlockForSemanticReplay(ctx, cache, item.priorRunID, item.key)
+		if err != nil {
+			return nil, err
+		}
+		if !sameXQuoteSemanticEvidence(previous, current) {
+			values[item.key] = true
+		}
+	}
+	return values, nil
+}
+
+func (s *Store) continuityBlockForSemanticReplay(ctx context.Context, cache map[string]map[string]domain.Block, runID, key string) (domain.Block, error) {
+	blocks, loaded := cache[runID]
+	if !loaded {
+		var err error
+		blocks, err = continuityBlocksForRun(ctx, s.db, domain.SourceX, runID)
+		if err != nil {
+			return domain.Block{}, fmt.Errorf("read semantic replay evidence: %w", err)
+		}
+		cache[runID] = blocks
+	}
+	return blocks[key], nil
 }
 
 func (s *Store) SaveRunStageTiming(ctx context.Context, runID, stage string, duration time.Duration) error {

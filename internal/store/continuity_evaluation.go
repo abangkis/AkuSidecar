@@ -4,9 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 
-	"github.com/abangkis/AkuSidecar/internal/capture"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -41,17 +42,10 @@ func continuityVersionEvaluated(ctx context.Context, tx *sql.Tx, source domain.S
 	for _, runID := range runIDs {
 		blocks, loaded := cache[runID]
 		if !loaded {
-			observations, err := observationsFrom(ctx, tx, runID)
+			var err error
+			blocks, err = continuityBlocksForRun(ctx, tx, source, runID)
 			if err != nil {
 				return false, fmt.Errorf("read evaluated continuity version: %w", err)
-			}
-			var snapshots []domain.Snapshot
-			for _, observation := range observations {
-				snapshots = append(snapshots, observation.Snapshots...)
-			}
-			blocks = map[string]domain.Block{}
-			for _, block := range canonicalContinuityBlocks(domain.Observation{Snapshots: capture.ReconcileSnapshots(source, snapshots)}) {
-				blocks[strings.TrimSpace(block.EvidenceKey)] = block
 			}
 			cache[runID] = blocks
 		}
@@ -59,7 +53,7 @@ func continuityVersionEvaluated(ctx context.Context, tx *sql.Tx, source domain.S
 		if !ok || continuityContentFingerprint(previous) != continuityContentFingerprint(current) {
 			continue
 		}
-		if source == domain.SourceX && strings.TrimSpace(current.RelationshipType) == "quote" && !sameXQuoteText(previous, current) {
+		if source == domain.SourceX && strings.TrimSpace(current.RelationshipType) == "quote" && !sameXQuoteContinuityVersion(previous, current) {
 			continue
 		}
 		priorContext, currentContext := continuityContextFingerprint(previous), continuityContextFingerprint(current)
@@ -73,4 +67,24 @@ func continuityVersionEvaluated(ctx context.Context, tx *sql.Tx, source domain.S
 		}
 	}
 	return false, nil
+}
+
+// A fresh evaluation can change ranking after the cooldown. A verified replay
+// of evidence already attached to an event keeps the exact-source relation.
+func sameXQuoteSemanticEvidence(prior, current domain.Block) bool {
+	if prior.RelationshipType != "quote" || current.RelationshipType != "quote" ||
+		!sameIdentifiedXQuote(prior, current) || !sameXQuoteContinuityVersion(prior, current) ||
+		continuityContentFingerprint(prior) != continuityContentFingerprint(current) ||
+		continuityContextFingerprint(prior) != continuityContextFingerprint(current) {
+		return false
+	}
+	return reflect.DeepEqual(prior.Attachments, current.Attachments) &&
+		reflect.DeepEqual(prior.Media, current.Media) && reflect.DeepEqual(prior.Links, current.Links) &&
+		reflect.DeepEqual(prior.QuotedPost["media"], current.QuotedPost["media"]) &&
+		reflect.DeepEqual(prior.QuotedPost["links"], current.QuotedPost["links"]) &&
+		slices.EqualFunc(prior.DirectContext, current.DirectContext, func(a, b domain.DirectContext) bool {
+			a.CapturedAt, b.CapturedAt = "", ""
+			a.Target.CapturedAt, b.Target.CapturedAt = "", ""
+			return a == b
+		})
 }
