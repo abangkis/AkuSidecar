@@ -45,6 +45,7 @@ try {
     assert.equal(result.discoveryStrategy, 'home_list_permalink');
     assert.deepEqual(result.posts.map(post => [post.id, post.author, post.text]), [
       ['101', 'Alice', 'First post. Related post'], ['202', 'Bob', 'Second post.'],
+      ['30303', 'Carol', "Carol's own words."],
     ]);
     assert.equal(result.rejectionReasons.ambiguous_identity, 1);
     assert.equal(result.posts[0].quotedPost?.permalink, 'https://x.com/quoted/status/909');
@@ -54,11 +55,16 @@ try {
     assert.equal(citationOnly.quotedPost.permalink, null);
     assert.equal(citationOnly.quotedPost.identityStatus, 'unknown');
     assert.equal(citationOnly.parentPermalink, null);
+    const wrapped = result.posts[2];
+    assert.equal(wrapped.permalink, 'https://x.com/carol/status/30303');
+    assert.equal(wrapped.quotedPost?.permalink, 'https://x.com/dan/status/40404');
+    assert.equal(wrapped.quotedPost.author, 'Dan');
+    assert.equal(wrapped.quotedPost.text, "Dan's quoted words.");
     if (name === 'worker') {
       assert.equal(result.posts[0].presentation.primaryIdentity.source, 'home_list_anchor');
       assert.equal(result.sourceReadiness, 'feed_ready');
     }
-    console.log(name + ' passed: Home reader controls, two primary posts, separate quoted identity, ambiguous row rejected');
+    console.log(name + ' passed: three primary posts, wrapped article and quote attributed separately, ambiguous row rejected');
   }
 } finally {
   try { await browser?.close(); } finally { await new Promise(resolve => server.close(resolve)); }

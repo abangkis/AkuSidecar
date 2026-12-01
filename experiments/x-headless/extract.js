@@ -106,8 +106,12 @@
       }).flatMap(container => {
         const quote = adapter.findQuotedRoot(container);
         const times = [...container.querySelectorAll('time')].filter(t => !quote?.contains(t));
-        const urls = [...new Set([...globalThis.AkuCapturePrimitives.xHomeListPermalinks(container),
-          ...times.map(t => canonical(t.closest('a[href]')?.href)).filter(Boolean)])];
+        const primitives = globalThis.AkuCapturePrimitives;
+        const urls = [...new Set([
+          primitives.xWrappedPostPermalink(container),
+          ...primitives.xHomeListPermalinks(container),
+          ...times.map(t => canonical(t.closest('a[href]')?.href)),
+        ].filter(Boolean))];
         const author = adapter.findAuthor(container, helpers);
         if (urls.length !== 1 || !author) {
           rejected++;
