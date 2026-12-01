@@ -8,6 +8,8 @@ import {createApplicationDailyOwner} from './x-application-owner-factories.mjs';
 import {createMainCDP,createMainPublicFacade,serveMainBrowserTransport,MAIN_TRANSPORT_SCHEMA,mainOwnerFailure,mainStartupProgress,mainStartupProgressForOwnerOperation} from './main-browser-transport-protocol.mjs';
 import {createBorrowedDailyControl,createBorrowedInstagramControl} from './main-browser-transport.mjs';
 import {ownerErrorReply} from './owner-protocol.mjs';
+import {waitForDailyReaderHome} from './daily-reader-home.mjs';
+import {MANUAL_TIMING} from './shared/x-manual-timing-policy.mjs';
 import {manualCaptureFailure} from './shared/x-native-manual-capture.mjs';
 import {nativeSourceFailure,annotateNativeSourceCleanup} from './native-source-kernel.mjs';
 import {INSTAGRAM_HTTP_REJECTIONS} from './instagram-native-session.mjs';
@@ -102,6 +104,34 @@ test('seed phase excludes public operations while capture can coexist with post 
   f.send({id:4,op:'main_x',operation:'manual_prepare_post',params:{}});await tick();
   assert.equal(f.replies.find(r=>r.id===4).ok,true);
 });
+test('batch begin reports expiry of the reader Home wait only at its own deadline', async t => {
+  t.mock.timers.enable({apis:['Date'], now:0});
+  const request = {id:2, op:'daily_batch_begin'};
+  const f = controlFixture(t, async () => ({
+    close:async () => {},
+    execute:async () => {
+      try {
+        await waitForDailyReaderHome(async () => ({ready:false}), async () => {
+          t.mock.timers.setTime(MANUAL_TIMING.collectorHomeReadyMS);
+        });
+      } catch (error) {
+        assert.equal(ownerErrorReply({...request, op:'daily_reader_initialize'}, error).diagnostic, undefined);
+        throw mainOwnerFailure(ownerErrorReply(request, error));
+      }
+    },
+  }));
+  await tick();
+  f.send({id:1, op:'main_x', operation:'daily_owner_bootstrap', params:{}});
+  await tick();
+  f.send({id:2, op:'main_x', operation:request.op, params:{}});
+  await tick();
+  assert.deepEqual(f.replies.find(r => r.id === 2 && r.ok === false)?.error,
+    {code:'application_owner_failed', diagnostic:'reader_home_timeout'});
+  const lookalike = new Error('xnp_daily_reader_login_unavailable');
+  assert.equal(ownerErrorReply(request, lookalike).diagnostic, undefined);
+  await waitForDailyReaderHome(async () => ({ready:true}), () => assert.fail('already ready'));
+});
+
 test('main X preserves normalized first-phase diagnostics but never arbitrary exception properties',async t=>{
   const normalized=ownerErrorReply({id:1,op:'manual_capture'},manualCaptureFailure(new Error('synthetic-secret'),'navigation','navigation_failed'));
   const f=controlFixture(t,async()=>({close:async()=>{},execute:async op=>{
@@ -194,7 +224,8 @@ test('borrowed measured startup RPC progress stays correlated, capped and privat
   f.send({id:2,op:'main_x',operation:'daily_reader_initialize',params:{}});
   await waitFor(()=>f.replies.some(r=>r.id===2));
   f.send({id:3,op:'main_x',operation:'daily_batch_begin',params:{generation:1,collectorProfile:'C:\\synthetic\\collector'}});
-  await waitFor(()=>f.replies.some(r=>r.id===3));
+  await waitFor(()=>f.replies.some(r=>r.id===3&&Object.hasOwn(r,'ok')));
+  assert.deepEqual(f.replies.filter(r=>r.id===3).map(r=>r.event??r.ok), ['rpc_received',true]);
   f.send({id:4,op:'main_x',operation:'daily_batch_seed',params:{generation:1,owner:2}});
   await waitFor(()=>f.replies.some(r=>r.id===4));
   const request={challenge:'synthetic-challenge',role:'reader',ownerId:'synthetic-owner',profileId:'synthetic-profile',
@@ -276,7 +307,8 @@ test('source seed excludes public and X mutation, then ordinary reader calls res
   f.send({id:2,op:'main_source',source:'instagram',operation:'source_seed',params:{}});await tick();
   f.send({id:3,op:'main_call',method:'Browser.getVersion',params:{},sessionId:'',timeoutMS:1000});await tick();
   f.send({id:4,op:'main_x',operation:'daily_batch_begin',params:{}});await tick();
-  assert.equal(f.replies.find(r=>r.id===3).ok,false);assert.equal(f.replies.find(r=>r.id===4).ok,false);
+  assert.equal(f.replies.find(r=>r.id===3).ok,false);
+  assert.deepEqual(f.replies.filter(r=>r.id===4).map(r=>r.event??r.ok), ['rpc_received',false]);
   release({seeded:true});await tick();
   f.send({id:5,op:'main_call',method:'Browser.getVersion',params:{},sessionId:'',timeoutMS:1000});await tick();
   f.rawIn.write(JSON.stringify({id:1,result:{product:'Chrome/synthetic'}})+'\0');await tick();
@@ -345,7 +377,7 @@ test('IG retry and X batch begin coexist in both coalesced wire orders',async t=
     f.input.write(pair.map((q,i)=>JSON.stringify({id:i+3,...q})).join('\n')+'\n');await tick();
     assert.equal(typeof finishX,'function');assert.equal(typeof finishRetry,'function');
     finishRetry({rearmed:true,retryCount:1,retryLimit:2,descriptor:{source:'instagram'}});finishX({begun:true});await tick();
-    for(const id of [3,4])assert.equal(f.replies.find(r=>r.id===id).ok,true);
+    for(const id of [3,4])assert.equal(f.replies.find(r=>r.id===id&&Object.hasOwn(r,'ok')).ok,true);
   }
 });
 
@@ -425,7 +457,7 @@ test('source identity and X operation failures release their lanes without closi
   },close:async()=>{sourceClosed=true;}})});await tick();
   const send=async(id,op,operation)=>{
     f.send({id,op,...(op==='main_source'?{source:'instagram'}:{}),operation,params:{}});await tick();
-    return f.replies.find(reply=>reply.id===id);
+    return f.replies.find(reply=>reply.id===id&&Object.hasOwn(reply,'ok'));
   };
   await send(1,'main_source','source_bootstrap');
   assert.equal((await send(2,'main_source','source_seed')).error.code,'native_source_evidence_reader_identity_http_status_400');

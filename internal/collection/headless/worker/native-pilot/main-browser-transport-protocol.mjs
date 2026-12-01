@@ -10,6 +10,7 @@ import {nativeSourceDiagnostic} from './native-source-kernel.mjs';
 import {INSTAGRAM_HTTP_REJECTIONS} from './instagram-native-session.mjs';
 import {createMainDiagnosticScope,createMainInstagramOwnedScope} from './main-browser-diagnostic-scope.mjs';
 import {mainTransportLifecycle} from './main-transport-lifecycle.mjs';
+import {probeDailyReaderHome} from './daily-reader-home-probe.mjs';
 import {validateInstagramReaderDiagnostic} from './instagram-reader-diagnostic.mjs';
 import {createMainBootstrapDiagnosticScope} from './main-bootstrap-diagnostic-scope.mjs';
 import {validateInstagramBootstrapDiagnostic} from './instagram-self-bootstrap-probe.mjs';
@@ -77,7 +78,13 @@ export function mainOwnerFailure(reply){
   const error=rejected();
   const code=typeof reply.code==='string'&&/^[a-z0-9_]{1,1024}$/u.test(reply.code)?reply.code:'application_owner_failed';
   const diagnostic=reply.diagnostic;
-  ownerFailures.set(error,{code,...(object(diagnostic)&&diagnostic.schema==='aku.capture-diagnostic.v1'&&JSON.stringify(diagnostic).length<=16384?{diagnostic:structuredClone(diagnostic)}:{})});
+  const failure = {code};
+  if (code === 'application_owner_failed' && diagnostic === 'reader_home_timeout') {
+    failure.diagnostic = diagnostic;
+  } else if (object(diagnostic) && diagnostic.schema === 'aku.capture-diagnostic.v1' && JSON.stringify(diagnostic).length <= 16384) {
+    failure.diagnostic = structuredClone(diagnostic);
+  }
+  ownerFailures.set(error, failure);
   return error;
 }
 
@@ -146,6 +153,7 @@ export function createMainCDP({input,output,onFailure=()=>{}}){
     subscribe(fn){if(closed||typeof fn!=='function'||listeners.size>=32)throw rejected();listeners.add(fn);return()=>listeners.delete(fn);},
     call:(method,params,sessionId,timeoutMS)=>call(method,params,sessionId,timeoutMS),
     createDiagnosticScope:()=>createMainDiagnosticScope(diagnosticRaw),
+    probeXReaderHome:()=>probeDailyReaderHome(diagnosticRaw),
     createInstagramOwnedScope:()=>createMainInstagramOwnedScope({...diagnosticRaw,call:(method,params,sessionId,timeoutMS,late)=>call(method,params,sessionId,timeoutMS,true,late,'ig_reader')}),
     createBootstrapCorroborationScope:trace=>createMainBootstrapCorroborationScope(diagnosticRaw,trace),
     createBootstrapDiagnosticScope:options=>createMainBootstrapDiagnosticScope(diagnosticRaw,options),close,
@@ -260,6 +268,9 @@ export function serveMainBrowserTransport({input,output,connect,createX,sourceFa
         emit({ready:true,schema:MAIN_TRANSPORT_SCHEMA,nonce:q.nonce});return;
       }
       if(!Number.isSafeInteger(q.id)||q.id<1||q.id<=lastID-1024||seen.has(q.id))throw rejected();
+      if (q.op === 'main_x' && q.operation === 'daily_batch_begin') {
+        emit({event:'rpc_received', id:q.id});
+      }
       if(pending>=32)throw isIGRetry(q)?retryNotDispatched():rejected();
       lastID=Math.max(lastID,q.id);seen.add(q.id);for(const id of seen)if(id<=lastID-1024)seen.delete(id);pending++;
       try{
@@ -290,6 +301,14 @@ export function serveMainBrowserTransport({input,output,connect,createX,sourceFa
           if(exclusive&&publicPending&&!terminal)throw rejected();const release=exclusive?acquire(lane,terminal):()=>{};ownerPending++;
           try{result=await sources.execute(q.source,q.operation,q.params,transport);}
           finally{ownerPending--;release();}
+        }else if(q.op==='main_x_home_probe'){
+          exact(q,['id','op']);
+          if(busy || publicPending || ownerPending || diagnosticBlocked) throw rejected();
+          const release=acquire('diagnostic:x-home');
+          try {
+            result=await transport.probeXReaderHome();
+            diagnosticBlocked=result.cleanup!=='verified';
+          } finally { release(); }
         }else if(['main_instagram_reader_diagnostic','main_instagram_bootstrap_diagnostic','main_instagram_bootstrap_corroboration'].includes(q.op)){
           igTrace=createIGTrace(value=>emit({event:'main_ig_progress',id:q.id,result:value}));igTrace.note('dispatch');
           try{exact(q,Object.hasOwn(q,'budgetMS')?['id','op','nonce','budgetMS']:['id','op','nonce']);}catch{throw igFailure('dispatch','invalid_request');}

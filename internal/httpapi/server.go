@@ -33,6 +33,7 @@ import (
 )
 
 type Server struct {
+	xReaderHomeProbe    func(context.Context) (appshell.XReaderHomeProbeResult, error)
 	config              config.Config
 	store               *store.Store
 	engine              *engine.Engine
@@ -214,6 +215,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 		p = "/"
 	}
 	switch {
+	case r.Method == http.MethodPost && p == "/api/diagnostics/x-reader-home":
+		return s.runXReaderHomeProbe(w, r)
 	case r.Method == http.MethodPost && p == "/api/diagnostics/instagram-reader":
 		return s.runInstagramReaderDiagnostic(w, r)
 	case r.Method == http.MethodPost && p == "/api/diagnostics/instagram-bootstrap":

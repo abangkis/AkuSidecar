@@ -1,4 +1,5 @@
 import {probeError, isObject, own, safeId, exactKeys, parseControlOrigin, exactCDPKeys} from './shared/x-native-value-validation.mjs';
+import {waitForDailyReaderHome} from './daily-reader-home.mjs';
 import {MAX_CDP_FRAME_BYTES, parseJSONBytes, CDPFrameDecoder} from './shared/x-native-cdp-framing.mjs';
 import {MAX_CANDIDATES, MAX_ENCODED_BYTES, OBSERVATION_MS, CACHE_KEYS, classifyXOperation, isSafeOperationCode, projectNetworkEvent, MetadataWindow} from './shared/x-native-network-metadata.mjs';
 import {projectCDPEvent} from './shared/x-native-cdp-event-projection.mjs';
@@ -1194,7 +1195,7 @@ export function createNativeOwnerRuntime(){
       unsubscribeBorrowed=borrowedMainTransport.subscribe(raw=>{try{dispatchCDP(raw);}catch{failCDP('borrowed_reader_event_failed');}});
     }
     const check=async()=>{if(closed||childExited||cdpFailure||borrowedReader&&!borrowedMainTransport.alive()||!await verifyTwoPhaseDirectories())throw probeError('daily_reader_changed');return{readerPID:child.pid,readerProfile};};
-    const home=async()=>{const end=Date.now()+MANUAL_TIMING.collectorHomeReadyMS;while(!(await loginState({owner:active.owner})).ready){await check();if(Date.now()>=end)throw probeError('daily_reader_login_unavailable');await new Promise(r=>setTimeout(r,200));}};
+    const home = () => waitForDailyReaderHome(() => loginState({owner:active.owner}), check);
     const endBatch=async()=>{
       applicationScope?.seedGrant?.cancel();
       const current=batch;

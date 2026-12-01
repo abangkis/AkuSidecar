@@ -512,6 +512,9 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 		mainTransport, err := engine.MainBrowserTransportOptions(cfg)
 		fatal(logger, "configure_transport", err)
 		if mainTransport != nil {
+			mainTransport.ObserveBatchCall = func(call appshell.BatchCallDiagnostic) {
+				operational.Report(logger, "source_daily", "batch_begin_rpc", call.Outcome, call)
+			}
 			mainTransport.ObserveWorkerDiagnostic = func(raw json.RawMessage) {
 				if appshell.ValidateMainBrowserWorkerDiagnostic(raw) {
 					operational.Report(logger, "main_transport_worker", "snapshot", "observed", raw)
@@ -590,6 +593,25 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 		if cfg.Capture.XUsesMainProfile() {
 			fatal(logger, "retain_capture_manager", captureManager.RetainForProcess())
 			fatal(logger, "configure_x_daily", engine.ConfigureXMainDailyRuntime(collectionCtx, runtime, capture, captureManager, captureProfilePath(options, cfg), captureProfileDirectory, result.Executable))
+			if probe, ok := capture.CaptureProtocol().(appshell.XReaderHomeProber); cfg.Dev && ok {
+				manager := captureManager
+				pid, generation := capture.PID(), manager.Snapshot().Generation
+				server.SetXReaderHomeProbe(func(ctx context.Context) (appshell.XReaderHomeProbeResult, error) {
+					var empty appshell.XReaderHomeProbeResult
+					if manager.PID() != pid || !manager.Persistent() || manager.Snapshot().ActiveLeases != 0 {
+						return empty, errors.New("main reader is busy")
+					}
+					lease, err := manager.Acquire()
+					if err != nil {
+						return empty, err
+					}
+					defer lease.Release()
+					if lease.Generation() != generation || lease.Driver() != "browser" || !manager.Accepts(generation) || manager.Snapshot().ActiveLeases != 1 {
+						return empty, errors.New("main reader ownership changed")
+					}
+					return probe.ProbeXReaderHome(ctx)
+				})
+			}
 		}
 		fatal(logger, "configure_ig_daily", engine.ConfigureInstagramMainDailyRuntime(collectionCtx, runtime, capture, captureManager, captureProfilePath(options, cfg), captureProfileDirectory, result.Executable))
 		if runtime.InstagramReaderDiagnosticConfigured() {

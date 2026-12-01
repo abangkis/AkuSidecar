@@ -6,6 +6,7 @@ import {manualSeedRPCCode} from './x-application-owner-factories.mjs';
 import {manualCaptureRPCCode,manualCaptureRPCDiagnostic} from './shared/x-native-manual-capture.mjs';
 import {MANUAL_TIMING} from './shared/x-manual-timing-policy.mjs';
 import {applicationPostOperation} from './shared/x-application-reader-post.mjs';
+import {readerHomeTimeout} from './daily-reader-home.mjs';
 
 export const OWNER_SCHEMA='aku.x.application-owner.v1';
 const MAX_LINE=65536,MAX_PENDING=32,MAX_CALLS=512;
@@ -32,6 +33,9 @@ export function ownerOperation(value){
   return manualOwnerOperation(value);
 }
 export function ownerErrorReply(message,error){
+  if (message.op === 'daily_batch_begin' && error === readerHomeTimeout) {
+    return {id:message.id, ok:false, code:'application_owner_failed', diagnostic:'reader_home_timeout'};
+  }
   if(message.op==='manual_capture')return {id:message.id,ok:false,code:manualCaptureRPCCode(error),...(manualCaptureRPCDiagnostic(error)?{diagnostic:manualCaptureRPCDiagnostic(error)}:{})};
   if(message.op==='daily_batch_seed')return {id:message.id,ok:false,code:manualSeedRPCCode(error,true)};
   const code=message.op==='native_owner_seed'?manualSeedRPCCode(error):message.op.startsWith('manual_')?startupRPCCode(error):'application_owner_failed';

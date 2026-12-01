@@ -33,13 +33,14 @@ type mainBrowserPipe struct {
 	argsv                []string
 }
 type mainBrowserClient struct {
-	diagnostic *mainWorkerDiagnostic
-	worker     *OwnedCommand
-	rpc        *ownedrpc.Client
-	control    *mainControlConn
-	ready      chan error
-	nonce      string
-	once       sync.Once
+	observeBatch func(BatchCallDiagnostic)
+	diagnostic   *mainWorkerDiagnostic
+	worker       *OwnedCommand
+	rpc          *ownedrpc.Client
+	control      *mainControlConn
+	ready        chan error
+	nonce        string
+	once         sync.Once
 }
 type mainControlConn struct {
 	handle windows.Handle
@@ -176,7 +177,7 @@ func newMainBrowserProtocolLaunch(parent context.Context, cfg MainBrowserTranspo
 	}
 	life, stop := context.WithCancel(context.Background())
 	conn := &mainControlConn{handle: control, ctx: life, cancel: stop}
-	c := &mainBrowserClient{worker: worker, control: conn, rpc: ownedrpc.New(conn), ready: make(chan error, 1), nonce: token, diagnostic: diagnostic}
+	c := &mainBrowserClient{worker: worker, control: conn, rpc: ownedrpc.New(conn), ready: make(chan error, 1), nonce: token, diagnostic: diagnostic, observeBatch: cfg.ObserveBatchCall}
 	p.client = c
 	go c.read(conn)
 	if json.NewEncoder(conn).Encode(map[string]any{"op": "main_transport_bootstrap", "schema": mainBrowserSchema, "nonce": token, "transport": "inherited-stdio"}) != nil {
@@ -319,6 +320,16 @@ func (c *mainBrowserClient) read(input io.Reader) {
 				c.diagnostic.report(cause)
 			} else {
 				c.diagnostic.readEnded("frame_rejected")
+			}
+			continue
+		}
+		if len(scan.Bytes()) <= 128 && bytes.Contains(scan.Bytes(), []byte(`"rpc_received"`)) && mainWorkerObject(scan.Bytes(), "event|id") {
+			var receipt struct {
+				Event string `json:"event"`
+				ID    int64  `json:"id"`
+			}
+			if json.Unmarshal(scan.Bytes(), &receipt) == nil && receipt.Event == "rpc_received" && receipt.ID > 0 {
+				c.rpc.Received(receipt.ID)
 			}
 			continue
 		}
@@ -504,6 +515,10 @@ func (c *mainBrowserClient) request(ctx context.Context, op string, fields map[s
 }
 func (c *mainBrowserClient) requestWithProgress(ctx context.Context, op string, fields map[string]any, progress func([]byte)) (json.RawMessage, error) {
 	r, err := c.rpc.Call(ctx, op, fields, progress)
+	return mainBrowserCallResult(r, err)
+}
+
+func mainBrowserCallResult(r ownedrpc.Reply, err error) (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -552,7 +567,50 @@ func (c *mainBrowserClient) Call(ctx context.Context, method string, params any,
 	return c.request(ctx, "main_call", map[string]any{"method": method, "params": params, "sessionId": sessionID, "timeoutMS": ms})
 }
 func (c *mainBrowserClient) CallX(ctx context.Context, operation string, params map[string]any) (json.RawMessage, error) {
-	return c.request(ctx, "main_x", map[string]any{"operation": operation, "params": params})
+	fields := map[string]any{"operation": operation, "params": params}
+	if operation != "daily_batch_begin" || c.observeBatch == nil {
+		return c.request(ctx, "main_x", fields)
+	}
+	d := BatchCallDiagnostic{Started: time.Now().UTC()}
+	reply, obs, err := c.rpc.CallObserved(ctx, "main_x", fields)
+	d.RequestID, d.Finished = obs.ID, time.Now().UTC()
+	if !obs.Written.IsZero() {
+		written := obs.Written.UTC()
+		d.WriteCompleted = &written
+	}
+	if !obs.Received.IsZero() {
+		received := obs.Received.UTC()
+		d.ReceiptObserved = &received
+	}
+	if c.worker != nil {
+		d.WorkerPID = c.worker.PID()
+		select {
+		case <-c.worker.Closed():
+			d.WorkerExitObserved = true
+		default:
+		}
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		d.Outcome = "deadline"
+	case errors.Is(err, context.Canceled):
+		d.Outcome = "canceled"
+	case errors.Is(err, ownedrpc.ErrClosed):
+		d.Outcome = "connection_closed"
+	case errors.Is(err, ownedrpc.ErrWrite):
+		d.Outcome = "write_failed"
+	case err != nil:
+		d.Outcome = "request_failed"
+	case reply.Code != "":
+		d.Outcome = "reply_rejected"
+		if reply.Code == "application_owner_failed" && bytes.Equal(reply.Diagnostic, []byte(`"reader_home_timeout"`)) {
+			d.WorkerReason = "reader_home_timeout"
+		}
+	default:
+		d.Outcome = "reply_received"
+	}
+	c.observeBatch(d)
+	return mainBrowserCallResult(reply, err)
 }
 func (c *mainBrowserClient) CallSource(ctx context.Context, source, operation string, params map[string]any) (json.RawMessage, error) {
 	if source != "instagram" {
@@ -582,6 +640,27 @@ func (c *mainBrowserClient) CallXWithProgress(ctx context.Context, operation str
 	return c.requestWithProgress(ctx, "main_x", map[string]any{"operation": operation, "params": params}, boundedProgress)
 }
 func (c *mainBrowserClient) TransportWorker() *OwnedCommand { return c.worker }
+
+func (c *mainBrowserClient) ProbeXReaderHome(ctx context.Context) (XReaderHomeProbeResult, error) {
+	var result XReaderHomeProbeResult
+	raw, err := c.request(ctx, "main_x_home_probe", nil)
+	if err != nil {
+		return result, err
+	}
+	if !mainWorkerObject(raw, "outcome|cleanup|pageState|phase|polls|elapsedMS|homeSamples|accountSwitcherVisibleSamples|profileLinkVisibleSamples|timeoutSurface") || json.Unmarshal(raw, &result) != nil ||
+		!member(result.TimeoutSurface, "unobserved|browser_error|other_origin|sign_in_route|other_x_page|timeline_post|sign_in_form|error|verification_prompt|sign_in_prompt|empty_state|loading_indicator|other_visible_text|graphics_only|no_recognized_content") ||
+		(result.Outcome != "reader_home_timeout" && result.TimeoutSurface != "unobserved") ||
+		!member(result.PageState, "unknown|home|sign_in|other_x_page|other_origin") || !member(result.Phase, "create|attach|enable|sample") ||
+		!member(result.Outcome, "ready|reader_home_timeout|probe_failed") || !member(result.Cleanup, "verified|uncertain") ||
+		result.HomeSamples < 0 || result.HomeSamples > result.Polls ||
+		result.AccountSwitcherVisibleSamples < 0 || result.AccountSwitcherVisibleSamples > result.HomeSamples ||
+		result.ProfileLinkVisibleSamples < 0 || result.ProfileLinkVisibleSamples > result.HomeSamples ||
+		(result.Outcome == "ready" && (result.PageState != "home" || result.AccountSwitcherVisibleSamples == 0 || result.ProfileLinkVisibleSamples == 0)) ||
+		result.Polls < 0 || result.ElapsedMS < 0 || (result.Outcome != "probe_failed" && result.Polls == 0) {
+		return XReaderHomeProbeResult{}, errors.New("invalid X reader Home observation")
+	}
+	return result, nil
+}
 
 func (c *mainBrowserClient) DiagnoseInstagramBootstrap(ctx context.Context, nonce string) (json.RawMessage, error) {
 	return instagramTraceRequest(ctx, "main_instagram_bootstrap_diagnostic", nonce, c.requestWithIGProgress, ValidateInstagramBootstrapDiagnostic)

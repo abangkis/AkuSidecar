@@ -28,8 +28,16 @@ func (Reply) String() string     { return "private-pipe-reply" }
 func (r Reply) GoString() string { return r.String() }
 
 type pendingCall struct {
-	reply    chan Reply
-	progress func([]byte)
+	reply       chan Reply
+	progress    func([]byte)
+	observation *CallObservation
+}
+
+// CallObservation records local clock times. Received is the time a correlated
+// peer acknowledgement was read. A missing acknowledgement is inconclusive.
+type CallObservation struct {
+	ID                int64
+	Written, Received time.Time
 }
 type lateObservation struct {
 	progress func([]byte)
@@ -55,21 +63,36 @@ func New(writer io.Writer) *Client {
 // Call supports concurrent requests with serialized writes. A domain wrapper may
 // serialize control operations separately while leaving its capture lane responsive.
 func (c *Client) Call(ctx context.Context, op string, fields map[string]any, progress func([]byte)) (Reply, error) {
-	return c.call(ctx, op, fields, progress, false, nil)
+	return c.call(ctx, op, fields, progress, false, nil, nil)
+}
+
+func (c *Client) CallObserved(ctx context.Context, op string, fields map[string]any) (Reply, CallObservation, error) {
+	var observation CallObservation
+	reply, err := c.call(ctx, op, fields, nil, false, nil, &observation)
+	return reply, observation, err
+}
+
+// Received is passive and never settles a pending call.
+func (c *Client) Received(id int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if obs := c.pending[id].observation; obs != nil && obs.Received.IsZero() {
+		obs.Received = time.Now()
+	}
 }
 
 // CallWithLateProgress retains a bounded passive observer after cancellation.
 // Late metadata never revives a call or supplies cleanup/operation authority.
 func (c *Client) CallWithLateProgress(ctx context.Context, op string, fields map[string]any, progress func([]byte)) (Reply, error) {
-	return c.call(ctx, op, fields, progress, true, nil)
+	return c.call(ctx, op, fields, progress, true, nil, nil)
 }
 
 // CallWithLateProgressPrepared samples caller-owned fields only after the write
 // lane is admitted. It is useful for remaining budgets; no domain policy lives here.
 func (c *Client) CallWithLateProgressPrepared(ctx context.Context, op string, fields map[string]any, progress func([]byte), prepare func() (map[string]any, error)) (Reply, error) {
-	return c.call(ctx, op, fields, progress, true, prepare)
+	return c.call(ctx, op, fields, progress, true, prepare, nil)
 }
-func (c *Client) call(ctx context.Context, op string, fields map[string]any, progress func([]byte), retain bool, prepare func() (map[string]any, error)) (Reply, error) {
+func (c *Client) call(ctx context.Context, op string, fields map[string]any, progress func([]byte), retain bool, prepare func() (map[string]any, error), observation *CallObservation) (Reply, error) {
 	if ctx == nil || op == "" || c.writer == nil {
 		return Reply{}, ErrRequest
 	}
@@ -94,7 +117,10 @@ func (c *Client) call(ctx context.Context, op string, fields map[string]any, pro
 	}
 	c.next++
 	id := c.next
-	call := pendingCall{reply: make(chan Reply, 1), progress: progress}
+	if observation != nil {
+		observation.ID = id
+	}
+	call := pendingCall{reply: make(chan Reply, 1), progress: progress, observation: observation}
 	c.pending[id] = call
 	c.mu.Unlock()
 	dispatched := false
@@ -170,6 +196,9 @@ func (c *Client) call(ctx context.Context, op string, fields map[string]any, pro
 					c.Close()
 				} else {
 					dispatched = true
+					if observation != nil {
+						observation.Written = time.Now()
+					}
 				}
 			}
 		}

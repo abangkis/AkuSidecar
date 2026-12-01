@@ -166,6 +166,38 @@ fields. Native capture and browser sampling retain their existing contracts.
 
 ## X daily account comparison
 
+For a live check of the reader alone, development testing exposes
+`POST /api/diagnostics/x-reader-home` on the held, idle concurrent/main
+runtime. Send the current `X-Aku-Split-Epoch` and `{"checkReaderHome":true}`.
+The probe opens its own background X Home tab on the existing reader, polls
+the daily account-controls visibility check for 45 seconds, and verifies tab
+closure separately. The result contains the readiness outcome, last stage,
+last sampled page category, sample count, and elapsed polling time.
+`homeSamples` counts samples on X Home. `accountSwitcherVisibleSamples` and
+`profileLinkVisibleSamples` count Home samples with each control visible.
+Zero Home samples leaves control visibility unknown. Only both controls in
+one sample on X Home produce `ready`. The worker recognizes the legacy
+test IDs and the current English account menu button and profile navigation
+link. This checks page readiness only. On timeout, `timeoutSurface` describes a single
+read of the rendered tab immediately before cleanup. It records a fixed label
+such as `timeline_post`, `sign_in_prompt`, or `loading_indicator`. A sign-in
+link alone does not establish logout. `unobserved` means no usable snapshot.
+These counts and labels do not identify the account. The probe starts no
+collector and does not compare accounts.
+
+For a main-profile batch, Sidecar logs a `source_daily/batch_begin_rpc`
+observation when the call finishes. Use the worker PID and request ID to
+correlate the local write completion, receipt observed from the worker, and
+terminal outcome. All timestamps use the Sidecar clock. A receipt proves that
+the worker read the request; admission and execution require separate evidence.
+A missing receipt is inconclusive. A rejection is a reply. Connection closure,
+write failure, deadline, and cancellation have separate outcomes. Worker exit is
+reported independently when observed by the time the call finishes.
+On a rejected reply, `workerReason=reader_home_timeout` records that the
+reader Home readiness loop reached its deadline. Other rejections omit this
+field. The marker identifies where the wait ended; it does not identify why
+the page was unready or establish an account comparison.
+
 After a native daily X batch finishes cleanup, read `xDailyAccountCheck` in
 `GET /api/inbox/runs/{runId}/trace?view=outcome`. The reader source is
 `main`, `dedicated`, or `unknown`. A `matched` startup result requires

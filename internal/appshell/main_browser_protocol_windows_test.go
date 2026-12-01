@@ -47,6 +47,87 @@ func mainProgressFrame(id int64, result string) []byte {
 	return []byte(fmt.Sprintf(`{"event":"main_x_progress","id":%d,"result":%s}`+"\n", id, result))
 }
 
+func TestMainBatchCallTransportEvidence(t *testing.T) {
+	t.Run("write_failed", func(t *testing.T) {
+		var observed BatchCallDiagnostic
+		c := &mainBrowserClient{
+			rpc:          ownedrpc.New(mainBrowserTestWriter(func([]byte) (int, error) { return 0, io.ErrClosedPipe })),
+			observeBatch: func(d BatchCallDiagnostic) { observed = d },
+		}
+		_, err := c.CallX(context.Background(), "daily_batch_begin", nil)
+		if err != ownedrpc.ErrWrite || observed.Outcome != "write_failed" || observed.RequestID == 0 ||
+			observed.WriteCompleted != nil || observed.ReceiptObserved != nil {
+			t.Fatalf("unexpected write failure evidence: %+v, %v", observed, err)
+		}
+	})
+	for _, tc := range []struct {
+		outcome string
+		ack     bool
+	}{
+		{"reply_received", true}, {"reply_received", false}, {"reply_rejected", true}, {"reply_rejected", false},
+		{"connection_closed", false}, {"canceled", true}, {"deadline", false},
+	} {
+		t.Run(tc.outcome, func(t *testing.T) {
+			c, peer, writes := syntheticMainBrowserClient(t)
+			diagnostics := make(chan BatchCallDiagnostic, 1)
+			c.observeBatch = func(d BatchCallDiagnostic) { diagnostics <- d }
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			done := make(chan error, 1)
+			go func() {
+				_, err := c.CallX(ctx, "daily_batch_begin", nil)
+				done <- err
+			}()
+			var request struct{ ID int64 }
+			select {
+			case wire := <-writes:
+				if err := json.Unmarshal(wire, &request); err != nil || request.ID <= 0 {
+					t.Fatal("missing request")
+				}
+			case <-ctx.Done():
+				t.Fatal("request not written")
+			}
+			write := func(format string, id int64) {
+				t.Helper()
+				if _, err := fmt.Fprintf(peer, format+"\n", id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			const receipt = `{"event":"rpc_received","id":%d}`
+			write(receipt, request.ID+1)
+			write(`{"event":"rpc_received","id":%d,"unexpected":true}`, request.ID)
+			if tc.ack {
+				write(receipt, request.ID)
+			}
+			var wantWorkerReason string
+			switch tc.outcome {
+			case "reply_received":
+				write(`{"id":%d,"ok":true,"result":{}}`, request.ID)
+			case "reply_rejected":
+				if tc.ack {
+					wantWorkerReason = "reader_home_timeout"
+					write(`{"id":%d,"ok":false,"error":{"code":"application_owner_failed","diagnostic":"reader_home_timeout"}}`, request.ID)
+				} else {
+					write(`{"id":%d,"ok":false,"error":{"code":"application_owner_failed","diagnostic":"unknown_reason"}}`, request.ID)
+				}
+			case "connection_closed":
+				_ = peer.Close()
+			case "canceled":
+				// A second frame ensures the read loop processed the first receipt.
+				write(receipt, request.ID)
+				cancel()
+			}
+			err := <-done
+			d := <-diagnostics
+			if (err == nil) != (tc.outcome == "reply_received") || d.Outcome != tc.outcome || d.WorkerReason != wantWorkerReason ||
+				d.RequestID != request.ID || d.WriteCompleted == nil || (d.ReceiptObserved != nil) != tc.ack ||
+				d.Started.IsZero() || d.Finished.Before(*d.WriteCompleted) || d.WorkerExitObserved {
+				t.Fatalf("unexpected result: %+v, error %v", d, err)
+			}
+		})
+	}
+}
+
 // Explicit fixtures run the real Windows control handshake and sealed Node
 // entry. The Chrome-facing endpoints are synthetic; no browser is launched.
 func TestMainBrowserTransportWindowsSynthetic(t *testing.T) {
@@ -67,8 +148,10 @@ func TestMainBrowserTransportWindowsSynthetic(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
+	var observed BatchCallDiagnostic
 	launch, err := newMainBrowserProtocolLaunch(ctx, MainBrowserTransportOptions{
 		Node: node, Driver: driver, NodeSHA256: pin(node), DriverSHA256: pin(driver), StartupTimeout: 10 * time.Second,
+		ObserveBatchCall: func(d BatchCallDiagnostic) { observed = d },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -154,6 +237,13 @@ func TestMainBrowserTransportWindowsSynthetic(t *testing.T) {
 	if n, err := peek(windows.Handle(chromeRead.Fd())); err != nil || n != 0 {
 		t.Fatal("rejected call reached raw Chrome pipe")
 	}
+	// With no X owner, the real worker can acknowledge receipt but must reject
+	// the batch before touching a browser or profile.
+	if _, err := p.client.CallX(ctx, "daily_batch_begin", nil); err == nil ||
+		observed.Outcome != "reply_rejected" || observed.ReceiptObserved == nil ||
+		observed.WriteCompleted == nil || observed.RequestID == 0 || observed.WorkerPID != p.client.worker.PID() {
+		t.Fatalf("missing request and rejection evidence: %+v", observed)
+	}
 	// Terminate only the synthetic transport worker. Neither Go pin is consumed
 	// or closed, so a real Chrome owner would not receive EOF from this event.
 	p.client.worker.Terminate()
@@ -179,6 +269,10 @@ func TestMainBrowserTransportWindowsSynthetic(t *testing.T) {
 	defer deadCancel()
 	if _, err := p.protocol().Call(dead, "Browser.getVersion", nil, ""); err == nil {
 		t.Fatal("dead Node transport accepted a call")
+	}
+	if _, err := p.client.CallX(dead, "daily_batch_begin", nil); err == nil ||
+		!observed.WorkerExitObserved || observed.ReceiptObserved != nil {
+		t.Fatalf("missing independent process exit evidence: %+v", observed)
 	}
 	_ = chromeRead.Close()
 	_ = chromeWrite.Close()
