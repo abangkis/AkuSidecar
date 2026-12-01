@@ -85,7 +85,7 @@ func OpaqueID(id string) string {
 		return ""
 	}
 	switch prefix {
-	case "run", "session", "feedback", "item", "topic", "timeline", "job", "recapture", "lease", "assessment", "correction", "ai_feedback", "selection_correction", "topic_routing", "topic_understanding", "topic_activation", "media_provenance":
+	case "run", "command", "session", "feedback", "item", "topic", "timeline", "job", "recapture", "lease", "assessment", "correction", "ai_feedback", "selection_correction", "topic_routing", "topic_understanding", "topic_activation", "media_provenance":
 		return id
 	}
 	return ""

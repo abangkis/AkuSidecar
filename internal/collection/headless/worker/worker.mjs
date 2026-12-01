@@ -183,6 +183,7 @@ export async function runWorker({
     : GLOBAL_RPC_IDLE_TIMEOUT_MS;
   let browser = null;
   let browserLifecycleID;
+  let retiredIdleLifecycleID;
   let assetsBySource = null;
   let launchOptions = null;
   let initialized = false;
@@ -203,6 +204,11 @@ export async function runWorker({
   const write = value => {
     if (output.destroyed) return Promise.resolve();
     let line = JSON.stringify(value);
+    if (value.browserLifecycle && Buffer.byteLength(line, 'utf8') > MAX_RESPONSE_BYTES) {
+      const { browserLifecycle: _omitted, ...reply } = value;
+      value = reply;
+      line = JSON.stringify(reply);
+    }
     if (value.result?.coverage?.xReplyDiagnostics && Buffer.byteLength(line, 'utf8') > MAX_RESPONSE_BYTES) {
       line = JSON.stringify({...value, result: withoutXReplyDiagnostics(value.result)});
     }
@@ -236,6 +242,7 @@ export async function runWorker({
         try {
           if (browser && ownedBackend && !idleHeld && !shuttingDown && !inputEnded && pendingRequests === 0) {
             await closeBrowser();
+            retiredIdleLifecycleID = retiringLifecycleID;
             reportIdleRelease(retiringLifecycleID, true);
           }
         } catch (error) {
@@ -311,6 +318,7 @@ export async function runWorker({
   const borrowedRPC = createBorrowedRPC(write);
   const handle = async raw => {
     let id = null;
+    let browserLifecycle;
     try {
       if (Buffer.byteLength(raw, 'utf8') > MAX_LINE_BYTES) throw requestError('request_too_large', 'request line exceeds the 1 MiB limit');
       let parsed;
@@ -355,9 +363,18 @@ export async function runWorker({
         return;
       }
       if (request.type === 'capture') {
+        const reuse = browser !== null;
+        const previousID = retiredIdleLifecycleID;
         const activeBrowser = await ensureBrowser();
+        retiredIdleLifecycleID = undefined;
+        if (ownedBackend && request.includeBrowserLifecycle === true && browserLifecycleID) {
+          if (reuse) browserLifecycle = { state: 'warm_reuse', id: browserLifecycleID };
+          else if (previousID) browserLifecycle = { state: 'cold_resume', id: browserLifecycleID, previousId: previousID };
+        }
         const result = await captureImpl(activeBrowser, assetsBySource, request.source, request.payload);
-        await write(responseFor(id, true, result));
+        const response = responseFor(id, true, result);
+        if (browserLifecycle) response.browserLifecycle = browserLifecycle;
+        await write(response);
         return;
       }
       cancelIdleTimer();
@@ -377,7 +394,9 @@ export async function runWorker({
               chromeErrorCode: error.chromeErrorCode, mainDocument: error.mainDocument } : {}),
         ...(['empty_unverified','invalid_observation'].includes(error?.code) && error.diagnostics ? {diagnostics:error.diagnostics} : {}),
       };
-      await write(responseFor(id, false, undefined, safe));
+      const response = responseFor(id, false, undefined, safe);
+      if (browserLifecycle) response.browserLifecycle = browserLifecycle;
+      await write(response);
       reportIssue('request_failed', error);
     }
   };

@@ -59,7 +59,7 @@ test('owned Chrome idles, resumes the same profile and retains authentication; a
     input.write(JSON.stringify({ id, ...request }) + '\n');
     const reply = await replyPromise;
     assert.equal(reply.ok, true, JSON.stringify(reply.error));
-    return reply.result;
+    return request.includeBrowserLifecycle ? reply : reply.result;
   }
   async function navigate(page, url) {
     const result = await page.navigate(url);
@@ -100,7 +100,8 @@ test('owned Chrome idles, resumes the same profile and retains authentication; a
     const initialized = await rpc({ type: 'init', chrome: resolve(process.env.AKU_TEST_CHROME), profile, profileDirectory: 'Default', bridgePath: projectRoot });
     assert.equal(initialized.idleReleaseVersion, 1);
     await rpc({ type: 'setIdleHold', held: true });
-    const first = await rpc({ type: 'capture', source: 'x', payload: { seed: true, round: 1 } });
+    const first = await rpc({ type: 'capture', source: 'x', payload: { seed: true, round: 1 }, includeBrowserLifecycle: true });
+    assert.equal(first.browserLifecycle.state, 'warm_reuse');
     await rpc({ type: 'capture', source: 'facebook', payload: { round: 1 } });
     await delay(600);
     assert.equal(browsers.length, 1);
@@ -108,16 +109,20 @@ test('owned Chrome idles, resumes the same profile and retains authentication; a
     await rpc({ type: 'capture', source: 'x', payload: { continue: true, round: 2 } });
     await rpc({ type: 'setIdleHold', held: false });
     await until(() => browsers[0].closed, 'Chrome did not exit after idle');
-    assert.throws(() => process.kill(first.pid, 0), { code: 'ESRCH' }, 'the old Chrome PID must be gone');
+    assert.throws(() => process.kill(first.result.pid, 0), { code: 'ESRCH' }, 'the old Chrome PID must be gone');
     await until(() => idleReleases.length > 0, 'verified idle release diagnostic was not observed');
     const [{ event: idleRelease, chromeClosed }] = idleReleases;
     assert.equal(chromeClosed, true, 'idle release was reported before Chrome closed');
     assert.equal(idleRelease.level, 'info');
     assert.match(idleRelease.browser_lifecycle_id, /^[0-9a-f-]{36}$/);
+    assert.equal(idleRelease.browser_lifecycle_id, first.browserLifecycle.id);
     await rpc({ type: 'setIdleHold', held: true });
     assert.equal(browsers.length, 1, 'admitting a batch must not launch Chrome by itself');
-    const resumed = await rpc({ type: 'capture', source: 'x', payload: { round: 3 } });
-    assert.notEqual(resumed.pid, first.pid);
+    const resumed = await rpc({ type: 'capture', source: 'x', payload: { round: 3 }, includeBrowserLifecycle: true });
+    assert.notEqual(resumed.result.pid, first.result.pid);
+    assert.equal(resumed.browserLifecycle.state, 'cold_resume');
+    assert.equal(resumed.browserLifecycle.previousId, idleRelease.browser_lifecycle_id);
+    assert.notEqual(resumed.browserLifecycle.id, first.browserLifecycle.id);
     assert.equal(browsers.length, 2);
     for (const entry of browsers) assert.equal(entry.browser.profilePath, profile);
     assert.equal(observed.length, 4);

@@ -35,10 +35,11 @@ type Process struct {
 	sequence      atomic.Uint64
 }
 type reply struct {
-	ID     uint64          `json:"id"`
-	OK     bool            `json:"ok"`
-	Result json.RawMessage `json:"result"`
-	Error  json.RawMessage `json:"error"`
+	ID               uint64          `json:"id"`
+	OK               bool            `json:"ok"`
+	Result           json.RawMessage `json:"result"`
+	Error            json.RawMessage `json:"error"`
+	BrowserLifecycle json.RawMessage `json:"browserLifecycle"`
 }
 type CaptureError struct {
 	Code                string          `json:"code"`
@@ -204,6 +205,11 @@ func (p *Process) call(ctx context.Context, request map[string]any) (json.RawMes
 		if value.ID != id {
 			return nil, p.protocolFailure("headless response ownership mismatch")
 		}
+		if request["includeBrowserLifecycle"] == true && ctx.Err() == nil {
+			if evidence := browserLifecycleFromContext(ctx); evidence != nil {
+				*evidence = parseBrowserLifecycle(value.BrowserLifecycle)
+			}
+		}
 		if !value.OK {
 			var failure CaptureError
 			if json.Unmarshal(value.Error, &failure) == nil && failure.Code != "" {
@@ -253,7 +259,12 @@ func (p *Process) protocolFailure(message string) error {
 	return errors.New(message)
 }
 func (p *Process) Capture(ctx context.Context, source domain.Source, payload map[string]any) (domain.Observation, error) {
-	raw, err := p.call(ctx, map[string]any{"type": "capture", "source": source, "payload": payload})
+	request := map[string]any{"type": "capture", "source": source, "payload": payload}
+	if evidence := browserLifecycleFromContext(ctx); evidence != nil {
+		*evidence = BrowserLifecycle{}
+		request["includeBrowserLifecycle"] = true
+	}
+	raw, err := p.call(ctx, request)
 	if err != nil {
 		return domain.Observation{}, err
 	}

@@ -121,7 +121,9 @@ test('owned Chrome closes after global RPC idle and relaunches with retained opt
     assert.equal((await harness.request(ownedInit('init'))).ok, true);
     assert.equal(launches.length, 1);
     assert.equal(assetLoads, 4);
-    assert.equal((await harness.request({ id: 'first', type: 'capture', source: 'x', payload: {} })).result.frontier, 1);
+    const first = await harness.request({ id: 'first', type: 'capture', source: 'x', payload: {}, includeBrowserLifecycle: true });
+    assert.equal(first.result.frontier, 1);
+    assert.equal(first.browserLifecycle.state, 'warm_reuse');
     const timerId = timers.active()[0][0];
     assert.equal(timers.records.get(timerId).delay, 500);
     await timers.fire(timerId);
@@ -131,6 +133,7 @@ test('owned Chrome closes after global RPC idle and relaunches with retained opt
     assert.equal(firstRelease.phase, 'idle_close');
     assert.equal(firstRelease.level, 'info');
     assert.match(firstRelease.browser_lifecycle_id, /^[0-9a-f-]{36}$/);
+    assert.equal(first.browserLifecycle.id, firstRelease.browser_lifecycle_id);
 
     const duplicateInit = await harness.request(ownedInit('duplicate'));
     assert.equal(duplicateInit.ok, false);
@@ -138,7 +141,11 @@ test('owned Chrome closes after global RPC idle and relaunches with retained opt
     assert.equal(launches.length, 1);
     assert.equal(assetLoads, 4);
 
-    assert.equal((await harness.request({ id: 'second', type: 'capture', source: 'x', payload: { continuation: true } })).result.frontier, 2);
+    const second = await harness.request({ id: 'second', type: 'capture', source: 'x', payload: { continuation: true }, includeBrowserLifecycle: true });
+    assert.equal(second.result.frontier, 2);
+    assert.equal(second.browserLifecycle.state, 'cold_resume');
+    assert.equal(second.browserLifecycle.previousId, first.browserLifecycle.id);
+    assert.notEqual(second.browserLifecycle.id, first.browserLifecycle.id);
     assert.equal(launches.length, 2);
     assert.deepEqual(launches[1], launches[0]);
     assert.strictEqual(captures[1].assets, captures[0].assets);
@@ -344,9 +351,10 @@ test('unverified owned Chrome cleanup fails closed for later captures', async ()
     assert.equal(releases[0].level, 'error');
     assert.equal(releases[0].reason, 'owned_chrome_cleanup_failed');
     assert.match(releases[0].browser_lifecycle_id, /^[0-9a-f-]{36}$/);
-    const capture = await harness.request({ id: 'after-failed-cleanup', type: 'capture', source: 'x', payload: {} });
+    const capture = await harness.request({ id: 'after-failed-cleanup', type: 'capture', source: 'x', payload: {}, includeBrowserLifecycle: true });
     assert.equal(capture.ok, false);
     assert.equal(capture.error.code, 'owned_chrome_cleanup_unverified');
+    assert.equal(capture.browserLifecycle, undefined);
     assert.equal(launches, 1);
     assert.equal(captureCount, 0);
   } finally {

@@ -280,6 +280,17 @@ func (e *Engine) StartHeadlessCollection(ctx context.Context) {
 			if !e.beginFixtureCaptureStep() {
 				continue
 			}
+			id, err := e.ordinaryPendingRun(ctx, collector)
+			var recaptures []string
+			if err != nil || id == "" {
+				id = ""
+				recaptures = e.queuedInternalMediaRecaptures(ctx, collector)
+				if len(recaptures) == 0 {
+					// An empty poll must leave the worker's idle timer running.
+					e.endFixtureCaptureStep()
+					continue
+				}
+			}
 			lease, err := e.acquireCaptureLease()
 			if err != nil {
 				e.endFixtureCaptureStep()
@@ -293,9 +304,8 @@ func (e *Engine) StartHeadlessCollection(ctx context.Context) {
 			func() {
 				defer e.endFixtureCaptureStep()
 				defer lease.Release()
-				id, err := e.ordinaryPendingRun(ctx, collector)
-				if err != nil || id == "" {
-					e.captureInternalMediaRecapture(ctx, driver, collector, workerID)
+				if id == "" {
+					e.captureInternalMediaRecapture(ctx, recaptures, driver, collector, workerID)
 					return
 				}
 				command, err := e.claimCommandForCollector(ctx, id, workerID, driver, collector)
@@ -306,7 +316,15 @@ func (e *Engine) StartHeadlessCollection(ctx context.Context) {
 				if err != nil {
 					return
 				}
-				observation, err := e.captureForCollector(ctx, run.Source, command.Payload, collector)
+				captureCtx := ctx
+				var lifecycle *headless.BrowserLifecycle
+				if collector == collection.BackendHeadless && run.Source == domain.SourceX {
+					if trigger, readErr := e.store.SessionUpdateTrigger(ctx, run.SessionID); readErr == nil && trigger == domain.UpdateTriggerScheduler {
+						lifecycle = &headless.BrowserLifecycle{}
+						captureCtx = headless.ObserveBrowserLifecycle(ctx, lifecycle)
+					}
+				}
+				observation, err := e.captureForCollector(captureCtx, run.Source, command.Payload, collector)
 				if ctx.Err() != nil {
 					return
 				}
@@ -314,11 +332,34 @@ func (e *Engine) StartHeadlessCollection(ctx context.Context) {
 					_, err = e.AcceptObservation(ctx, command.ID, id, observation)
 				}
 				if err != nil {
-					_, _ = e.FailCommand(ctx, command.ID, id, internalCollectorFailure(err, collector))
+					_, err = e.FailCommand(ctx, command.ID, id, internalCollectorFailure(err, collector))
+				}
+				if err == nil && lifecycle != nil && ctx.Err() == nil {
+					e.reportScheduledBrowserLifecycle(run.ID, command.ID, *lifecycle)
 				}
 			}()
 		}
 	}()
+}
+
+func (e *Engine) reportScheduledBrowserLifecycle(runID, commandID string, lifecycle headless.BrowserLifecycle) {
+	runID, commandID = operational.OpaqueID(runID), operational.OpaqueID(commandID)
+	if runID == "" || commandID == "" {
+		return
+	}
+	fields := operational.Fields{
+		"run_id": runID, "command_id": commandID,
+		"trigger": domain.UpdateTriggerScheduler, "collector": collection.BackendHeadless,
+	}
+	outcome := "unknown"
+	if lifecycle.State != "" {
+		outcome = lifecycle.State
+		fields["browser_lifecycle_id"] = lifecycle.ID
+		if lifecycle.PreviousID != "" {
+			fields["previous_browser_lifecycle_id"] = lifecycle.PreviousID
+		}
+	}
+	operational.Report(e.logger, "headless_capture", "browser_lifecycle", outcome, fields)
 }
 
 func (e *Engine) processHybridBrowserMediaRecaptures(ctx context.Context) {
@@ -505,21 +546,28 @@ func (e *Engine) processHybridBrowserMediaRecaptures(ctx context.Context) {
 	}
 }
 
-func (e *Engine) captureInternalMediaRecapture(ctx context.Context, driver, collector, workerID string) {
+func (e *Engine) queuedInternalMediaRecaptures(ctx context.Context, collector string) []string {
 	ids, err := e.store.ActiveMediaRecaptureIDs(ctx)
 	if err != nil {
-		return
+		return nil
 	}
+	var queued []string
 	for _, id := range ids {
 		job, err := e.store.MediaRecapture(ctx, id)
 		if err != nil || job.Status != "queued" {
 			continue
 		}
 		route, err := store.CaptureCollector(job.Payload)
-		if err != nil || route != collector {
-			continue
+		if err == nil && route == collector {
+			queued = append(queued, id)
 		}
-		job, err = e.claimMediaRecaptureForCollector(ctx, id, workerID, driver, collector)
+	}
+	return queued
+}
+
+func (e *Engine) captureInternalMediaRecapture(ctx context.Context, ids []string, driver, collector, workerID string) {
+	for _, id := range ids {
+		job, err := e.claimMediaRecaptureForCollector(ctx, id, workerID, driver, collector)
 		if err != nil || job.ID == "" {
 			continue
 		}

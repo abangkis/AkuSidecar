@@ -409,6 +409,18 @@ func (s *Store) LastTerminalSessionAt(ctx context.Context) (string, error) {
 	return value.String, err
 }
 
+// SessionUpdateTrigger reads the frozen policy without loading runs or Timeline items.
+func (s *Store) SessionUpdateTrigger(ctx context.Context, sessionID string) (domain.UpdateTrigger, error) {
+	var raw sql.NullString
+	if err := s.db.QueryRowContext(ctx, `SELECT coverage_json FROM sessions WHERE id=?`, sessionID).Scan(&raw); err != nil {
+		return "", err
+	}
+	var coverage map[string]any
+	decodeJSON(raw.String, &coverage)
+	policy, _, err := s.SessionPolicy(ctx, sessionID, coverage)
+	return policy.Trigger, err
+}
+
 func (s *Store) SessionPolicy(ctx context.Context, sessionID string, coverage map[string]any) (domain.UpdatePolicy, string, error) {
 	var state string
 	err := s.db.QueryRowContext(ctx, `SELECT state FROM auto_update_batches WHERE session_id=?`, sessionID).Scan(&state)

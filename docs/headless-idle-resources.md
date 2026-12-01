@@ -29,6 +29,15 @@ record carries an allowlisted reason when exit could not be verified. A missing
 record leaves the outcome unknown. These diagnostics share the bounded worker
 log sink and do not affect cleanup or relaunch decisions.
 
+For scheduled ordinary Headless X commands, find `operation=headless_capture`
+and `phase=browser_lifecycle` in the Sidecar log. The record names the durable
+`run_id`, `command_id`, `trigger` and `collector`. `cold_resume` links the new
+`browser_lifecycle_id` to `previous_browser_lifecycle_id` from verified idle
+release. `warm_reuse` names an existing browser. `unknown` means the command
+completed or failed without attributable lifecycle evidence. An expired or
+mismatched reply cannot contribute evidence to another command. Capture results
+and observations retain their existing storage and wire shape.
+
 This applies only to owned `headless_worker` Chrome. Quiet/borrowed Chrome, the
 long-lived AkuBrowser UI, login windows and native-post readers receive no idle
 close operation. The explicit reader close-and-resume behavior stays separate.
