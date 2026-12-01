@@ -24,6 +24,7 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/ownedprofile"
 	"github.com/abangkis/AkuSidecar/internal/ownedrpc"
 	"github.com/abangkis/AkuSidecar/internal/readerbroker"
+	"github.com/abangkis/AkuSidecar/internal/store"
 	"golang.org/x/sys/windows"
 )
 
@@ -446,6 +447,28 @@ func (n *xDailyOwner) BeginBatch(ctx, parent context.Context, generation uint64,
 	}
 	return b, nil
 }
+func (n *xDailyOwner) xDailyAccountCheck(batch sourceDailyBatch) store.XDailyAccountCheck {
+	check := store.XDailyAccountCheck{ReaderSource: "dedicated", Outcome: "unverified"}
+	if n.reader.mainWindow != nil {
+		check.ReaderSource = "main"
+	}
+	b, ok := batch.(*xDailyBatch)
+	if !ok || b == nil || b.owner != n || b.broker == nil {
+		return check
+	}
+	b.broker.mu.Lock()
+	controller := b.broker.controller
+	b.broker.mu.Unlock()
+	if controller != nil && !controller.offlineTest && controller.adapter.ports.source.provenance() == nativePilotTrustedStartup {
+		controller.adapter.mu.Lock()
+		defer controller.adapter.mu.Unlock()
+		if outcome := controller.adapter.initialAccountOutcome; outcome != "" {
+			check.Outcome = outcome
+		}
+	}
+	return check
+}
+
 func (b *xDailyBatch) StartedAt() time.Time { return b.started }
 func (b *xDailyBatch) Deadline() time.Time  { return b.started.Add(nativePilotLife) }
 func (b *xDailyBatch) Capture(ctx context.Context, command string) (domain.Run, error) {

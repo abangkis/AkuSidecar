@@ -730,6 +730,10 @@ func TestXDailyRepeatedBatchesPersistAndStop(t *testing.T) {
 			t.Fatal(err)
 		}
 		awaitDailyBatch(t, e, session.ID)
+		outcome, err := e.store.RunOutcome(ctx, session.Runs[0].ID)
+		if err != nil || outcome.XDailyAccountCheck == nil || outcome.XDailyAccountCheck.Outcome != "unverified" {
+			t.Fatalf("synthetic batch has no account proof: %+v, %v", outcome.XDailyAccountCheck, err)
+		}
 		status := e.XCaptureStatus()
 		if status.Cleanup != "verified" || status.CleanupScope != "batch_collector" || status.ReaderBootstrapLifetime != "process" {
 			t.Fatalf("collector cleanup lost process bootstrap lifetime: %+v", status)

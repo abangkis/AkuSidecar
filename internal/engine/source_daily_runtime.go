@@ -8,6 +8,7 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/readerbroker"
+	"github.com/abangkis/AkuSidecar/internal/store"
 )
 
 // dailyController owns source-scoped orchestration; providers own proof and session transport.
@@ -284,6 +285,22 @@ func (d dailyController) queue(run domain.Run, payload map[string]any) error {
 				}
 			}
 			stop()
+			if d.source == domain.SourceX {
+				check := store.XDailyAccountCheck{ReaderSource: "unknown", Outcome: "unverified"}
+				if observed, ok := owner.(interface {
+					xDailyAccountCheck(sourceDailyBatch) store.XDailyAccountCheck
+				}); ok {
+					check = observed.xDailyAccountCheck(batch)
+				}
+				// Capture may already be canceled. Persist only the closed outcome,
+				// outside the capture deadline and before allowing a successor.
+				recordCtx, finish := context.WithTimeout(context.Background(), 2*time.Second)
+				err := e.store.RecordXDailyAccountCheck(recordCtx, run.ID, check)
+				finish()
+				if err != nil {
+					operational.Problem(e.logger, "source_daily", "account_check_record", "failed", err, run.ID)
+				}
+			}
 			d.rememberFailure(cause, phase)
 			retryReady := false
 			if recovered, ok := batch.(dailyRetryCleanup); ok && !cleanupFailed {

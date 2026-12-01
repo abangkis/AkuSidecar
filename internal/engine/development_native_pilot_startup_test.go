@@ -392,6 +392,9 @@ func TestNativePilotStartupConcurrentPair(t *testing.T) {
 	}
 	close(release)
 	out := <-done
+	if a.initialAccountOutcome != "matched" {
+		t.Errorf("initial comparison = %q", a.initialAccountOutcome)
+	}
 	assertNativePilotClosed(t, out.d, "startup-validated")
 	if out.v == nil || !out.d.OfflineValidated || calls.Load() != 2 || !roles["reader"] || !roles["collector"] {
 		t.Fatal("joint offline vector missing")
@@ -474,7 +477,7 @@ func TestNativePilotStartupStrictDecoder(t *testing.T) {
 }
 
 func TestNativePilotStartupPairFailureAndReplay(t *testing.T) {
-	for _, kind := range []string{"projection-failure", "account-mismatch", "owner-drift", "joint-timeout", "canceled"} {
+	for _, kind := range []string{"projection-failure", "account-mismatch", "reader-mismatch", "owner-drift", "joint-timeout", "canceled"} {
 		t.Run(kind, func(t *testing.T) {
 			f := newTestNativePilotFixture()
 			ctx, cancel := context.WithCancel(context.Background())
@@ -482,6 +485,11 @@ func TestNativePilotStartupPairFailureAndReplay(t *testing.T) {
 			var captures atomic.Int32
 			testNativeStartupSource(t, f, func(_ context.Context, c nativePilotCaptureChallenge) ([]byte, error) {
 				captures.Add(1)
+				if kind == "reader-mismatch" && c.challenge.role == "reader" {
+					m := testNativeStartupWire(c)
+					m["accountId"] = "1908123456789012346"
+					return json.Marshal(m)
+				}
 				if c.challenge.role == "collector" {
 					switch kind {
 					case "projection-failure":
@@ -504,6 +512,13 @@ func TestNativePilotStartupPairFailureAndReplay(t *testing.T) {
 			})
 			a := f.adapter(t)
 			v, d := a.initialEvidence(ctx)
+			want := ""
+			if kind == "account-mismatch" {
+				want = "mismatched"
+			}
+			if a.initialAccountOutcome != want {
+				t.Errorf("%s: comparison = %q, want %q", kind, a.initialAccountOutcome, want)
+			}
 			if v != nil || d.OfflineValidated || d.ManualEligible || strings.Contains(d.Reason, "secret") {
 				t.Fatal("failed pair published")
 			}

@@ -777,6 +777,13 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE INDEX IF NOT EXISTS runs_session_ordinal ON runs(session_id, ordinal);
 CREATE INDEX IF NOT EXISTS runs_status_created ON runs(status, created_at);
 
+CREATE TABLE IF NOT EXISTS x_daily_account_checks (
+  run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+  reader_source TEXT NOT NULL CHECK (reader_source IN ('main','dedicated','unknown')),
+  outcome TEXT NOT NULL CHECK (outcome IN ('matched','mismatched','unverified')),
+  CHECK (reader_source != 'unknown' OR outcome = 'unverified')
+);
+
 CREATE TABLE IF NOT EXISTS bridge_commands (
   id TEXT PRIMARY KEY,
   run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,

@@ -817,8 +817,10 @@ type nativePilotAdapter struct {
 	reason                   string
 	initial                  nativePilotInitialDetail
 	startupTiming            *nativePilotTimingSnapshot
-	current                  *nativePilotVector
-	seen                     map[nativePilotRequestKey]bool
+	// Diagnostic snapshot of initial evidence; later invalidation does not rewrite history.
+	initialAccountOutcome string
+	current               *nativePilotVector
+	seen                  map[nativePilotRequestKey]bool
 }
 
 // Fixed formatting prevents accidental diagnostic formatting of private values.
@@ -1067,6 +1069,11 @@ func (a *nativePilotAdapter) initialEvidence(ctx context.Context) (*nativePilotV
 				}
 				nativePilotFlowTrace(probeCtx, owner.role, stage, condition, now, deadline, &receipt)
 				if failure != "" {
+					// The reader is validated first. Only a fresh collector identity
+					// disagreeing with that account establishes a pair mismatch.
+					if owner.role == "collector" && failure == "account-mismatch" {
+						a.initialAccountOutcome = "mismatched"
+					}
 					reason = failure
 					break
 				}
@@ -1123,6 +1130,7 @@ func (a *nativePilotAdapter) initialEvidence(ctx context.Context) (*nativePilotV
 	}
 	a.version = version
 	a.current = &nativePilotVector{seal: a.seal, version: version, expires: a.attemptDeadline(), binding: a.cfg.binding, provenance: provenance}
+	a.initialAccountOutcome = "matched"
 	return a.current, nativePilotResult("startup-validated", provenance)
 }
 

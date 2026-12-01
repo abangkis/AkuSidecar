@@ -10,10 +10,39 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/appshell"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"golang.org/x/sys/windows"
 )
+
+func TestXDailyAccountCheckReadsOnlyThisOwnersNativeStartup(t *testing.T) {
+	// Exercise diagnostic readback with inert objects. No browser or admission runs.
+	n := &xDailyOwner{}
+	if got := n.xDailyAccountCheck(nil); got.ReaderSource != "dedicated" || got.Outcome != "unverified" {
+		t.Fatal(got)
+	}
+	n.reader.mainWindow = &appshell.Window{}
+	s := &nativePilotStartupSource{}
+	a := &nativePilotAdapter{ports: nativePilotPorts{source: s}}
+	c := &nativePilotManualController{adapter: a}
+	b := &xDailyBatch{owner: n, broker: &nativePilotBroker{controller: c}}
+	for _, outcome := range []string{"matched", "mismatched"} {
+		a.initialAccountOutcome = outcome
+		if got := n.xDailyAccountCheck(b); got.ReaderSource != "main" || got.Outcome != outcome {
+			t.Fatal(got)
+		}
+	}
+	s.cfg.offlineOnly = true
+	if got := n.xDailyAccountCheck(b); got.Outcome != "unverified" {
+		t.Fatal("offline evidence reached run diagnostic", got)
+	}
+	s.cfg.offlineOnly = false
+	other := &xDailyOwner{}
+	if got := other.xDailyAccountCheck(b); got.Outcome != "unverified" {
+		t.Fatal("foreign batch reached run diagnostic", got)
+	}
+}
 
 const dailySyntheticDriver = `
 import {createInterface} from 'node:readline';

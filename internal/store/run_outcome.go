@@ -1,22 +1,48 @@
 package store
 
-import "context"
+import (
+	"context"
+	"database/sql"
+)
+
+// XDailyAccountCheck describes the startup comparison for this run only.
+type XDailyAccountCheck struct {
+	ReaderSource string `json:"readerSource"`
+	Outcome      string `json:"outcome"`
+}
+
+func (s *Store) RecordXDailyAccountCheck(ctx context.Context, runID string, check XDailyAccountCheck) error {
+	result, err := s.db.ExecContext(ctx, `
+		INSERT INTO x_daily_account_checks(run_id,reader_source,outcome)
+		SELECT id,?,? FROM runs WHERE id=? AND source='x'
+		ON CONFLICT(run_id) DO UPDATE SET reader_source=excluded.reader_source,outcome=excluded.outcome`,
+		check.ReaderSource, check.Outcome, runID)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
+	return err
+}
 
 // RunOutcome summarizes retained receipts. A missing receipt cannot establish
 // that the corresponding operation never ran.
 type RunOutcome struct {
-	RunID              string `json:"runId"`
-	Status             string `json:"status"`
-	Capture            string `json:"capture"`
-	StoredObservations int    `json:"storedObservations"`
-	SkippedUnchanged   int    `json:"skippedUnchanged"`
-	Evaluation         string `json:"evaluation"`
-	AssessedCandidates int    `json:"assessedCandidates"`
-	SelectedCandidates int    `json:"selectedCandidates"`
-	Timeline           string `json:"timeline"`
-	DeliveredItems     int    `json:"deliveredItems"`
-	FurthestObserved   string `json:"furthestObserved"`
-	FirstFailure       string `json:"firstFailure"`
+	XDailyAccountCheck *XDailyAccountCheck `json:"xDailyAccountCheck,omitempty"`
+	RunID              string              `json:"runId"`
+	Status             string              `json:"status"`
+	Capture            string              `json:"capture"`
+	StoredObservations int                 `json:"storedObservations"`
+	SkippedUnchanged   int                 `json:"skippedUnchanged"`
+	Evaluation         string              `json:"evaluation"`
+	AssessedCandidates int                 `json:"assessedCandidates"`
+	SelectedCandidates int                 `json:"selectedCandidates"`
+	Timeline           string              `json:"timeline"`
+	DeliveredItems     int                 `json:"deliveredItems"`
+	FurthestObserved   string              `json:"furthestObserved"`
+	FirstFailure       string              `json:"firstFailure"`
 }
 
 // Use one SQLite snapshot for the entire readback, including during capture
@@ -50,19 +76,31 @@ SELECT r.id, r.status,
 	(SELECT COUNT(*) FROM candidate_assessments WHERE run_id=r.id AND selected=1),
 	(SELECT COUNT(*) FROM timeline),
 	(SELECT COUNT(*) FROM timeline WHERE visibility='visible' AND NULLIF(presented_at,'') IS NOT NULL),
-	COALESCE((SELECT boundary FROM failures ORDER BY at IS NULL,rtrim(at,'Z'),priority LIMIT 1),'not_observed')
-FROM runs r WHERE r.id=?1`
+	COALESCE((SELECT boundary FROM failures ORDER BY at IS NULL,rtrim(at,'Z'),priority LIMIT 1),'not_observed'),
+	ac.reader_source, ac.outcome,
+	r.source='x' AND ((CASE WHEN json_valid(r.coverage_json) THEN json_extract(r.coverage_json,'$.captureLifecycleOwner') END) IS 'native_daily_v1'
+		OR EXISTS (SELECT 1 FROM meta m WHERE m.key='manual_pilot_session_v1:'||r.session_id
+			AND json_extract(m.value,'$.runScoped')=1 AND json_extract(m.value,'$.runId')=r.id))
+FROM runs r LEFT JOIN x_daily_account_checks ac ON ac.run_id=r.id WHERE r.id=?1`
 
 func (s *Store) RunOutcome(ctx context.Context, runID string) (RunOutcome, error) {
 	var result RunOutcome
 	var code, captureOutcome *string
+	var readerSource, accountOutcome *string
+	var dailyX bool
 	var timelineRows int
 	var planningObserved bool
 	err := s.db.QueryRowContext(ctx, runOutcomeSQL, runID).Scan(&result.RunID, &result.Status,
 		&code, &captureOutcome, &result.StoredObservations, &planningObserved, &result.SkippedUnchanged, &result.Evaluation,
-		&result.AssessedCandidates, &result.SelectedCandidates, &timelineRows, &result.DeliveredItems, &result.FirstFailure)
+		&result.AssessedCandidates, &result.SelectedCandidates, &timelineRows, &result.DeliveredItems, &result.FirstFailure,
+		&readerSource, &accountOutcome, &dailyX)
 	if err != nil {
 		return RunOutcome{}, err
+	}
+	if accountOutcome != nil {
+		result.XDailyAccountCheck = &XDailyAccountCheck{ReaderSource: *readerSource, Outcome: *accountOutcome}
+	} else if dailyX {
+		result.XDailyAccountCheck = &XDailyAccountCheck{ReaderSource: "unknown", Outcome: "unverified"}
 	}
 	result.Capture = "not_observed"
 	if result.StoredObservations > 0 {

@@ -1,12 +1,44 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
 
 	"github.com/abangkis/AkuSidecar/internal/store"
 )
+
+func TestInboxRunOutcomeXDailyAccountCheck(t *testing.T) {
+	f := newSessionUpdatesFixture(t)
+	f.seed(t, "daily", "completed", false)
+	const run = "daily-run"
+	f.exec(t, `INSERT INTO runs(id,session_id,source,ordinal,status,stage,created_at,coverage_json)
+		VALUES(?,'daily','x',0,'completed','completed','now','{"captureLifecycleOwner":"native_daily_v1","xDailyAccountCheck":{"readerSource":"main","outcome":"matched"}}')`, run)
+	read := func(want store.XDailyAccountCheck) {
+		t.Helper()
+		w := f.serve(sessionUpdatesRequest("GET", "/api/inbox/runs/"+run+"/trace?view=outcome", ""), true)
+		var got store.RunOutcome
+		if err := json.Unmarshal(f.json(t, w, 200)["outcome"], &got); err != nil || got.XDailyAccountCheck == nil || *got.XDailyAccountCheck != want {
+			t.Fatalf("check = %+v, want %+v (err %v)", got.XDailyAccountCheck, want, err)
+		}
+	}
+	read(store.XDailyAccountCheck{ReaderSource: "unknown", Outcome: "unverified"})
+	for _, check := range []store.XDailyAccountCheck{
+		{ReaderSource: "main", Outcome: "matched"},
+		{ReaderSource: "dedicated", Outcome: "mismatched"},
+	} {
+		if err := f.s.store.RecordXDailyAccountCheck(context.Background(), run, check); err != nil {
+			t.Fatal(err)
+		}
+		read(check)
+	}
+	private := store.XDailyAccountCheck{ReaderSource: "main", Outcome: "PRIVATE"}
+	if err := f.s.store.RecordXDailyAccountCheck(context.Background(), run, private); err == nil {
+		t.Fatal("stored arbitrary diagnostic text")
+	}
+	read(store.XDailyAccountCheck{ReaderSource: "dedicated", Outcome: "mismatched"})
+}
 
 func TestInboxRunOutcomeReceipts(t *testing.T) {
 	f := newSessionUpdatesFixture(t)

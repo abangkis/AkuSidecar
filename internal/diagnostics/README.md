@@ -163,3 +163,14 @@ transport policy. Operations/outcomes are closed enums; spans and metrics contai
 no post content, source URLs/IDs, diagnostic bodies, credentials, raw errors or
 per-scroll observations. Existing response headers and JSON receive no new trace
 fields. Native capture and browser sampling retain their existing contracts.
+
+## X daily account comparison
+
+After a native daily X batch finishes cleanup, read `xDailyAccountCheck` in
+`GET /api/inbox/runs/{runId}/trace?view=outcome`. The reader source is
+`main`, `dedicated`, or `unknown`. A `matched` startup result requires
+validated evidence for both the reader and the collector. A `mismatched`
+result means the reader passed and the collector presented a different account.
+Missing, expired, or offline evidence yields `unverified`. Historical daily
+runs without a recorded comparison also yield `unverified`. Correlate the
+check with `storedObservations` on the same run to assess capture separately.
