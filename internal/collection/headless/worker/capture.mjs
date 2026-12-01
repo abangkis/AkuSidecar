@@ -158,12 +158,24 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
   const page = typeof browser.forSource === 'function' ? await browser.forSource(source) : browser;
   const assets = assetsBySource?.[source];
   if (!Array.isArray(assets) || assets.length < 3) throw captureError('worker_not_ready', 'source assets are unavailable');
+  const diagnoseXHomeFeed = source === 'x' && browser.backend === 'headless_worker' &&
+    options.acquisitionRound === 1 && !options.explicitPageUrl;
+  let headlessNavigation;
+  let xFeedEvidence;
+  const collectSourceSnapshot = async (at, index) => {
+    const sample = await collect(page, source, at, index);
+    if (diagnoseXHomeFeed) xFeedEvidence = xHomeFeedEvidence(sample, headlessNavigation);
+    return sample;
+  };
   const freshnessContract = sourceFreshnessContractFor(assets, source);
   const provenance = sourceProvenance(assets);
   const startedAt = Date.now();
   const capturedAt = new Date(startedAt).toISOString();
   let requestedUrl = options.pageUrl;
-  let headlessNavigation;
+  const emptyCaptureError = (message, snapshots) => Object.assign(captureError('empty_unverified', message), {
+    diagnostics: emptyCaptureDiagnostics(snapshots),
+    ...(diagnoseXHomeFeed ? { xFeedEvidence: xFeedEvidence ?? {} } : {}),
+  });
   let resumeScrollY = 0;
   let retainedFeedKey = null;
   const assertRetainedFeed = url => {
@@ -216,8 +228,9 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
     if (options.acquisitionRound === 1 || snapshot?.posts.length) await sleep(Math.min(300, Math.max(25, readinessDeadline - Date.now())));
     try {
       await inject(page, assets, deadline);
-      snapshot = await collect(page, source, deadline);
+      snapshot = await collectSourceSnapshot(deadline);
     } catch (error) {
+      xFeedEvidence = undefined;
       if (isTransientContextError(error)) continue;
       throw error;
     }
@@ -252,8 +265,7 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
       if (Date.now() >= mediaSettleDeadline) break;
     }
   }
-  if (!snapshot) throw Object.assign(captureError('empty_unverified', 'source page produced no verifiable snapshot before the readiness deadline'),
-    { diagnostics: emptyCaptureDiagnostics([]) });
+  if (!snapshot) throw emptyCaptureError('source page produced no verifiable snapshot before the readiness deadline', []);
   if(source==='instagram' && options.explicitPageUrl && snapshot.posts.length===0) {
     snapshot=await resolveInstagramNativeTarget({page,requestedUrl,snapshot,resolver:assets?.structuredFeedResolver,deadlineAt:deadline});
   }
@@ -281,8 +293,9 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
     const recovered = await recoverHeadlessFreshness({source, contract: freshnessContract,
       page, snapshot, options, deadlineAt: deadline,
       backend: browser.backend, collectSnapshot: async (phaseDeadline) => {
+        xFeedEvidence = undefined;
         await inject(page, assets, phaseDeadline);
-        return collect(page, source, phaseDeadline);
+        return collectSourceSnapshot(phaseDeadline);
       }});
     snapshot = recovered.snapshot;
     freshness = recovered.freshness;
@@ -342,7 +355,7 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
         const previousScrollY = Number.isFinite(snapshot?.scroll?.y) ? Math.trunc(snapshot.scroll.y) : null;
         await page.evaluate(`globalThis.XHeadlessPoC?.scrollSourceBy ? globalThis.XHeadlessPoC.scrollSourceBy(${options.scrollFraction}) : window.scrollBy(0,Math.round(innerHeight*${options.scrollFraction}))`, timeLeft(deadline));
         await sleep(Math.min(options.scrollSettleMs, timeLeft(deadline)));
-        snapshot = await collect(page, source, deadline, scroll);
+        snapshot = await collectSourceSnapshot(deadline, scroll);
         snapshot = applyQuoteRecovery(snapshot, quoteRecovery);
         const nextError = sourceStateError(snapshot);
         if (nextError) throw nextError;
@@ -391,8 +404,7 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
     await textRecovery?.close();
     await videoRecovery?.close();
   }
-  if (!seenIds.size) throw Object.assign(captureError('empty_unverified', 'no source post evidence was captured'),
-    { diagnostics: emptyCaptureDiagnostics(snapshots) });
+  if (!seenIds.size) throw emptyCaptureError('no source post evidence was captured', snapshots);
   const last = snapshots.at(-1);
   const anchorKeys = [...new Set(last.posts.map(post => canonicalPostId(source, post)).filter(Boolean))].slice(0, 3);
   const scrollPositionRecorded = Number.isFinite(last.scroll?.y);
@@ -507,9 +519,11 @@ export function facebookTargetUnavailable() {
   return text.split(/\r?\n/).some(line => /^(?:this content (?:isn['’]t|is not) available(?: right now)?|content not found|konten ini tidak tersedia)[.!]?$/i.test(line.trim()));
 }
 
+const diagnosticCount = value => Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000 ? value : null;
+const diagnosticFlag = value => typeof value === 'boolean' ? value : null;
+
 export function emptyCaptureDiagnostics(snapshots) {
-  const count = value => Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000 ? value : null;
-  const flag = value => typeof value === 'boolean' ? value : null;
+  const count = diagnosticCount, flag = diagnosticFlag;
   const records = value => Array.isArray(value) ? value.filter(item=>item && typeof item==='object' && !Array.isArray(item)) : [];
   const selected = Array.isArray(snapshots) ? snapshots.map((snapshot, snapshotIndex) => ({ snapshot, snapshotIndex }))
     .filter(({snapshot}) => snapshot && typeof snapshot === 'object' && !Array.isArray(snapshot)).slice(-2) : [];
@@ -548,6 +562,18 @@ export function emptyCaptureDiagnostics(snapshots) {
       permalinkRecovered:flag(identity.hovered?.permalinkRecoveredByHover),
     })),
   }))};
+}
+
+function xHomeFeedEvidence(snapshot, navigation) {
+  if (snapshot.xHomeFeed == null || typeof snapshot.url !== 'string' || snapshot.url.length > 2048) return undefined;
+  const url = URL.parse(snapshot.url);
+  if (url?.origin !== 'https://x.com' || url.pathname !== '/home' || url.username || url.password) return undefined;
+  const { structuralCandidates, loading, explicitEmpty } = snapshot.xHomeFeed;
+  return { documentReady: diagnosticFlag(snapshot.documentReady), loading: diagnosticFlag(loading),
+    structuralCandidates: diagnosticCount(structuralCandidates), rejected: diagnosticCount(snapshot.rejected),
+    explicitEmpty: explicitEmpty === true && navigation?.state === 'matched' &&
+      !(navigation.httpStatus >= 400) && snapshot.authenticatedUiObserved === true &&
+      snapshot.candidateCount === 0 && snapshot.posts.length === 0 };
 }
 
 function canonicalPostId(source, post) {

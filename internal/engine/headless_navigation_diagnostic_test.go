@@ -44,8 +44,18 @@ const replies = [
   {kind:'late_extra_info', errorText:'net::ERR_HTTP_RESPONSE_CODE_FAILURE'},
   {kind:'ambiguous_redirect_extra_info', errorText:'net::ERR_HTTP_RESPONSE_CODE_FAILURE'},
   {kind:'forbidden_response', errorText:'net::ERR_HTTP_RESPONSE_CODE_FAILURE'},
+  {kind:'feed_document_not_ready'},
+  {kind:'feed_verified_empty'},
+  {kind:'feed_candidates_rejected'},
+  {kind:'feed_zero_without_marker'},
+  {kind:'feed_missing_readiness'},
+  {kind:'feed_wrong_document'},
+  {kind:'feed_unmatched_navigation'},
+  {kind:'feed_stale_empty_marker'},
 ];
 let listener;
+let current;
+let snapshotReads;
 const emit = (method, params) => listener({method, params});
 await runWorker({
   sourceAssetsImpl: async () => [{}, {}, {}],
@@ -70,6 +80,13 @@ await runWorker({
       const extra = (requestId, statusCode) => emit('Network.responseReceivedExtraInfo', {
         requestId, statusCode, headers:{'set-cookie':'private'},
       });
+      current = kind;
+      snapshotReads = 0;
+      if (kind.startsWith('feed_')) {
+        request('main-request', 'Document', 'main', kind === 'feed_unmatched_navigation' ? 'old-loader' : 'current');
+        emit('Network.responseReceived', {...page, type:'Document', requestId:'main-request', response:{url,status:200}});
+        return page;
+      }
       request('script', 'Script', 'main', 'current');
       fail('script', 'Script', 'net::ERR_BLOCKED_BY_CLIENT');
       request('child', 'Document', 'child-frame', 'current');
@@ -113,6 +130,21 @@ await runWorker({
       }
       return {...page, errorText};
     },
+    async evaluate(expression) {
+      if (!expression.includes('JSON.stringify(await globalThis.XHeadlessPoC.collect())')) return undefined;
+      if (++snapshotReads > 1 && current === 'feed_stale_empty_marker') throw Error('Execution context was destroyed');
+      const rejected = current === 'feed_candidates_rejected' ? 2 : 0;
+      return JSON.stringify({
+        url: current === 'feed_wrong_document' ? 'https://x.com/private/status/12345' : 'https://x.com/home',
+        title: 'private title', posts: [], candidateCount: rejected, rejected,
+        authenticatedUiObserved: true,
+        documentReady: current === 'feed_missing_readiness' ? undefined : current !== 'feed_document_not_ready',
+        xHomeFeed: {loading: false, structuralCandidates: rejected,
+          explicitEmpty: ['feed_verified_empty', 'feed_missing_readiness', 'feed_wrong_document',
+            'feed_unmatched_navigation', 'feed_stale_empty_marker'].includes(current)},
+        sourceReadiness: rejected ? 'feed_empty' : undefined,
+      });
+    },
     async close() {},
   }),
 });
@@ -120,7 +152,7 @@ await runWorker({
 		t.Fatal(err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	process, err := headless.Launch(ctx, headless.Options{
 		Node: node, Pin: pin, Worker: fixture, Chrome: fixture,
@@ -131,6 +163,16 @@ await runWorker({
 	}
 	if err != nil {
 		t.Fatal(err)
+	}
+	feedResult := func(outcome string, ready any, candidates float64) map[string]any {
+		result := map[string]any{"outcome": outcome, "loading": false, "structuralCandidates": candidates, "rejected": candidates}
+		if ready != nil {
+			result["documentReady"] = ready
+		}
+		if outcome == "verified_empty" {
+			result["explicitEmpty"] = true
+		}
+		return map[string]any{"xFeedResult": result}
 	}
 	for _, scenario := range []struct {
 		name     string
@@ -163,6 +205,14 @@ await runWorker({
 				"httpStatus": float64(403), "httpStatusSource": "response_received",
 				"userAgentHeadless": true, "clientHintsHeadless": false, "requestMetadataSource": "request_extra_info"},
 		}},
+		{"feed_document_not_ready", "", feedResult("document_not_ready", false, 0)},
+		{"feed_verified_empty", "", feedResult("verified_empty", true, 0)},
+		{"feed_candidates_rejected", "", feedResult("candidates_rejected", true, 2)},
+		{"feed_zero_without_marker", "", feedResult("unverified", true, 0)},
+		{"feed_missing_readiness", "", feedResult("unverified", nil, 0)},
+		{"feed_wrong_document", "", map[string]any{"xFeedResult": map[string]any{"outcome": "unverified"}}},
+		{"feed_unmatched_navigation", "", feedResult("unverified", true, 0)},
+		{"feed_stale_empty_marker", "", map[string]any{"xFeedResult": map[string]any{"outcome": "unverified"}}},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			e, state := singleSourceEngine(t, nil)
@@ -191,9 +241,13 @@ await runWorker({
 			if err != nil || command == nil {
 				t.Fatalf("claim: %+v %v", command, err)
 			}
+			if scenario.category == "" {
+				command.Payload["sourceHydrationTimeoutMs"] = 1000
+				command.Payload["scrolls"] = 0
+			}
 			_, err = process.Capture(ctx, run.Source, command.Payload)
 			if err == nil {
-				t.Fatal("expected a navigation failure")
+				t.Fatal("expected a capture failure")
 			}
 			if _, err := e.FailCommand(ctx, command.ID, run.ID, internalCollectorFailure(err, collection.BackendHeadless)); err != nil {
 				t.Fatal(err)
@@ -202,19 +256,29 @@ await runWorker({
 			if err != nil {
 				t.Fatal(err)
 			}
-			want := map[string]any{"cdpCommand": "Page.navigate", "chromeErrorCategory": scenario.category}
-			for key, value := range scenario.details {
-				want[key] = value
-			}
+			want := scenario.details
+			code := "headless_navigation_failed"
 			message := "navigation_failed: Chrome could not navigate to the requested source page"
-			retryable := scenario.name != "forbidden_response"
-			if !retryable {
-				message = "Headless navigation to the source was refused (HTTP 403)."
+			retryable := true
+			if scenario.category != "" {
+				want["cdpCommand"] = "Page.navigate"
+				want["chromeErrorCategory"] = scenario.category
+			} else {
+				code = "headless_empty_unverified"
+				message = "empty_unverified: no source post evidence was captured"
 			}
-			if stored.BridgeCommandStatus != "failed" || stored.Error == nil || stored.Error.Code != "headless_navigation_failed" ||
+			switch scenario.name {
+			case "forbidden_response":
+				retryable = false
+				message = "Headless navigation to the source was refused (HTTP 403)."
+			case "feed_verified_empty":
+				code = "headless_empty_verified"
+				message = "The X Home feed explicitly reported that it had no posts."
+			}
+			if stored.BridgeCommandStatus != "failed" || stored.Error == nil || stored.Error.Code != code ||
 				stored.Error.Stage != "capture" || stored.Error.Retryable != retryable || stored.Error.Message != message ||
 				!reflect.DeepEqual(stored.Error.Details, want) {
-				t.Fatalf("unexpected persisted navigation failure: command=%s error=%+v", stored.BridgeCommandStatus, stored.Error)
+				t.Fatalf("unexpected persisted capture failure: command=%s error=%+v", stored.BridgeCommandStatus, stored.Error)
 			}
 		})
 	}

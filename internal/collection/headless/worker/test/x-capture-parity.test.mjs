@@ -10,7 +10,8 @@ const extractor = await readFile(new URL('../vendor/x-extract.js', import.meta.u
 const quoteResolver = await readFile(new URL('../vendor/x-quote-identity.js', import.meta.url), 'utf8');
 
 function fixture({ detail = true, replaceRoute = false, pageNodes = [], challengeDom = false,
-  loginRequired = false, emptyFeed = false } = {}) {
+  loginRequired = false, emptyFeed = false, rejectCandidate = false, authenticated = false,
+  homeEmptyText, markerVisible = true, busy = false, readyState = 'complete' } = {}) {
   const permalink = 'https://x.com/owner/status/2106867448746021278';
   const location = { href: detail ? permalink : 'https://x.com/home', hostname: 'x.com', pathname: detail ? '/owner/status/2106867448746021278' : '/home' };
   const textNode = text => ({ nodeType: 1, tagName: 'DIV', childNodes: [{ nodeType: 3, nodeValue: text }], innerText: text,
@@ -29,10 +30,11 @@ function fixture({ detail = true, replaceRoute = false, pageNodes = [], challeng
     discoveries++;
     return { candidates: emptyFeed ? [] : [container] };
   }, findQuotedRoot: () => null,
-    findAuthor: () => 'Owner', findAvatar: () => null, contentRootSelector: 'text',
+    findAuthor: () => rejectCandidate ? null : 'Owner', findAvatar: () => null, contentRootSelector: 'text',
     extractText: (_, helpers) => helpers.structuredText(root), extractSemantics: () => ({}), extractQuotedPost: () => null,
     contentExpansion: { buttonSelector: 'more', attempts: 2, intervalMs: 1, restorable: false },
-    imageSelector: 'img', mediaHosts: [], mediaAcquisition: { detectExpectedKinds: () => [] }, loginRequired: () => loginRequired };
+    imageSelector: 'img', mediaHosts: [], mediaAcquisition: { detectExpectedKinds: () => [] }, loginRequired: () => loginRequired,
+    feedRootPresent: () => !detail };
   const pageElement = (tagName, attributes = {}, children = []) => ({
     nodeType: 1, tagName: tagName.toUpperCase(), childNodes: children,
     getAttribute: name => attributes[name] ?? null,
@@ -42,13 +44,46 @@ function fixture({ detail = true, replaceRoute = false, pageNodes = [], challeng
       : selector === '[data-testid="quoteTweet"]' ? attributes['data-testid'] === 'quoteTweet' : false,
   });
   const body = pageElement('body', {}, pageNodes);
+  const emptyMarker = homeEmptyText && {
+    innerText: homeEmptyText, checkVisibility: () => markerVisible,
+    getBoundingClientRect: () => ({ top: 20, bottom: 80, left: 20, right: 250, width: 230, height: 60 }),
+  };
   const context = vm.createContext({ URL, setTimeout, location, AkuSourceAdapters: { get: () => adapter },
     innerHeight: 900, innerWidth: 1200, scrollY: 0,
-    document: { querySelector: selector => challengeDom && selector === '#challenge-running' ? {} : null,
-      body, readyState: 'complete', visibilityState: 'visible', title: 'Fixture', scrollingElement: { scrollHeight: 1000 } } });
+    document: { querySelector: selector => {
+      if (challengeDom && selector === '#challenge-running') return {};
+      if (authenticated && selector === '[data-testid="SideNav_AccountSwitcher_Button"]') return {};
+      if (busy && selector === 'main [data-testid="primaryColumn"] [role="progressbar"]') return {};
+      if (selector === 'main [data-testid="primaryColumn"] [data-testid="emptyState"]') return emptyMarker ?? null;
+      return null;
+    }, body, readyState, visibilityState: 'visible', title: 'Fixture', scrollingElement: { scrollHeight: 1000 } } });
   vm.runInContext(shared + '\n' + mediaPolicy + '\n' + quoteResolver + '\n' + extractor, context);
   return { context, clicks: () => clicks, discoveries: () => discoveries };
 }
+
+test('X Home requires a visible explicit empty marker on a ready, signed-in feed with no candidates', async () => {
+  const home = { detail: false, emptyFeed: true, authenticated: true, homeEmptyText: 'No posts yet' };
+  for (const [name, overrides, expected] of [
+    ['explicit empty state', {}, true],
+    ['zero without a marker', { homeEmptyText: undefined }, false],
+    ['unrelated empty-state copy', { homeEmptyText: 'Something went wrong. Try reloading.' }, false],
+    ['hidden marker', { markerVisible: false }, false],
+    ['loading feed', { busy: true }, false],
+    ['incomplete document', { readyState: 'interactive' }, false],
+    ['missing account UI', { authenticated: false }, false],
+    ['post route', { detail: true }, undefined],
+    ['rejected structural candidate', { emptyFeed: false, rejectCandidate: true }, false],
+  ]) {
+    const { context } = fixture({ ...home, ...overrides });
+    const snapshot = await context.XHeadlessPoC.collect();
+    assert.equal(snapshot.xHomeFeed?.explicitEmpty, expected, name);
+    if (overrides.rejectCandidate) {
+      assert.equal(snapshot.posts.length, 0);
+      assert.equal(snapshot.xHomeFeed.structuralCandidates, 1);
+      assert.equal(snapshot.rejected, 1);
+    }
+  }
+});
 
 test('headless uses shared expansion with replacement DOM and preserves feed click policy', async () => {
   const detail = fixture();

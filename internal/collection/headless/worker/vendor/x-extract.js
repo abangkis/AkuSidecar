@@ -71,6 +71,13 @@
     const diagnostic = globalThis.AkuXDOMShadow?.assess(sample);
     return diagnostic ? { sharedDOMShadow: diagnostic } : {};
   }
+  function explicitHomeFeedEmpty() {
+    const empty = document.querySelector('main [data-testid="primaryColumn"] [data-testid="emptyState"]');
+    if (!empty?.checkVisibility?.({ visibilityProperty: true, opacityProperty: true })) return false;
+    const box = empty.getBoundingClientRect();
+    return box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight &&
+      box.right > 0 && box.left < innerWidth && /^(?:No posts yet|No posts to show)[.!]?$/i.test(compactText(empty));
+  }
   function challengeSnapshot(adapter, challenge) {
     return {
       adapterVersion: adapter.version,
@@ -248,6 +255,14 @@
       const loginRequired = adapter.loginRequired() || (!posts.length && location.pathname === '/home' && loginLink);
       const loading = Boolean(document.querySelector('[aria-busy="true"], .artdeco-loader, [data-test-id*="loading" i]'));
       const feedRoot = adapter.feedRootPresent?.() === true;
+      const documentReady = document.readyState === 'complete';
+      const authenticatedUiObserved = Boolean(document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]'));
+      const url = new URL(location.href);
+      const homeFeed = url.origin === 'https://x.com' && url.pathname === '/home' && !url.username && !url.password;
+      const homeFeedLoading = homeFeed && (loading || Boolean(document.querySelector('main [data-testid="primaryColumn"] [role="progressbar"]')));
+      const xHomeFeed = homeFeed ? { structuralCandidates: structural.length, loading: homeFeedLoading,
+        explicitEmpty: documentReady && authenticatedUiObserved && !loginRequired && !homeFeedLoading &&
+          feedRoot && !structural.length && !posts.length && explicitHomeFeedEmpty() } : undefined;
       const sharedIdentityActive = typeof globalThis.AkuXDOMShadow?.resolveIdentity === 'function';
       const visibleStructuralCandidateCount = structural.filter(visible).length;
       const baseReadiness = primitives.sourceReadinessState({
@@ -255,7 +270,7 @@
         visibleCandidateCount: sharedIdentityActive ? posts.length : discovery.candidates.filter(visible).length,
         visibleStructuralCandidateCount,
         loading,
-        documentReady: document.readyState === 'complete', candidateCount: discovery.candidates.length,
+        documentReady, candidateCount: discovery.candidates.length,
         structuralCandidateCount: structural.length, feedRootPresent: feedRoot,
       });
       const sourceReadiness = sharedIdentityActive ? adapter.assessReadiness?.({
@@ -269,8 +284,7 @@
         loginRequired,
         ...xDOMShadow({ adapter, candidates: structural, visible, loading, feedRoot,
           access: loginRequired ? 'login_required' : 'available' }),
-        challengeDetected: false, documentReady: document.readyState === 'complete',
-        authenticatedUiObserved: Boolean(document.querySelector('[data-testid="SideNav_AccountSwitcher_Button"]')),
+        challengeDetected: false, documentReady, authenticatedUiObserved, xHomeFeed,
       };
     },
   };

@@ -616,6 +616,13 @@ func internalCollectorFailure(err error, collector string) domain.Failure {
 	}
 	if collector == collection.BackendHeadless && typed != nil {
 		failure.Details = typed.NavigationDetails()
+		if result := typed.XFeedResult(); result != nil {
+			failure.Details = map[string]any{"xFeedResult": result}
+			if result["outcome"] == "verified_empty" {
+				failure.Code = "headless_empty_verified"
+				failure.Message = "The X Home feed explicitly reported that it had no posts."
+			}
+		}
 		document, _ := failure.Details["mainDocument"].(map[string]any)
 		const httpResponseFailure = "net::ERR_HTTP_RESPONSE_CODE_FAILURE"
 		if typed.ChromeErrorCode == httpResponseFailure && document["errorCode"] == httpResponseFailure &&

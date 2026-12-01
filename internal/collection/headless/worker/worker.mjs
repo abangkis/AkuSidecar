@@ -392,6 +392,8 @@ export async function runWorker({
         ...(ownedBackend && error?.code === 'navigation_failed' && error.cdpCommand === 'Page.navigate'
           ? { cdpCommand: error.cdpCommand, chromeErrorCategory: error.chromeErrorCategory,
               chromeErrorCode: error.chromeErrorCode, mainDocument: error.mainDocument } : {}),
+        ...(ownedBackend && error?.code === 'empty_unverified' && error.xFeedEvidence
+          ? { xFeedEvidence: error.xFeedEvidence } : {}),
         ...(['empty_unverified','invalid_observation'].includes(error?.code) && error.diagnostics ? {diagnostics:error.diagnostics} : {}),
       };
       const response = responseFor(id, false, undefined, safe);

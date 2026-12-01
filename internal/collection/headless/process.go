@@ -49,6 +49,7 @@ type CaptureError struct {
 	ChromeErrorCategory string          `json:"chromeErrorCategory,omitempty"`
 	ChromeErrorCode     string          `json:"chromeErrorCode,omitempty"`
 	MainDocument        json.RawMessage `json:"mainDocument,omitempty"`
+	XFeedEvidence       json.RawMessage `json:"xFeedEvidence,omitempty"`
 }
 
 func (e *CaptureError) Error() string { return e.Code + ": " + e.Message }
