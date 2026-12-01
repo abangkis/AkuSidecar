@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 	"time"
@@ -28,6 +27,15 @@ type Manager struct {
 // startup page, and waits for the process tree to exit before removing its profile.
 // Work must honor its context, including when the browser exits unexpectedly.
 func (m Manager) Run(ctx context.Context, work func(context.Context, int) error) (err error) {
+	if work == nil {
+		return errors.New("collector work required")
+	}
+	return m.run(ctx, func(batch context.Context, w *appshell.Window) error {
+		return work(batch, w.PID())
+	})
+}
+
+func (m Manager) run(ctx context.Context, work func(context.Context, *appshell.Window) error) (err error) {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -48,7 +56,7 @@ func (m Manager) Run(ctx context.Context, work func(context.Context, int) error)
 	if err != nil {
 		return fmt.Errorf("identify new collector profile %s: %w", profile, err)
 	}
-	var browser *appshell.OwnedCommand
+	var browser *appshell.Window
 	defer func() {
 		if browser == nil && appshell.StartupCleanupUnverified(err) {
 			err = fmt.Errorf("collector startup cleanup uncertain; retained %s: %w", profile, err)
@@ -57,7 +65,9 @@ func (m Manager) Run(ctx context.Context, work func(context.Context, int) error)
 		if browser != nil {
 			cleanup, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			if closeErr := browser.CloseForRetry(cleanup); closeErr != nil {
+			// This process owns only this batch's disposable profile.
+			browser.Terminate()
+			if closeErr := browser.WaitForNaturalClose(cleanup); closeErr != nil {
 				err = errors.Join(err, fmt.Errorf("collector cleanup uncertain; retained %s: %w", profile, closeErr))
 				return
 			}
@@ -91,8 +101,10 @@ func (m Manager) Run(ctx context.Context, work func(context.Context, int) error)
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()
 	defer listener.Close()
-	cmd := exec.Command(m.Chromium, "--headless", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--user-data-dir="+profile, "http://"+listener.Addr().String()+path)
-	browser, err = appshell.StartOwnedCommand(cmd)
+	browser, err = appshell.Launch(ctx, appshell.LaunchOptions{
+		Executable: m.Chromium, UserDataDir: profile, URL: "http://" + listener.Addr().String() + path,
+		NormalWindow: true, PrivateCDP: true, ExtraArgs: []string{"--headless", "--disable-background-networking"},
+	})
 	if err != nil {
 		return fmt.Errorf("start headless collector: %w", err)
 	}
@@ -120,7 +132,7 @@ func (m Manager) Run(ctx context.Context, work func(context.Context, int) error)
 	if err := context.Cause(batch); err != nil {
 		return err
 	}
-	workErr := work(batch, browser.PID())
+	workErr := work(batch, browser)
 	select {
 	case <-browser.Closed():
 		cancel(earlyExit)

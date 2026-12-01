@@ -594,6 +594,9 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 	if capture != nil {
 		captureManager, err = captureruntime.New(capture)
 		fatal(logger, "create_capture_manager", err)
+		if cfg.Dev {
+			configureXAccountBatch(server, result.Executable, capture, captureManager)
+		}
 		if cfg.Capture.XUsesMainProfile() {
 			fatal(logger, "retain_capture_manager", captureManager.RetainForProcess())
 			fatal(logger, "configure_x_daily", engine.ConfigureLegacyXMainDailyRuntime(collectionCtx, runtime, capture, captureManager, captureProfilePath(options, cfg), captureProfileDirectory, result.Executable))

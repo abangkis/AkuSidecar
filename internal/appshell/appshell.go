@@ -146,6 +146,9 @@ func (w *Window) Done() <-chan error {
 	return w.done
 }
 
+// Closed signals that process cleanup has finished, without consuming Done.
+func (w *Window) Closed() <-chan struct{} { return w.closed }
+
 // CaptureProtocol returns the private pipe client only for a Window launched
 // with LaunchOptions.PrivateCDP. It returns nil for ordinary app windows.
 func (w *Window) CaptureProtocol() CaptureProtocol {

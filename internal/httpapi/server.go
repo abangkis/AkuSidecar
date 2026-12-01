@@ -30,9 +30,12 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/engine"
 	"github.com/abangkis/AkuSidecar/internal/store"
+	"github.com/abangkis/AkuSidecar/internal/xcollector"
 )
 
 type Server struct {
+	xAccountBatch       func(context.Context) (xcollector.AccountResult, error)
+	xAccountBatchMu     sync.Mutex
 	xReaderHomeProbe    func(context.Context) (appshell.XReaderHomeProbeResult, error)
 	config              config.Config
 	store               *store.Store
@@ -215,6 +218,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 		p = "/"
 	}
 	switch {
+	case r.Method == http.MethodPost && p == "/api/diagnostics/x-collector-account":
+		return s.runXAccountBatch(w, r)
 	case r.Method == http.MethodPost && p == "/api/diagnostics/x-reader-home":
 		return s.runXReaderHomeProbe(w, r)
 	case r.Method == http.MethodPost && p == "/api/diagnostics/instagram-reader":
