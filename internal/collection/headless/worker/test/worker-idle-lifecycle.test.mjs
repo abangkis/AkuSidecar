@@ -151,6 +151,9 @@ test('owned Chrome closes after global RPC idle and relaunches with retained opt
     assert.strictEqual(captures[1].assets, captures[0].assets);
     assert.equal(captures[1].browser.pid, 9002);
     assert.equal(assetLoads, 4);
+    const ordinary = await harness.request({ id: 'without-lifecycle', type: 'capture', source: 'x', payload: {} });
+    assert.equal(ordinary.ok, true);
+    assert.equal(Object.hasOwn(ordinary, 'browserLifecycle'), false);
     await timers.fire(timers.active()[0][0]);
     const releases = harness.diagnostics.filter(event => event.phase === 'idle_close');
     assert.equal(releases.length, 2);
