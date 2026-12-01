@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"regexp"
 	"slices"
 	"time"
 
@@ -18,6 +19,8 @@ const (
 	maxDiagnosticLine = 1024
 	workerEventLimit  = 16
 )
+
+var browserLifecycleIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 //go:embed worker/diagnostic-reasons.json
 var reasonCatalog []byte
@@ -31,11 +34,12 @@ var workerReasons = func() []string {
 }()
 
 type workerEvent struct {
-	Operation string  `json:"operation"`
-	Phase     d.Phase `json:"phase"`
-	Level     string  `json:"level"`
-	Reason    string  `json:"reason"`
-	Sequence  uint64  `json:"sequence"`
+	Operation          string  `json:"operation"`
+	Phase              d.Phase `json:"phase"`
+	Level              string  `json:"level"`
+	Reason             string  `json:"reason"`
+	Sequence           uint64  `json:"sequence"`
+	BrowserLifecycleID string  `json:"browser_lifecycle_id"`
 }
 
 // WorkerDiagnostics is shared across worker replacements. Each launcher has its own
@@ -70,9 +74,17 @@ func forwardWorkerEvents(ctx context.Context, logger *log.Logger, launcher strin
 			}
 			if count < workerEventLimit {
 				count++
-				operational.Report(logger, "headless_worker", e.Phase, "failed", operational.Fields{
-					"launcher": launcher, "sequence": e.Sequence, "reason": e.Reason,
-				})
+				fields := operational.Fields{"launcher": launcher, "sequence": e.Sequence}
+				if e.BrowserLifecycleID != "" {
+					fields["browser_lifecycle_id"] = e.BrowserLifecycleID
+				}
+				outcome := "failed"
+				if e.Level == "info" {
+					outcome = "verified"
+				} else {
+					fields["reason"] = e.Reason
+				}
+				operational.Report(logger, "headless_worker", e.Phase, outcome, fields)
 			}
 		}
 	}
@@ -82,7 +94,7 @@ func (s *WorkerDiagnostics) HeadlessStderr() io.Writer {
 	if s == nil {
 		return io.Discard
 	}
-	return &workerLines{events: s.headless}
+	return &workerLines{events: s.headless, ownedBrowser: true}
 }
 
 func (s *WorkerDiagnostics) QuietStderr() io.Writer {
@@ -95,9 +107,10 @@ func (s *WorkerDiagnostics) QuietStderr() io.Writer {
 // os/exec serializes writes to this per-process stream. Drop an oversized line
 // through its delimiter so a valid-looking suffix cannot become a new event.
 type workerLines struct {
-	events    chan<- workerEvent
-	line      []byte
-	oversized bool
+	events       chan<- workerEvent
+	line         []byte
+	oversized    bool
+	ownedBrowser bool
 }
 
 func (w *workerLines) Write(p []byte) (int, error) {
@@ -124,7 +137,7 @@ func (w *workerLines) Write(p []byte) (int, error) {
 
 func (w *workerLines) forwardLine() {
 	var e workerEvent
-	if json.Unmarshal(w.line, &e) != nil || e.Operation != "headless_worker" || e.Level != "error" || e.Sequence == 0 || e.Sequence > 1<<53-1 {
+	if json.Unmarshal(w.line, &e) != nil || e.Operation != "headless_worker" || e.Sequence == 0 || e.Sequence > 1<<53-1 {
 		return
 	}
 	switch e.Phase {
@@ -132,7 +145,19 @@ func (w *workerLines) forwardLine() {
 	default:
 		return
 	}
-	if e.Reason != "worker_error" && !slices.Contains(workerReasons, e.Reason) {
+	if e.BrowserLifecycleID != "" && (!w.ownedBrowser || e.Phase != "idle_close" || !browserLifecycleIDPattern.MatchString(e.BrowserLifecycleID)) {
+		return
+	}
+	switch e.Level {
+	case "info":
+		if e.BrowserLifecycleID == "" || e.Reason != "" {
+			return
+		}
+	case "error":
+		if e.Reason != "worker_error" && !slices.Contains(workerReasons, e.Reason) {
+			return
+		}
+	default:
 		return
 	}
 	select {

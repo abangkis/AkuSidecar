@@ -25,14 +25,14 @@ test('worker process keeps errors on stderr and only RPC replies on stdout', () 
 
 test('uncatalogued errors are redacted and a failed diagnostic sink is contained', async () => {
   const output = new PassThrough();
-  const report = createWorkerDiagnostics(output);
-  report('idle_close', { code: 'private-code', message: 'private-message' });
+  const { reportIssue } = createWorkerDiagnostics(output);
+  reportIssue('idle_close', { code: 'private-code', message: 'private-message' });
   const row = JSON.parse(output.read().toString());
   assert.equal(row.reason, 'worker_error');
   assert.equal(row.phase, 'idle_close');
   assert.doesNotMatch(JSON.stringify(row), /private/);
   const failed = new Writable({ write(chunk, encoding, callback) { callback(Error('broken sink')); } });
-  createWorkerDiagnostics(failed)('fatal', Error('private'));
+  createWorkerDiagnostics(failed).reportIssue('fatal', Error('private'));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(failed.destroyed, true);
 });

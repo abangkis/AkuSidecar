@@ -21,6 +21,14 @@ Chrome process exit must be observed before idle closure succeeds. Unverified
 cleanup blocks another launch for the profile. Each new launch also checks
 existing profile ownership.
 
+Filter Sidecar logs for `sidecar_activity` with `operation=headless_worker`
+and `phase=idle_close`. An `outcome=verified` record appears after the owned
+Chrome process exit is confirmed. `detail.browser_lifecycle_id` identifies
+the retired browser and changes on the next owned launch. An `outcome=failed`
+record carries an allowlisted reason when exit could not be verified. A missing
+record leaves the outcome unknown. These diagnostics share the bounded worker
+log sink and do not affect cleanup or relaunch decisions.
+
 This applies only to owned `headless_worker` Chrome. Quiet/borrowed Chrome, the
 long-lived AkuBrowser UI, login windows and native-post readers receive no idle
 close operation. The explicit reader close-and-resume behavior stays separate.

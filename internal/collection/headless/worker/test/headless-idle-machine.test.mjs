@@ -35,8 +35,13 @@ test('owned Chrome idles, resumes the same profile and retains authentication; a
     response.writeHead(200, { 'Content-Type': 'text/html' });
     response.end('<!doctype html><title>Idle fixture</title>');
   });
-  const input = new PassThrough(), output = new PassThrough();
+  const input = new PassThrough(), output = new PassThrough(), errorOutput = new PassThrough();
   const browsers = [], waiters = new Map();
+  const idleReleases = [];
+  errorOutput.on('data', chunk => {
+    const event = JSON.parse(chunk.toString());
+    if (event.phase === 'idle_close') idleReleases.push({ event, chromeClosed: browsers.at(-1)?.closed });
+  });
   let buffer = '', sequence = 0, workerRun, cleanupVerified = false, uncertainLaunch = false;
   output.on('data', chunk => {
     buffer += chunk;
@@ -71,7 +76,7 @@ test('owned Chrome idles, resumes the same profile and retains authentication; a
     });
     const base = `http://127.0.0.1:${server.address().port}`;
     workerRun = runWorker({
-      input, output, errorOutput: new PassThrough(), idleTimeoutMs: 200,
+      input, output, errorOutput, idleTimeoutMs: 200,
       sourceAssetsImpl: async () => [],
       launchChromeImpl: async options => {
         let browser;
@@ -104,6 +109,11 @@ test('owned Chrome idles, resumes the same profile and retains authentication; a
     await rpc({ type: 'setIdleHold', held: false });
     await until(() => browsers[0].closed, 'Chrome did not exit after idle');
     assert.throws(() => process.kill(first.pid, 0), { code: 'ESRCH' }, 'the old Chrome PID must be gone');
+    await until(() => idleReleases.length > 0, 'verified idle release diagnostic was not observed');
+    const [{ event: idleRelease, chromeClosed }] = idleReleases;
+    assert.equal(chromeClosed, true, 'idle release was reported before Chrome closed');
+    assert.equal(idleRelease.level, 'info');
+    assert.match(idleRelease.browser_lifecycle_id, /^[0-9a-f-]{36}$/);
     await rpc({ type: 'setIdleHold', held: true });
     assert.equal(browsers.length, 1, 'admitting a batch must not launch Chrome by itself');
     const resumed = await rpc({ type: 'capture', source: 'x', payload: { round: 3 } });
@@ -115,6 +125,7 @@ test('owned Chrome idles, resumes the same profile and retains authentication; a
     await rpc({ type: 'shutdown' });
     await workerRun;
     assert.ok(browsers.every(record => record.closed));
+    assert.equal(idleReleases.length, 1, 'shutdown must not report another idle release');
     cleanupVerified = true;
   } finally {
     input.destroy();

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import { resolve, dirname } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
 import { createWorkerDiagnostics } from './worker-diagnostics.mjs';
@@ -182,6 +182,7 @@ export async function runWorker({
     ? Math.max(1, Math.min(GLOBAL_RPC_IDLE_TIMEOUT_MS, Math.trunc(idleTimeoutMs)))
     : GLOBAL_RPC_IDLE_TIMEOUT_MS;
   let browser = null;
+  let browserLifecycleID;
   let assetsBySource = null;
   let launchOptions = null;
   let initialized = false;
@@ -210,7 +211,7 @@ export async function runWorker({
     }
     return new Promise(resolveWrite => output.write(line + '\n', resolveWrite));
   };
-  const reportIssue = createWorkerDiagnostics(errorOutput);
+  const { reportIssue, reportIdleRelease } = createWorkerDiagnostics(errorOutput);
   const cancelIdleTimer = () => {
     idleTimerGeneration++;
     if (idleTimer !== null) {
@@ -231,12 +232,14 @@ export async function runWorker({
       }
       idleCloseQueued = true;
       queued = queued.then(async () => {
+        const retiringLifecycleID = browserLifecycleID;
         try {
           if (browser && ownedBackend && !idleHeld && !shuttingDown && !inputEnded && pendingRequests === 0) {
             await closeBrowser();
+            reportIdleRelease(retiringLifecycleID, true);
           }
         } catch (error) {
-          reportIssue('idle_close', error);
+          reportIdleRelease(retiringLifecycleID, false, error);
         } finally {
           idleCloseQueued = false;
           scheduleIdleTimer();
@@ -251,6 +254,7 @@ export async function runWorker({
     if (!browser) return;
     const closing = browser;
     browser = null;
+    browserLifecycleID = undefined;
     try {
       await closing.close();
     } catch (error) {
@@ -259,12 +263,16 @@ export async function runWorker({
     }
   };
   const launchOwnedChrome = async options => {
+    let owned;
     try {
-      return await launchChromeImpl(options);
+      owned = await launchChromeImpl(options);
     } catch (error) {
       if (error?.code === 'owned_chrome_cleanup_failed') cleanupUnverified = true;
       throw error;
     }
+    try { browserLifecycleID = randomUUID(); }
+    catch { browserLifecycleID = undefined; }
+    return owned;
   };
   const ensureBrowser = async () => {
     if (browser) return browser;
@@ -457,7 +465,7 @@ function isAbsolutePath(value) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   void runWorker().catch(error => {
-    createWorkerDiagnostics(process.stderr)('fatal', error);
+    createWorkerDiagnostics(process.stderr).reportIssue('fatal', error);
     process.exitCode = 1;
   });
 }
