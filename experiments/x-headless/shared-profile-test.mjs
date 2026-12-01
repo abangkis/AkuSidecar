@@ -8,6 +8,7 @@ import { configuredCapture, profileOwners } from './capture-profile.mjs';
 import { root, workspace } from './chrome.mjs';
 import { capture, parseOptions } from './capture.mjs';
 import { summarizeCapture, restoreVerified, receiptPassed } from './result-contract.mjs';
+import { requireIdleRuntime, stopIdleRuntime } from './runtime-preflight.mjs';
 
 const exec = promisify(execFile);
 const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -52,36 +53,28 @@ const owners = await profileOwners(registration.profilePath);
 if (owners.length !== 1 || owners[0].executable?.toLowerCase() !== registration.executable.toLowerCase()) {
   throw new Error('Expected exactly one profile owner with the configured executable. Nothing stopped.');
 }
-const inbox = await fetch('http://127.0.0.1:11122/api/inbox?limit=100', { signal: AbortSignal.timeout(5000) }).then(r => r.json());
-if (!Array.isArray(inbox.sessions) || inbox.sessions.some(s =>
-  !['completed', 'partial', 'failed', 'cancelled', 'canceled'].includes(s.status) || !s.completedAt)) {
-  throw new Error('An Inbox session may still be active. Nothing stopped; wait for completion.');
-}
 const receipt = { startedAt: new Date().toISOString(), profilePath: registration.profilePath,
   profileDirectory: registration.directory, browserExecutable: registration.executable,
   before: summary(before), bridgeBefore: await bridge(), initialProfileOwners: owners,
-  stopIssued: false, restored: false };
-// Select authenticated Timeline targets while Sidecar is still available.
+  preflight: {}, stopIssued: false, restored: false };
 const comparisonModule=comparison?await import('./facebook-comparison.mjs'):null;
-const comparisonTargets = comparison ? baselinePath?await comparisonModule.loadComparisonTargets(baselinePath):await comparisonModule.selectTargets() : null;
-if (comparison && !comparisonTargets.some(target => target.url)) throw new Error('No comparable Facebook targets. Nothing stopped.');
 await mkdir(resolve(root, 'runs'), { recursive: true });
 const receiptPath = resolve(root, 'runs', 'shared-profile-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json');
-let interrupted = false;
-const interrupt = () => { interrupted = true; };
+const interruption = new AbortController();
+const interrupt = () => interruption.abort(new Error('Test interrupted before capture.'));
 process.once('SIGINT', interrupt);
 process.once('SIGTERM', interrupt);
 try {
+  let comparisonTargets;
   if (comparison) {
-    const currentInbox = await fetch('http://127.0.0.1:11122/api/inbox?limit=100', { signal: AbortSignal.timeout(5000) }).then(r => r.json());
-    if (!Array.isArray(currentInbox.sessions) || currentInbox.sessions.some(s =>
-      !['completed', 'partial', 'failed', 'cancelled', 'canceled'].includes(s.status) || !s.completedAt)) {
-      throw new Error('Inbox became active during comparison target selection. Nothing stopped.');
-    }
+    await requireIdleRuntime(receipt, 'beforeTargetSelection');
+    comparisonTargets = baselinePath ? await comparisonModule.loadComparisonTargets(baselinePath) : await comparisonModule.selectTargets();
+    if (!comparisonTargets.some(target => target.url)) throw new Error('No comparable Facebook targets. Nothing stopped.');
   }
-  console.log('Stopping registered akusidecar briefly; UI and capture will close. Restore runs in finally.');
-  receipt.stopIssued = true;
-  await cli(['stop', 'akusidecar', '--actor', 'codex', '--reason', 'authorized same-profile headless X PoC', '--request-id', randomUUID()]);
+  await stopIdleRuntime(receipt, () => {
+    console.log('Stopping registered akusidecar briefly; UI and capture will close. Restore runs in finally.');
+    return cli(['stop', 'akusidecar', '--actor', 'codex', '--reason', 'authorized same-profile headless X PoC', '--request-id', randomUUID()]);
+  }, interruption.signal);
   const stopDeadline = Date.now() + 15000;
   while (Date.now() < stopDeadline) {
     const current = await service();
@@ -91,7 +84,7 @@ try {
   receipt.afterStop = summary(await service());
   receipt.profileOwnersAfterStop = await profileOwners(registration.profilePath);
   if (receipt.afterStop.lifecycle !== 'stopped' || receipt.profileOwnersAfterStop.length) throw new Error('Capture profile was not released; refusing headless launch.');
-  if (interrupted) throw new Error('Test interrupted before capture.');
+  interruption.signal.throwIfAborted();
   const report = comparison
     ? await (await import('./facebook-comparison.mjs')).captureComparison(options, registration, comparisonTargets)
     : await capture(options, registration);

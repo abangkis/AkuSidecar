@@ -115,6 +115,46 @@ func TestRuntimeUpdateReadinessFailsClosedWhileWorkIsActive(t *testing.T) {
 	}
 }
 
+func TestRuntimeUpdateReadinessFindsActiveSessionBeyondFirstInboxPage(t *testing.T) {
+	ctx := context.Background()
+	clock := &mutableEngineClock{now: time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)}
+	runtime, state := testEngineWithClock(t, clock)
+	settings, err := state.GetSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	create := func() domain.Session {
+		t.Helper()
+		session, err := state.CreateUpdateSession(ctx, "offline readiness fixture", settings, admissionVisiblePolicy())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return session
+	}
+	const pageSize = 25
+	for range pageSize {
+		if err := state.CancelSession(ctx, create().ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Place the only active session behind a full page of terminal sessions.
+	clock.now = clock.now.Add(-time.Hour)
+	active := create()
+	first, total, err := runtime.Inbox(ctx, pageSize, 0)
+	if err != nil || total != pageSize+1 || len(first) != pageSize {
+		t.Fatalf("first page: len=%d total=%d err=%v", len(first), total, err)
+	}
+	for _, session := range first {
+		if session.ID == active.ID || session.CompletedAt == nil {
+			t.Fatalf("expected only terminal sessions on the first page, got %s", session.ID)
+		}
+	}
+	ready, reason, err := runtime.RuntimeUpdateReadiness(ctx)
+	if err != nil || ready || reason != "active_session" {
+		t.Fatalf("expected hidden session to block stop: ready=%v reason=%q err=%v", ready, reason, err)
+	}
+}
+
 func TestUpdateStopsBeforeSessionCreationWithoutGrantedActiveSource(t *testing.T) {
 	runtime, state := testEngine(t)
 	heartbeat := ExpectedHeartbeat()

@@ -41,7 +41,7 @@ node facebook-verify.mjs
 ```
 
 The shared-profile command briefly closes registered Sidecar/UI/capture and
-restores it in `finally`; it refuses to stop an active Inbox session. It uses the
+restores it in `finally`. It requires the engine to report idle immediately before stop. It uses the
 existing Facebook session directly, with no cookie copy or automatic login.
 Facebook timestamps may remain unknown; relative estimates are labelled.
 Shared-post bodies are not separated, video is poster/metadata evidence only,
@@ -63,8 +63,8 @@ node shared-profile-test.mjs --source facebook --facebook-compare --wait-ms 3000
 node facebook-comparison-verify.mjs <capture.json> <shared-profile-receipt.json>
 ```
 
-Timeline targets are selected before shutdown; Inbox is checked again immediately
-before stopping. Cases cover saved native long-text, multi-image, video candidates
+The harness checks runtime readiness before selecting Timeline targets and again
+immediately before stopping. Cases cover saved native long-text, multi-image, video candidates
 and shared posts when available. Missing categories remain untested. Acceptance
 checks author/text binding against saved evidence, not ID alone; same-ID records
 with different content are explicitly ambiguous. See
@@ -87,7 +87,11 @@ node shared-profile-test.mjs --max-posts 10 --max-scrolls 3
 This is an operator command that temporarily stops **registered akusidecar**
 through the existing authenticated Supervisor CLI. The UI and capture close.
 It requires a healthy running service, exactly one matching capture-profile
-owner, and terminal Inbox sessions before stopping anything. It verifies the
+owner, and a successful idle response from `GET /api/runtime/update-readiness`.
+The engine checks active sessions across the full store, calibration, media recapture,
+shutdown, and background workers. The receipt records the check time, reason, and
+runtime epoch when available. The preflight samples readiness immediately before the
+Supervisor command; it does not reserve the runtime against newly admitted work. It verifies the
 profile has no owner before headless launch, then restores the original service
 in `finally` and verifies service health plus Bridge compatibility. It writes
 a private `runs/shared-profile-*.json` lifecycle receipt. No registration,
