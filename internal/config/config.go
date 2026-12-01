@@ -443,6 +443,7 @@ type Options struct {
 	Dev                         bool
 	DiscoverCodex               bool
 	DiscoverChromium            bool
+	IndependentXCollector       bool
 	AppShell                    bool
 	WindowsCaptureSplit         bool
 	ChromiumPath                string
@@ -478,6 +479,7 @@ func ParseFlags() Options {
 	flag.BoolVar(&options.Dev, "dev", false, "enable development asset and reload behavior")
 	flag.BoolVar(&options.DiscoverCodex, "discover-codex", false, "discover and validate a Codex App Server executable, print JSON, and exit")
 	flag.BoolVar(&options.DiscoverChromium, "discover-chromium", false, "discover and validate a pinned-Chromium executable, print JSON, and exit")
+	flag.BoolVar(&options.IndependentXCollector, "x-collector-batch", false, "run one independent headless collector lifecycle and exit (Windows development)")
 	flag.BoolVar(&options.AppShell, "app-shell", false, "open the embedded pinned-Chromium application window after startup")
 	flag.BoolVar(&options.WindowsCaptureSplit, "windows-capture-split", false, "separate Windows app-shell UI and capture Chromium processes")
 	flag.StringVar(&options.ChromiumPath, "chromium-path", "", "override pinned-Chromium executable for this process")

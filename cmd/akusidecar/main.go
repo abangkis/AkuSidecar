@@ -47,6 +47,10 @@ func requiresDatabaseDecision(deployment config.DeploymentConfig) bool {
 func main() {
 	logger := log.New(os.Stdout, "AkuSidecar ", log.LstdFlags|log.LUTC|log.Lmsgprefix)
 	options := config.ParseFlags()
+	if options.IndependentXCollector {
+		fatal(logger, "x_collector_batch", runIndependentXCollector(options, os.Stdout))
+		return
+	}
 	if handled, err := dispatchXApplicationQA(options, os.Stdin, os.Stdout); handled || err != nil {
 		fatal(logger, "qa_dispatch", err)
 		return
@@ -592,7 +596,7 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 		fatal(logger, "create_capture_manager", err)
 		if cfg.Capture.XUsesMainProfile() {
 			fatal(logger, "retain_capture_manager", captureManager.RetainForProcess())
-			fatal(logger, "configure_x_daily", engine.ConfigureXMainDailyRuntime(collectionCtx, runtime, capture, captureManager, captureProfilePath(options, cfg), captureProfileDirectory, result.Executable))
+			fatal(logger, "configure_x_daily", engine.ConfigureLegacyXMainDailyRuntime(collectionCtx, runtime, capture, captureManager, captureProfilePath(options, cfg), captureProfileDirectory, result.Executable))
 			if probe, ok := capture.CaptureProtocol().(appshell.XReaderHomeProber); cfg.Dev && ok {
 				manager := captureManager
 				pid, generation := capture.PID(), manager.Snapshot().Generation

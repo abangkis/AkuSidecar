@@ -87,7 +87,7 @@ func xMainDailyProfileScope(descriptor ownedprofile.Descriptor, subprofile strin
 
 // Composition binds an existing owned browser, never an external browser/profile.
 // It installs a factory only; the ordinary process-consent endpoint starts X.
-func ConfigureXMainDailyRuntime(parent context.Context, e *Engine, window *appshell.Window, manager *captureruntime.Manager, profile, subprofile, chrome string) error {
+func ConfigureLegacyXMainDailyRuntime(parent context.Context, e *Engine, window *appshell.Window, manager *captureruntime.Manager, profile, subprofile, chrome string) error {
 	if !e.config.Capture.XUsesMainProfile() {
 		return nil
 	}

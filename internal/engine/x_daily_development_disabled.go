@@ -18,7 +18,7 @@ func MainBrowserTransportOptions(cfg config.Config) (*appshell.MainBrowserTransp
 	}
 	return nil, nil
 }
-func ConfigureXMainDailyRuntime(_ context.Context, e *Engine, _ *appshell.Window, _ *captureruntime.Manager, _, _, _ string) error {
+func ConfigureLegacyXMainDailyRuntime(_ context.Context, e *Engine, _ *appshell.Window, _ *captureruntime.Manager, _, _, _ string) error {
 	if e.config.Capture.XUsesMainProfile() {
 		return errors.New("main profile unavailable in this build")
 	}

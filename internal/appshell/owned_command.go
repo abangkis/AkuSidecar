@@ -2,9 +2,16 @@ package appshell
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"sync"
 )
+
+// StartupCleanupUnverified reports whether a failed launch may still own processes.
+// Callers must preserve resources those processes could still be using.
+func StartupCleanupUnverified(err error) bool {
+	return errors.Is(err, errCleanupUnverified)
+}
 
 // OwnedCommand assigns a worker to the same owned-tree cleanup boundary used
 // by capture Chrome. On Windows the root starts suspended and is assigned
