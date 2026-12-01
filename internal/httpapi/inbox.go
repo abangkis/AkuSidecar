@@ -24,6 +24,16 @@ func (s *Server) inboxRunTrace(w http.ResponseWriter, r *http.Request, p string)
 	if runID == "" || strings.Contains(runID, "/") {
 		return notFound("run")
 	}
+	if r.URL.Query().Get("view") == "outcome" {
+		outcome, err := s.store.RunOutcome(ctx, runID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return notFound("run")
+		}
+		if err != nil {
+			return err
+		}
+		return writeJSON(w, http.StatusOK, map[string]any{"outcome": outcome})
+	}
 	stage := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("stage")))
 	if stage == "" {
 		stage = "captured"
