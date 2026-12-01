@@ -8,13 +8,14 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json"
-	diagnostictrace "github.com/abangkis/AkuSidecar/internal/diagnostics/recording"
-	d "github.com/abangkis/ai4u-diagnostics-go/pkg/diagnostics"
 	"io"
 	"regexp"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	d "github.com/abangkis/ai4u-diagnostics-go/pkg/diagnostics"
+	diagnostictrace "github.com/abangkis/ai4u-diagnostics-go/pkg/recording"
 )
 
 //go:embed catalog.json

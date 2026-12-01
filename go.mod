@@ -4,7 +4,7 @@ go 1.25.0
 
 require (
 	github.com/abangkis/ai4u-common-execution-profile-go v0.2.0
-	github.com/abangkis/ai4u-diagnostics-go v0.1.0-alpha.4
+	github.com/abangkis/ai4u-diagnostics-go v0.2.0
 	github.com/abangkis/ai4u-inference-sdk-go v0.28.0
 	github.com/abangkis/ai4u-library-go v0.4.0
 	go.opentelemetry.io/otel v1.46.0

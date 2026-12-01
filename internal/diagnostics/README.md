@@ -1,12 +1,11 @@
 # AkuBrowser internal diagnostics
 
-This package family separates reusable recording mechanisms from AkuBrowser
-contracts, collection authority, transport, and presentation. It is an internal
-extraction, not a new published library or a new telemetry backend.
+AkuBrowser's diagnostic packages use shared AI4UDiagnostics primitives while
+owning the product contracts, collection authority, transport, and presentation.
 
 | Package | Responsibility | Reuse boundary |
 | --- | --- | --- |
-| `recording` | Concurrent progress snapshots, first observed cause, independent cleanup/delivery, explicit completeness | Reusable candidate; caller supplies vocabulary and observations |
+| AI4UDiagnostics `pkg/recording` | Concurrent progress snapshots, first observed cause, independent cleanup/delivery, explicit completeness | Published Go package from `v0.2.0`. AkuSidecar adapters supply vocabulary and observations. |
 | `snapshot` | Single latest value with copy-on-save/copy-on-read and concurrency control | Reusable candidate; the value supplies its deep-clone operation |
 | `observability` | AkuSidecar instrumentation vocabulary and adapter over the published telemetry runtime | Product adapter; composition-root lifecycle and explicit export configuration |
 | `operational` | One JSON observation per application, engine or HTTP log site | Product-owned projection with AI4UDiagnostics operation, phase and duration types |
@@ -18,12 +17,9 @@ extraction, not a new published library or a new telemetry backend.
 | `linkedinrecovery` | Closed projection of LinkedIn surface inspection using the AI4UDiagnostics count policy | Optional observation coverage; independent of capture admission |
 | `nativecapture` | Existing bounded platform-specific native-window observations and classification | AkuBrowser/Windows adapter; process classification and capture lifecycle stay here |
 
-`recording` continues to use the generic values in the pinned AI4UDiagnostics
-package. `snapshot` depends only on Go synchronization and its clone contract.
-Neither package knows HTTP, browser selectors, native profiles, source identity,
-timing acquisition, collector configuration, UI labels, or storage databases.
-Independent-consumer tests use unrelated operations/value types rather than
-claiming another application has already adopted these candidates.
+`recording` uses the generic values from AI4UDiagnostics. The internal `snapshot`
+package depends only on Go synchronization and its clone contract. AkuSidecar
+adapters own timing, catalog validation, output projection, and storage.
 
 ## Application, engine and HTTP logs
 

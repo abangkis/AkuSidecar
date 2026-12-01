@@ -6,8 +6,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/abangkis/AkuSidecar/internal/diagnostics/recording"
 	d "github.com/abangkis/ai4u-diagnostics-go/pkg/diagnostics"
+	"github.com/abangkis/ai4u-diagnostics-go/pkg/recording"
 )
 
 type Document struct {

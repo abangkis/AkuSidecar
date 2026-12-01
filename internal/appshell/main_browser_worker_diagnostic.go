@@ -7,8 +7,8 @@ import (
 	"io"
 	"sync"
 
-	diagnostictrace "github.com/abangkis/AkuSidecar/internal/diagnostics/recording"
 	d "github.com/abangkis/ai4u-diagnostics-go/pkg/diagnostics"
+	diagnostictrace "github.com/abangkis/ai4u-diagnostics-go/pkg/recording"
 )
 
 const mainWorkerSchema = "aku.main-transport-worker.v1"

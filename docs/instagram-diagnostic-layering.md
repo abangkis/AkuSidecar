@@ -1,25 +1,22 @@
 # IG diagnostic layering
 
-The first migration uses published `github.com/abangkis/ai4u-diagnostics-go`
-`v0.1.0-alpha.3`. It covers IG diagnostics and IG verifier observations only.
-Existing X diagnostics, source admission, account proof, consent, retry policy,
-Store authorization and operational cleanup authority are not migrated.
+The first migration introduced generic values from published AI4UDiagnostics
+`v0.1.0-alpha.3` for IG diagnostics and verifier observations. The Go recorder
+now comes from `pkg/recording` in AI4UDiagnostics `v0.2.0`.
 
 ## Dependency boundaries
 
 | Layer | Owner | Responsibility |
 | --- | --- | --- |
 | Generic values | Published AI4UDiagnostics | Operation/phase/location, knownness and bounded numeric projection |
-| Observation recorder | `internal/diagnostics/recording` | First observed cause, progress, independent cleanup/delivery and completeness |
+| Observation recorder | Published AI4UDiagnostics `pkg/recording` | First observed cause, progress, independent cleanup/delivery and completeness |
 | IG contract | `internal/diagnostics/instagram` | Closed catalogs, evidence states, validation, safe wire/public projection |
 | Execution | Engine, owner binding, appshell and Node scope | Admission, clocks, deadlines, browser resources, retirement and shutdown |
 | Presentation | HTTP and operator helper | Sanitized response and retained status observation |
 
-The internal recorder is a future extraction candidate. It is deliberately not
-published upstream in this change. It has no IG vocabulary, clocks, resource
-authority, retry decisions or serialization policy. A second consumer must
-demonstrate compatible semantics before extraction. Alpha.3 itself is unchanged;
-no JavaScript package, OpenTelemetry exporter or shared runtime is introduced.
+The IG adapter supplies its own vocabulary and observations. The execution layer
+owns clocks, retry decisions and cleanup authority. The IG adapter owns the
+serialization and disclosure policy for recorder snapshots.
 
 The IG adapter uses library `Location` values in actual recorder state and uses
 `Observed[time.Duration]`, `Milliseconds` and bounded counts at its projection
