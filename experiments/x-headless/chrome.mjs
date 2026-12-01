@@ -61,7 +61,8 @@ export async function launchChrome({ headed = false, timeoutMs = 15000, existing
       try { message = JSON.parse(frame); } catch { continue; }
       if (message.method === 'Network.responseReceived' && message.params?.type === 'Document') {
         const response = message.params.response;
-        documents.push({ url: response.url, status: response.status, mimeType: response.mimeType });
+        documents.push({ url: response.url, status: response.status, mimeType: response.mimeType,
+          frameId: message.params.frameId, loaderId: message.params.loaderId });
       }
       if (message.method === 'Network.responseReceived') {
         const r = message.params.response;
@@ -117,6 +118,7 @@ export async function launchChrome({ headed = false, timeoutMs = 15000, existing
           });
         } else child.kill('SIGKILL');
         await Promise.race([exited, new Promise(r => setTimeout(r, 2000))]);
+        if (!closed) throw new Error('PoC Chrome termination could not be verified.');
       }
     } finally {
       rejectPending(new Error('PoC browser closed.'));

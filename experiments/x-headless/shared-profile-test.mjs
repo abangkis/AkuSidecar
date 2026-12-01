@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { configuredCapture, profileOwners } from './capture-profile.mjs';
 import { root, workspace } from './chrome.mjs';
 import { capture, parseOptions } from './capture.mjs';
+import { summarizeCapture, restoreVerified, receiptPassed } from './result-contract.mjs';
 
 const exec = promisify(execFile);
 const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -94,9 +95,7 @@ try {
   const report = comparison
     ? await (await import('./facebook-comparison.mjs')).captureComparison(options, registration, comparisonTargets)
     : await capture(options, registration);
-  receipt.capture = { status: report.status, posts: report.posts.length, durationMs: report.durationMs,
-    authenticatedUiObserved: report.samples.some(s => s.authenticatedUiObserved),
-    browser: report.browser?.product, documentResponses: report.documentResponses, error: report.error };
+  receipt.capture = summarizeCapture(report);
 } catch (error) {
   receipt.error = error.message;
 } finally {
@@ -109,14 +108,14 @@ try {
       while (Date.now() < deadline) {
         const current = await service();
         receipt.afterRestore = summary(current);
-        try { receipt.bridgeAfterRestore = await bridge(); } catch {}
-        if (current.lifecycle === 'running' && current.health?.status === 'healthy' && receipt.bridgeAfterRestore?.compatible === true) {
+        receipt.bridgeAfterRestore = await bridge().catch(() => null);
+        receipt.profileOwnersAfterRestore = await profileOwners(registration.profilePath);
+        if (restoreVerified(receipt.afterRestore, receipt.bridgeAfterRestore, receipt.profileOwnersAfterRestore, registration.executable)) {
           receipt.restored = true; break;
         }
         await delay(1000);
       }
-      receipt.profileOwnersAfterRestore = await profileOwners(registration.profilePath);
-      if (!receipt.restored) throw new Error('Restore was started but health/Bridge readiness did not verify within 60 seconds.');
+      if (!receipt.restored) throw new Error('Service health, Bridge health and profile ownership did not verify within 60 seconds.');
     } catch (error) { receipt.restoreError = error.message; }
   }
   process.removeListener('SIGINT', interrupt);
@@ -124,7 +123,9 @@ try {
   receipt.completedAt = new Date().toISOString();
   await writeFile(receiptPath, JSON.stringify(receipt, null, 2) + '\n');
   console.log(JSON.stringify({ captured: receipt.capture?.posts ?? null, captureStatus: receipt.capture?.status ?? null,
+    navigation: receipt.capture?.navigation, extraction: receipt.capture?.extraction,
     authenticatedUiObserved: receipt.capture?.authenticatedUiObserved ?? null, restored: receipt.restored,
+    shutdownError: receipt.capture?.shutdownError,
     receipt: receiptPath, error: receipt.error, restoreError: receipt.restoreError }));
 }
-if (!receipt.restored || receipt.error || receipt.capture?.status !== 'captured_partial') process.exitCode = 2;
+if (!receiptPassed(receipt)) process.exitCode = 2;

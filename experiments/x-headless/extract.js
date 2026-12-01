@@ -106,7 +106,8 @@
       }).flatMap(container => {
         const quote = adapter.findQuotedRoot(container);
         const times = [...container.querySelectorAll('time')].filter(t => !quote?.contains(t));
-        const urls = [...new Set(times.map(t => canonical(t.closest('a[href]')?.href)).filter(Boolean))];
+        const urls = [...new Set([...globalThis.AkuCapturePrimitives.xHomeListPermalinks(container),
+          ...times.map(t => canonical(t.closest('a[href]')?.href)).filter(Boolean)])];
         const author = adapter.findAuthor(container, helpers);
         if (urls.length !== 1 || !author) {
           rejected++;
@@ -114,8 +115,8 @@
           return [];
         }
         const permalink = urls[0];
-        const selectedTextRoot = container.querySelector(adapter.contentRootSelector);
-        const text = quote?.contains(selectedTextRoot) ? '' : adapter.extractText(container, helpers);
+        const selectedTextRoot = adapter.resolveContentRoot(container, quote);
+        const text = selectedTextRoot ? adapter.extractText(selectedTextRoot, helpers) : '';
         const semantics = adapter.extractSemantics(container, helpers);
         const avatar = adapter.findAvatar(container, helpers);
         const media = findMedia(adapter, container, quote);

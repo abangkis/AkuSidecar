@@ -4,6 +4,8 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { root, workspace, profile, launchChrome } from './chrome.mjs';
 import { probeQuoteNavigation, applyQuoteRecovery } from './quote-navigation.mjs';
+import { navigationResult } from './result-contract.mjs';
+import { READER_HOME_SAMPLE_EXPRESSION } from '../../internal/collection/headless/worker/native-pilot/shared/x-native-observation-policy.mjs';
 
 export function parseOptions(args) {
   const options = { source: 'x', url: 'https://x.com/home', maxPosts: 20, maxScrolls: 6, waitMs: 30000, login: false, screenshot: false };
@@ -34,7 +36,7 @@ export function parseOptions(args) {
 export async function loadScripts(source = 'x') {
   const files = source === 'facebook'
     ? ['AkuBridge/source-adapter-runtime.js', 'AkuBridge/adapters/facebook-adapter.js', 'AkuSidecar/experiments/x-headless/facebook-boundary.js', 'AkuSidecar/experiments/x-headless/facebook-time-evidence.js', 'AkuSidecar/experiments/x-headless/facebook-extract.js']
-    : ['AkuBridge/source-adapter-runtime.js', 'AkuBridge/adapters/x-adapter.js', 'AkuSidecar/experiments/x-headless/quote-identity.js', 'AkuSidecar/experiments/x-headless/extract.js'];
+    : ['AkuBridge/source-adapter-runtime.js', 'AkuBridge/capture-primitives.js', 'AkuBridge/adapters/x-adapter.js', 'AkuSidecar/experiments/x-headless/quote-identity.js', 'AkuSidecar/experiments/x-headless/extract.js'];
   return Promise.all(files.map(async file => {
     const content = await readFile(resolve(workspace, file), 'utf8');
     return { file, content, sha256: createHash('sha256').update(content).digest('hex') };
@@ -43,7 +45,14 @@ export async function loadScripts(source = 'x') {
 export async function inject(browser, scripts) {
   for (const script of scripts) await browser.evaluate(script.content);
 }
-const collectExpression = '(async () => JSON.stringify(await globalThis.XHeadlessPoC.collect()))()';
+const collectExpression = `(async () => {
+  const sample = await globalThis.XHeadlessPoC.collect();
+  if (sample.adapterVersion?.startsWith('x-dom-') && location.pathname === '/home') {
+    sample.readerHomeControls = ${READER_HOME_SAMPLE_EXPRESSION};
+    sample.authenticatedUiObserved = sample.readerHomeControls === 'other_origin' ? null : sample.readerHomeControls === 'both';
+  }
+  return JSON.stringify(sample);
+})()`;
 export async function collect(browser) {
   const targets = await browser.evaluate('globalThis.XHeadlessPoC?.prepareEvidenceTargets?.() || []');
   for (const target of targets) {
@@ -63,6 +72,7 @@ export async function capture(options, captureRegistration = null) {
   await mkdir(runDir, { recursive: true });
   const report = { schema: `aku.${options.source || 'x'}-headless-poc.v1`, source: options.source || 'x', startedAt: new Date(started).toISOString(),
     status: 'starting', headless: true, profileScope: 'poc_only', target: options.url,
+    navigation: { state: 'not_started', httpStatus: null }, extraction: 'not_started',
     limits: options, posts: [], samples: [], limitations: ['not_imported_into_sidecar', 'no_freshness_parity_claim', 'no_production_quality_validation'] };
   let browser;
   let interrupted = false;
@@ -82,8 +92,15 @@ export async function capture(options, captureRegistration = null) {
     report.browserExecutable = browser.binary;
     report.browser = { ...browser.version, binarySha256: browser.binarySha256 };
     await browser.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    report.navigation.state = 'pending';
     const navigation = await browser.send('Page.navigate', { url: options.url });
-    if (navigation.errorText) throw new Error(`Navigation failed: ${navigation.errorText}`);
+    function checkNavigation() {
+      if (report.navigation.httpStatus === null) report.navigation = navigationResult(navigation, browser.documentResponses());
+      if (report.navigation.state !== 'committed') {
+        throw new Error(`Navigation ${report.navigation.state}: ${navigation.errorText || ('HTTP ' + report.navigation.httpStatus)}`);
+      }
+    }
+    checkNavigation();
     const deadline = Date.now() + options.waitMs;
     let snapshot;
     while (Date.now() < deadline) {
@@ -91,7 +108,9 @@ export async function capture(options, captureRegistration = null) {
       await delay(750);
       // Navigation replaces the JS context. Only retry that known transient.
       try {
+        checkNavigation();
         await inject(browser, scripts);
+        report.extraction = 'started';
         snapshot = await collect(browser);
       } catch (error) {
         if (/context.*destroyed|Cannot find context/i.test(error.message)) continue;
@@ -139,6 +158,7 @@ export async function capture(options, captureRegistration = null) {
       }
     }
     report.posts = [...posts.values()];
+    report.extraction = 'completed';
     report.duplicateObservations = duplicateObservations;
     report.stopReason ??= 'scroll_limit';
     report.status = snapshot.challengeDetected ? 'challenge_required' : snapshot.loginRequired ? 'login_required' : snapshot.sourceUnavailable ? 'source_unavailable'
@@ -148,6 +168,7 @@ export async function capture(options, captureRegistration = null) {
       await writeFile(resolve(runDir, 'page.png'), Buffer.from(screenshot.data, 'base64'));
     }
   } catch (error) {
+    if (report.navigation.state === 'pending') report.navigation.state = 'failed';
     report.status = 'error'; report.error = error.message;
   } finally {
     process.removeListener('SIGINT', interrupt);
@@ -182,6 +203,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     const options = parseOptions(process.argv.slice(2));
     if (options.help) console.log('node capture.mjs [--url https://x.com/home] [--max-posts 20] [--max-scrolls 6] [--wait-ms 30000] [--screenshot] [--use-capture-profile]\nnode capture.mjs --login  (visible manual login, PoC profile only)\nnode shared-profile-test.mjs (controlled stop/test/restore of registered AkuSidecar)');
     else if (options.login) await login(options);
-    else { const report = await capture(options); if (report.status !== 'captured_partial') process.exitCode = 2; }
+    else { const report = await capture(options); if (report.status !== 'captured_partial' || report.shutdownError) process.exitCode = 2; }
   } catch (error) { console.error(error.message); process.exitCode = 1; }
 }
