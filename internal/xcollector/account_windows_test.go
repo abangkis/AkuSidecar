@@ -5,27 +5,42 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/abangkis/AkuSidecar/internal/appshell"
+	"github.com/abangkis/AkuSidecar/internal/xaccount"
 )
 
-func TestAccountComparisonRequiresTwoAuthenticatedIdentities(t *testing.T) {
-	owner := observation{"identified", "1234567890123456789"}
-	for _, tc := range []struct {
-		r, c observation
-		want string
-	}{
-		{owner, owner, "verified"},
-		{owner, observation{"identified", "98765"}, "account_mismatch"},
-		{owner, observation{state: "sign_in_required"}, "unverified"},
-		{observation{state: "reader_home_not_open"}, owner, "unverified"},
-		{observation{"identified", ""}, observation{"identified", ""}, "unverified"},
+type fixtureProtocol func(string, any, string) string
+
+func TestCheckReaderRequiresOneHomeAndKeepsAccountIDPrivate(t *testing.T) {
+	const home = `{"type":"page","url":"https://x.com/home","targetId":"home"}`
+	for _, tc := range []struct{ pages, state, outcome string }{
+		{"", "reader_home_not_open", "unverified"},
+		{home + "," + home, "reader_home_ambiguous", "unverified"},
+		{home, "identified", "verified"},
 	} {
-		if got := compareAccounts(tc.r, tc.c); got != tc.want {
-			t.Errorf("got %s, want %s", got, tc.want)
+		pipe := fixtureProtocol(func(method string, params any, session string) string {
+			switch method {
+			case "Target.getTargets":
+				return `{"targetInfos":[` + tc.pages + `]}`
+			case "Target.attachToTarget":
+				return `{"sessionId":"s"}`
+			case "Runtime.evaluate":
+				return `{"result":{"value":{"state":"identified","id":"1234567890123456789"}}}`
+			case "Target.detachFromTarget":
+				return "{}"
+			default:
+				t.Fatalf("unexpected reader action %s", method)
+				return ""
+			}
+		})
+		result := CheckReader(context.Background(), pipe, xaccount.ObserveHome)
+		wire, _ := json.Marshal(result)
+		if result.Reader != tc.state || result.Outcome != tc.outcome || result.Collector != "not_requested" || strings.Contains(string(wire), "1234567890123456789") {
+			t.Fatal("incorrect reader-only result")
 		}
 	}
 }
-
-type fixtureProtocol func(string, any, string) string
 
 func (f fixtureProtocol) Call(_ context.Context, method string, params any, session string) (json.RawMessage, error) {
 	return json.RawMessage(f(method, params, session)), nil
@@ -75,8 +90,8 @@ func TestAccountCheckUsesExistingReaderHomeAndOwnCollectorHome(t *testing.T) {
 		if collector {
 			nav = &HomeNavigation{}
 		}
-		if got := observeHome(context.Background(), pipe, nav, "https://x.com/home"); got != (observation{"identified", "12345"}) {
-			t.Fatal(got.state)
+		if got := observeHome(context.Background(), pipe, nav, "https://x.com/home", xaccount.ObserveHome); got != xaccount.Identified("12345") {
+			t.Fatal(got.State)
 		}
 		if collector && (nav.HTTPStatus != 200 || nav.Destination != "x_home" || nav.StatusSource != "navigation_timing") {
 			t.Fatal(nav)
@@ -84,5 +99,31 @@ func TestAccountCheckUsesExistingReaderHomeAndOwnCollectorHome(t *testing.T) {
 		if (calls[0] == "Target.createTarget") != collector || !strings.HasSuffix(strings.Join(calls, ","), "Target.detachFromTarget") {
 			t.Fatal(calls)
 		}
+	}
+}
+
+func TestCheckReaderUsesSelectedProbe(t *testing.T) {
+	pipe := fixtureProtocol(func(method string, _ any, _ string) string {
+		switch method {
+		case "Target.getTargets":
+			return `{"targetInfos":[{"type":"page","url":"https://x.com/home","targetId":"home"}]}`
+		case "Target.attachToTarget":
+			return `{"sessionId":"reader"}`
+		case "Target.detachFromTarget":
+			return "{}"
+		default:
+			t.Fatalf("unexpected browser action %s", method)
+			return ""
+		}
+	})
+	probe := func(_ context.Context, _ appshell.CaptureProtocol, target string) xaccount.Observation {
+		if target != "reader" {
+			t.Fatal("probe received the wrong target session")
+		}
+		return xaccount.Identified("42")
+	}
+	result := CheckReader(context.Background(), pipe, probe)
+	if result.Reader != "identified" || result.Outcome != "verified" {
+		t.Fatal("selected probe did not supply the reader identity")
 	}
 }

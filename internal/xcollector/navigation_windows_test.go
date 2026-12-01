@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/appshell"
+	"github.com/abangkis/AkuSidecar/internal/xaccount"
 )
 
 func TestHomeNavigationLocalChrome(t *testing.T) {
@@ -30,9 +31,9 @@ func TestHomeNavigationLocalChrome(t *testing.T) {
 				server.Close()
 			}
 			var nav HomeNavigation
-			got := observeHome(ctx, window.CaptureProtocol(), &nav, server.URL+"/home")
-			if got.state != "browser_error" || nav.Phase != "error_document" || nav.BrowserCode != fixture.code || nav.HTTPStatus != fixture.status {
-				t.Errorf("local fixture %s: state=%s navigation=%+v", fixture.code, got.state, nav)
+			got := observeHome(ctx, window.CaptureProtocol(), &nav, server.URL+"/home", xaccount.ObserveHome)
+			if got.State != "browser_error" || nav.Phase != "error_document" || nav.BrowserCode != fixture.code || nav.HTTPStatus != fixture.status {
+				t.Errorf("local fixture %s: state=%s navigation=%+v", fixture.code, got.State, nav)
 			}
 		}
 		return nil

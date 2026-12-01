@@ -34,7 +34,7 @@ import (
 )
 
 type Server struct {
-	xAccountBatch       func(context.Context) (xcollector.AccountResult, error)
+	xAccountBatch       func(context.Context, bool) (xcollector.AccountResult, error)
 	xAccountBatchMu     sync.Mutex
 	xReaderHomeProbe    func(context.Context) (appshell.XReaderHomeProbeResult, error)
 	config              config.Config
@@ -219,7 +219,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 	}
 	switch {
 	case r.Method == http.MethodPost && p == "/api/diagnostics/x-collector-account":
-		return s.runXAccountBatch(w, r)
+		return s.runXAccountBatch(w, r, false)
+	case r.Method == http.MethodPost && p == "/api/diagnostics/x-reader-account":
+		return s.runXAccountBatch(w, r, true)
 	case r.Method == http.MethodPost && p == "/api/diagnostics/x-reader-home":
 		return s.runXReaderHomeProbe(w, r)
 	case r.Method == http.MethodPost && p == "/api/diagnostics/instagram-reader":
