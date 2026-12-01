@@ -47,7 +47,7 @@ test("broker identity and permissions isolate it from source cookies and capture
   const manifest = JSON.parse(fs.readFileSync(new URL("manifest.json", root)));
   const id = crypto.createHash("sha256").update(Buffer.from(manifest.key, "base64")).digest("hex").slice(0,32).replace(/[0-9a-f]/g, c => String.fromCharCode(97 + parseInt(c,16)));
   assert.equal(id,"dlibmmlopdahibfniinemhnghlifiple");
-  assert.equal(manifest.version,"1.0.1");
+  assert.equal(manifest.version,"1.0.2");
   assert.deepEqual(manifest.permissions,["nativeMessaging"]);
   assert.ok(manifest.host_permissions.every(x => /^http:\/\/(127\.0\.0\.1|localhost):11122\//.test(x)));
 });
