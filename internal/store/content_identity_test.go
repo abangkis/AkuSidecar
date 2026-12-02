@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/contentidentity"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -127,7 +128,7 @@ func TestFallbackIdentityWithoutTimestampExpiresBeforeNativePromotion(t *testing
 		ContentKind: "post",
 	})
 	finishIdentityRun(t, state, firstRun)
-	expired := time.Now().UTC().Add(-contentIdentityFallbackWindow - time.Minute).Format(time.RFC3339Nano)
+	expired := time.Now().UTC().Add(-contentidentity.FallbackWindow - time.Minute).Format(time.RFC3339Nano)
 	if _, err := state.db.ExecContext(context.Background(), `UPDATE content_identity_aliases SET first_seen_at=?`, expired); err != nil {
 		t.Fatal(err)
 	}

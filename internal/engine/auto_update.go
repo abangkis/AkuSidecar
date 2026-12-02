@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/adaptiveupdate"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/store"
@@ -123,11 +124,11 @@ func (e *Engine) AutoUpdateStatus(ctx context.Context) (domain.AutoUpdateStatus,
 		status.CadenceTier = cadence.Tier
 		status.CadenceMinutes = int(cadence.Duration / time.Minute)
 		status.AdaptiveTargetBatches = settings.PreparedBatchLimit
-		status.ActivityWindowMinutes = int(adaptivePresenceWindow / time.Minute)
+		status.ActivityWindowMinutes = int(adaptiveupdate.PresenceWindow / time.Minute)
 		status.GenerationAllowanceLimit = settings.PreparedBatchLimit
-		status.GenerationWindowMinutes = int(adaptiveGenerationWindow / time.Minute)
+		status.GenerationWindowMinutes = int(adaptiveupdate.GenerationWindow / time.Minute)
 		if settings.AutoUpdateEnabled {
-			next, due := nextScheduledAutoUpdateTick(schedule, cadence.Duration, now)
+			next, due := adaptiveupdate.NextTick(schedule, cadence.Duration, now)
 			status.NextCheckAt = next.Format(time.RFC3339Nano)
 			if !due {
 				status.Reason = "Waiting for the next continuous cadence tick"
@@ -321,13 +322,13 @@ func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptiv
 				return domain.Session{}, nil
 			}
 			adaptivePlanned = true
-			cadence = autoUpdateCadence{Tier: "standby", Duration: adaptiveStandbyCadence}
+			cadence = autoUpdateCadence{Tier: "standby", Duration: adaptiveupdate.StandbyCadence}
 			if plan.RecentDemand {
-				cadence = autoUpdateCadence{Tier: "demand", Duration: adaptiveRefillCadence}
+				cadence = autoUpdateCadence{Tier: "demand", Duration: adaptiveupdate.RefillCadence}
 			}
 		}
 		if !adaptivePlanned {
-			if _, due := nextScheduledAutoUpdateTick(schedule, cadence.Duration, now); !due {
+			if _, due := adaptiveupdate.NextTick(schedule, cadence.Duration, now); !due {
 				return domain.Session{}, nil
 			}
 		}
@@ -409,17 +410,8 @@ func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptiv
 	return session, nil
 }
 
-func adaptiveRetryCanBypassCadence(plan adaptiveAutoUpdatePlan) bool {
+func adaptiveRetryCanBypassCadence(plan adaptiveupdate.Plan) bool {
 	return plan.Eligible || plan.Reason == "Waiting for the next standby refill opportunity" || plan.Reason == "Waiting for the next adaptive refill opportunity"
-}
-
-func nextScheduledAutoUpdateTick(schedule store.AutoUpdateScheduleState, cadence time.Duration, now time.Time) (time.Time, bool) {
-	lastTick, err := time.Parse(time.RFC3339Nano, schedule.LastSchedulerTickAt)
-	if err != nil {
-		return now, true
-	}
-	next := lastTick.Add(cadence)
-	return next, !now.Before(next)
 }
 
 func scheduledAutoUpdateCadence(settings domain.Settings) autoUpdateCadence {

@@ -38,18 +38,6 @@ func filterResurfacedObservation(observation domain.Observation, decisions map[s
 	return result
 }
 
-func observationCandidateCount(observation domain.Observation) int {
-	seen := map[string]bool{}
-	for _, snapshot := range observation.Snapshots {
-		for _, block := range snapshot.Blocks {
-			if key := strings.TrimSpace(block.EvidenceKey); key != "" {
-				seen[key] = true
-			}
-		}
-	}
-	return len(seen)
-}
-
 func skippedResurfaceCount(decisions map[string]domain.ContentContinuityDecision) int {
 	count := 0
 	for _, decision := range decisions {

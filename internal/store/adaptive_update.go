@@ -5,6 +5,8 @@ import (
 	"math"
 	"sort"
 	"time"
+
+	"github.com/abangkis/AkuSidecar/internal/adaptiveupdate"
 )
 
 const (
@@ -18,35 +20,9 @@ const (
 	adaptiveTechnicalBackoffMax     = 30 * time.Minute
 )
 
-type AutoUpdateAdaptiveOutcome struct {
-	CompletedAt   time.Time
-	Kind          string
-	Trigger       string
-	Delivery      string
-	ItemCount     int
-	TotalRuns     int
-	CompletedRuns int
-	FailedRuns    int
-	CancelledRuns int
-}
+type AutoUpdateAdaptiveOutcome = adaptiveupdate.Outcome
 
-type AutoUpdateAdaptiveSignals struct {
-	ConsumptionPace       time.Duration
-	ConsumptionSamples    int
-	PreparationLead       time.Duration
-	LastRevealAt          time.Time
-	GenerationAttempts    []time.Time
-	LastYieldItems        int
-	EmptyYieldStreak      int
-	SupplyBackoffUntil    time.Time
-	LastOutcome           AutoUpdateAdaptiveOutcome
-	TechnicalStreak       int
-	TechnicalBackoffUntil time.Time
-	ReplenishmentPressure int
-	PressureFromReveals   int
-	PressureFromUpdates   int
-	PressureFromYield     int
-}
+type AutoUpdateAdaptiveSignals = adaptiveupdate.Signals
 
 func (s *Store) AutoUpdateAdaptiveSignals(ctx context.Context, generationWindow, pressureWindow, pressureHalfLife, defaultPreparationLead time.Duration) (AutoUpdateAdaptiveSignals, error) {
 	now := s.Now()

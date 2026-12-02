@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/abangkis/AkuSidecar/internal/acquisition"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/reasoning"
@@ -34,7 +35,7 @@ func TestMergedObservationsUseOnlyLatestCaptureTelemetry(t *testing.T) {
 	if merged.Coverage["performedScrolls"] != float64(1) || merged.Coverage["scrollStopReason"] != "no_movement" {
 		t.Fatalf("latest telemetry lost: %+v", merged.Coverage)
 	}
-	if integerCoverageValue(continuationFrom(merged)["startScrollY"]) != 2025 {
+	if integerCoverageValue(acquisition.ContinuationFrom(merged)["startScrollY"]) != 2025 {
 		t.Fatal("continuation used stale position")
 	}
 	if merged.Coverage["acquisitionPlanning"] == nil {
@@ -53,7 +54,7 @@ func TestMergedObservationsUseOnlyLatestCaptureTelemetry(t *testing.T) {
 	}
 	for _, readiness := range []any{false, nil, "true"} {
 		merged.Coverage["frontier"].(map[string]any)["continuationReady"] = readiness
-		if continuationFrom(merged) != nil {
+		if acquisition.ContinuationFrom(merged) != nil {
 			t.Fatalf("invalid continuation accepted: %v", readiness)
 		}
 	}
@@ -151,4 +152,22 @@ func TestCaptureTelemetryReachesPlannerAndBoundedFollowUp(t *testing.T) {
 			}
 		})
 	}
+}
+
+func integerCoverageValue(value any) int {
+	switch typed := value.(type) {
+	case int:
+		return typed
+	case int64:
+		return int(typed)
+	case float64:
+		return int(typed)
+	default:
+		return 0
+	}
+}
+
+func booleanCoverageValue(value any) bool {
+	typed, _ := value.(bool)
+	return typed
 }

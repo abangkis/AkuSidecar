@@ -8,6 +8,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/abangkis/AkuSidecar/internal/acquisition"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/reasoning"
 )
@@ -226,7 +227,7 @@ func TestEngineCaptureRoundsCharacterizationAnchors(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			before := captureRoundsJSON(t, test.coverage)
-			if got := continuationAnchors(test.coverage); !reflect.DeepEqual(got, test.want) {
+			if got := acquisition.ContinuationAnchors(test.coverage); !reflect.DeepEqual(got, test.want) {
 				t.Fatalf("anchors=%v want=%v", got, test.want)
 			}
 			if captureRoundsJSON(t, test.coverage) != before {
@@ -237,7 +238,7 @@ func TestEngineCaptureRoundsCharacterizationAnchors(t *testing.T) {
 	t.Run("snapshot-priority-and-cap", func(t *testing.T) {
 		snapshot := domain.Snapshot{Blocks: []domain.Block{{EvidenceKey: "go-key-only"}, {PlatformID: " Platform-ID ", Permalink: "https://example.test/ignored", Text: "ignored"}, {Permalink: " https://example.test/post ", Text: "ignored"}, {Text: " Mixed\n CASE\t text "}, {PlatformID: "fourth"}}}
 		before := captureRoundsJSON(t, snapshot)
-		if got := snapshotContinuationAnchors(snapshot); !reflect.DeepEqual(got, []string{"Platform-ID", "https://example.test/post", "mixed case text"}) {
+		if got := acquisition.SnapshotContinuationAnchors(snapshot); !reflect.DeepEqual(got, []string{"Platform-ID", "https://example.test/post", "mixed case text"}) {
 			t.Fatalf("anchors=%v", got)
 		}
 		if captureRoundsJSON(t, snapshot) != before {
@@ -245,13 +246,13 @@ func TestEngineCaptureRoundsCharacterizationAnchors(t *testing.T) {
 		}
 	})
 	t.Run("snapshot-byte-limit", func(t *testing.T) {
-		got := snapshotContinuationAnchors(domain.Snapshot{Blocks: []domain.Block{{Text: strings.Repeat("a", 299) + "é"}}})
+		got := acquisition.SnapshotContinuationAnchors(domain.Snapshot{Blocks: []domain.Block{{Text: strings.Repeat("a", 299) + "é"}}})
 		if len(got) != 1 || len(got[0]) != 300 || got[0] != strings.Repeat("a", 299)+"\xc3" || utf8.ValidString(got[0]) {
 			t.Fatalf("byte bound=%q", got)
 		}
 	})
 	t.Run("snapshot-empty", func(t *testing.T) {
-		if got := snapshotContinuationAnchors(domain.Snapshot{}); got == nil || len(got) != 0 {
+		if got := acquisition.SnapshotContinuationAnchors(domain.Snapshot{}); got == nil || len(got) != 0 {
 			t.Fatalf("empty anchors=%v", got)
 		}
 	})
@@ -326,7 +327,7 @@ func TestEngineCaptureRoundsCharacterizationContinuation(t *testing.T) {
 				}
 			}
 			before := captureRoundsJSON(t, value)
-			got := continuationFrom(value)
+			got := acquisition.ContinuationFrom(value)
 			if wantNil {
 				if got != nil {
 					t.Fatalf("continuation=%v", got)
@@ -369,7 +370,7 @@ func TestLinkedInHeadlessContinuationUsesRetainedCheckpoint(t *testing.T) {
 			case "missing-frontier":
 				delete(value.Coverage, "frontier")
 			}
-			if got := continuationFrom(value); !reflect.DeepEqual(got, want) {
+			if got := acquisition.ContinuationFrom(value); !reflect.DeepEqual(got, want) {
 				t.Fatalf("continuation=%v want=%v", got, want)
 			}
 		})

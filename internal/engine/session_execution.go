@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/abangkis/AkuSidecar/internal/acquisition"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -253,7 +254,7 @@ func (e *Engine) process(ctx context.Context, runID string, allowPlanning bool) 
 		}
 		merged = visionObservation
 	}
-	if observationCandidateCount(merged) == 0 {
+	if acquisition.CandidateCount(merged) == 0 {
 		if err = e.completeRunWithoutCandidates(ctx, runID, run, merged, continuity, len(visionInputs)); err != nil {
 			return err
 		}

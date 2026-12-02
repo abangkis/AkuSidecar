@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/abangkis/AkuSidecar/internal/acquisition"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/reasoning"
 )
@@ -29,23 +30,13 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 		return false, err
 	}
 	if allowPlanning && !dailyRoundOne && len(observations) == 1 && e.config.Capture.MaxAcquisitionRounds > 1 {
-		localMode := "local_frontier"
-		localReason, localFinish := localStructuredFallbackCompletionReason(run.Source, observations[0])
-		if localFinish {
-			localMode = "structured_fallback"
-		} else {
-			localReason, localFinish = localAcquisitionCompletionReason(run.Source, observations[0], observationCandidateCount(merged))
-		}
-		continuation := continuationFrom(merged)
-		if !localFinish && continuation == nil {
-			localReason = "No navigable continuation is available; evaluate the accepted capture without an extra acquisition round."
-			localFinish = true
-		}
-		if localFinish {
+		decision := acquisition.DecideFirstRound(run.Source, observations[0], merged)
+		switch decision.Action {
+		case acquisition.Finish:
 			receipt := map[string]any{
-				"mode":                  localMode,
-				"decision":              "finish",
-				"reason":                localReason,
+				"mode":                  decision.Mode,
+				"decision":              string(decision.Action),
+				"reason":                decision.Reason,
 				"followUpQueued":        false,
 				"followUpNewCandidates": 0,
 			}
@@ -53,8 +44,8 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 			if err := e.store.SetRunCoverageField(ctx, runID, "acquisitionPlanning", receipt); err != nil {
 				return false, fmt.Errorf("save local acquisition planning receipt: %w", err)
 			}
-		} else if localReason, localFollowUp := localXFollowUpReason(run.Source, observations[0]); localFollowUp {
-			payload, payloadErr := e.ownedCapturePayload(run, run.SessionID, settings, 2, continuation, localReason)
+		case acquisition.RequestFollowUp:
+			payload, payloadErr := e.ownedCapturePayload(run, run.SessionID, settings, 2, decision.Continuation, decision.Reason)
 			if payloadErr != nil {
 				return false, payloadErr
 			}
@@ -62,9 +53,9 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 				return false, err
 			}
 			receipt := map[string]any{
-				"mode":                  "local_frontier",
-				"decision":              "request_follow_up",
-				"reason":                localReason,
+				"mode":                  decision.Mode,
+				"decision":              string(decision.Action),
+				"reason":                decision.Reason,
 				"followUpQueued":        true,
 				"followUpNewCandidates": 0,
 			}
@@ -73,7 +64,7 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 				return false, fmt.Errorf("save local X acquisition planning receipt: %w", err)
 			}
 			return true, nil
-		} else {
+		case acquisition.ConsultModel:
 			if err := e.store.SetRunPipelineStage(ctx, runID, "acquisition_planning"); err != nil {
 				return false, err
 			}
@@ -99,7 +90,7 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 				plan = reasoning.AcquisitionPlan{Decision: "finish", Reason: reason}
 			}
 			receipt := map[string]any{
-				"mode":                  "model",
+				"mode":                  decision.Mode,
 				"decision":              plan.Decision,
 				"reason":                plan.Reason,
 				"followUpQueued":        false,
@@ -112,7 +103,7 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 				receipt["fallbackPolicy"] = "evaluate_captured_skip_follow_up"
 			}
 			if plan.Decision == "request_follow_up" {
-				payload, payloadErr := e.ownedCapturePayload(run, run.SessionID, settings, 2, continuation, plan.Reason)
+				payload, payloadErr := e.ownedCapturePayload(run, run.SessionID, settings, 2, decision.Continuation, plan.Reason)
 				if payloadErr != nil {
 					return false, payloadErr
 				}

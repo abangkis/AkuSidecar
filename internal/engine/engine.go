@@ -3,18 +3,18 @@ package engine
 import (
 	"context"
 	"errors"
-	"github.com/abangkis/AkuSidecar/internal/activationguard"
-	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/activationguard"
 	"github.com/abangkis/AkuSidecar/internal/aidetector"
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
 	"github.com/abangkis/AkuSidecar/internal/collection"
 	collectionbridge "github.com/abangkis/AkuSidecar/internal/collection/bridge"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	igdiagnostic "github.com/abangkis/AkuSidecar/internal/diagnostics/instagram"
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	semanticengine "github.com/abangkis/AkuSidecar/internal/eventengine"
 	"github.com/abangkis/AkuSidecar/internal/livingtopics"
@@ -304,29 +304,6 @@ func (e *Engine) ReadSplitActionAudit(ctx context.Context, since string, limit i
 
 func (e *Engine) launch(runID string) {
 	e.launchProcess(runID, true)
-}
-
-func integerCoverageValue(value any) int {
-	switch typed := value.(type) {
-	case int:
-		return typed
-	case int64:
-		return int(typed)
-	case float64:
-		return int(typed)
-	default:
-		return 0
-	}
-}
-
-func booleanCoverageValue(value any) bool {
-	typed, _ := value.(bool)
-	return typed
-}
-
-func stringCoverageValue(value any) string {
-	typed, _ := value.(string)
-	return typed
 }
 
 func (e *Engine) AddFeedback(ctx context.Context, timelineID string, value domain.Feedback) (domain.Feedback, error) {

@@ -9,19 +9,14 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/adaptiveupdate"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
 const maxAutoUpdateSchedulerReceipts = 32
 const autoUpdateUsageLimitPauseKey = "auto_update_usage_limit_pause"
 
-type AutoUpdateScheduleState struct {
-	LastUIAccessAt      string
-	LastAttemptAt       string
-	LastSuccessAt       string
-	LastQueueVacancyAt  string
-	LastSchedulerTickAt string
-}
+type AutoUpdateScheduleState = adaptiveupdate.ScheduleState
 
 type AutoUpdateBudgetUsage struct {
 	ActualTotal       int64

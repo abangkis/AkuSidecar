@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/acquisition"
+	"github.com/abangkis/AkuSidecar/internal/adaptiveupdate"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/eventengine"
@@ -1756,7 +1758,7 @@ func TestContinuationPreservesBridgeFrontierIdentity(t *testing.T) {
 		},
 	}
 
-	continuation := continuationFrom(value)
+	continuation := acquisition.ContinuationFrom(value)
 	anchors, ok := continuation["anchorKeys"].([]string)
 	if !ok || len(anchors) != 1 || anchors[0] != "linkedin:activity:7420000000000000000" {
 		t.Fatalf("continuation anchors=%#v", continuation["anchorKeys"])
@@ -1785,7 +1787,7 @@ func TestLinkedInContinuationUsesPriorObservedOverlapCheckpoint(t *testing.T) {
 		},
 	}
 
-	continuation := continuationFrom(value)
+	continuation := acquisition.ContinuationFrom(value)
 	anchors, ok := continuation["anchorKeys"].([]string)
 	if !ok || len(anchors) != 1 || anchors[0] != "linkedin:activity:7411111111111111111" {
 		t.Fatalf("continuation anchors=%#v", continuation["anchorKeys"])
@@ -1819,7 +1821,7 @@ func TestGuardedLocalFrontierCanFinishWithoutModelPlanning(t *testing.T) {
 	}
 	base.Coverage["frontier"].(map[string]any)["newCandidateCount"] = float64(1)
 	base.Coverage["frontier"].(map[string]any)["hasMoreCandidateSignal"] = true
-	if _, finished := localAcquisitionCompletionReason(domain.SourceLinkedIn, base, 1); !finished {
+	if _, finished := acquisition.CompletionReason(domain.SourceLinkedIn, base, 1); !finished {
 		t.Fatal("a complete LinkedIn round that reaches its candidate target should defer older-feed coverage")
 	}
 	if localFrontierFinishesAcquisition(domain.SourceFacebook, base) {
@@ -1882,7 +1884,7 @@ func TestGuardedXFrontierQueuesExactlyOneLocalFollowUpAndPreservesYield(t *testi
 			"frontier":       map[string]any{"scrollY": float64(1208), "newCandidateCount": float64(1), "hasMoreCandidateSignal": true, "anchorKeys": []any{"x:status:initial"}},
 		},
 	}
-	if reason, ok := localXFollowUpReason(domain.SourceX, initial); !ok || !strings.Contains(reason, "queue one adjacent follow-up") {
+	if reason, ok := acquisition.XFollowUpReason(domain.SourceX, initial); !ok || !strings.Contains(reason, "queue one adjacent follow-up") {
 		t.Fatalf("local X decision reason=%q ok=%t", reason, ok)
 	}
 	if _, err := runtime.AcceptObservation(ctx, command.ID, run.ID, initial); err != nil {
@@ -1938,7 +1940,7 @@ func TestGuardedXFrontierFallsBackToModelWhenAmbiguous(t *testing.T) {
 		candidate.Coverage = cloneCoverageMap(base.Coverage)
 		candidate.Coverage["frontier"] = cloneCoverageMap(base.Coverage["frontier"].(map[string]any))
 		mutate(candidate)
-		if reason, ok := localXFollowUpReason(domain.SourceX, candidate); ok {
+		if reason, ok := acquisition.XFollowUpReason(domain.SourceX, candidate); ok {
 			t.Fatalf("ambiguous case %d unexpectedly used local gate: %q", index, reason)
 		}
 	}
@@ -1965,12 +1967,12 @@ func TestInstagramStructuredFallbackFinishesWithoutRepeatingIdenticalEvidence(t 
 		},
 	}
 
-	reason, finished := localStructuredFallbackCompletionReason(domain.SourceInstagram, observation)
+	reason, finished := acquisition.StructuredFallbackReason(domain.SourceInstagram, observation)
 	if !finished || !strings.Contains(reason, "no navigable continuation frontier") {
 		t.Fatalf("structured fallback completion reason=%q finished=%t", reason, finished)
 	}
 	observation.Coverage["frontier"].(map[string]any)["anchorKeys"] = []any{"instagram:shortcode:bounded123"}
-	if _, finished := localStructuredFallbackCompletionReason(domain.SourceInstagram, observation); finished {
+	if _, finished := acquisition.StructuredFallbackReason(domain.SourceInstagram, observation); finished {
 		t.Fatal("a structured fallback with a navigable frontier must retain continuation planning")
 	}
 }
@@ -2098,13 +2100,13 @@ func TestScheduledAutoUpdateCadenceUsesContinuousInterval(t *testing.T) {
 func TestScheduledAutoUpdateTickUsesSelectedCadence(t *testing.T) {
 	now := time.Now().UTC()
 
-	next, due := nextScheduledAutoUpdateTick(store.AutoUpdateScheduleState{}, 15*time.Minute, now)
+	next, due := adaptiveupdate.NextTick(store.AutoUpdateScheduleState{}, 15*time.Minute, now)
 	if !due || !next.Equal(now) {
 		t.Fatalf("first tick next=%v due=%v, want due now", next, due)
 	}
 
 	lastTick := now.Add(-14 * time.Minute)
-	next, due = nextScheduledAutoUpdateTick(store.AutoUpdateScheduleState{
+	next, due = adaptiveupdate.NextTick(store.AutoUpdateScheduleState{
 		LastSchedulerTickAt: lastTick.Format(time.RFC3339Nano),
 	}, 15*time.Minute, now)
 	if due || !next.Equal(lastTick.Add(15*time.Minute)) {
@@ -2112,7 +2114,7 @@ func TestScheduledAutoUpdateTickUsesSelectedCadence(t *testing.T) {
 	}
 
 	lastTick = now.Add(-16 * time.Minute)
-	_, due = nextScheduledAutoUpdateTick(store.AutoUpdateScheduleState{
+	_, due = adaptiveupdate.NextTick(store.AutoUpdateScheduleState{
 		LastSchedulerTickAt: lastTick.Format(time.RFC3339Nano),
 	}, 15*time.Minute, now)
 	if !due {
@@ -2433,111 +2435,5 @@ func TestAdaptiveSchedulerUsesRecentDemandAndBoundedRefillCadence(t *testing.T) 
 		if receipt.CadenceTier != wantTier || receipt.Outcome != "skipped" || receipt.Reason != "AkuBridge is not ready" {
 			t.Fatalf("demand receipt=%+v", receipt)
 		}
-	}
-}
-
-func TestAdaptivePreparedTargetUsesConsumptionPaceWithinUserCeiling(t *testing.T) {
-	tests := []struct {
-		name    string
-		limit   int
-		pace    time.Duration
-		samples int
-		lead    time.Duration
-		want    int
-	}{
-		{name: "unknown pace starts conservatively", limit: 3, lead: 8 * time.Minute, want: 1},
-		{name: "relaxed consumption", limit: 3, pace: 15 * time.Minute, samples: 2, lead: 8 * time.Minute, want: 1},
-		{name: "steady consumption", limit: 3, pace: 5 * time.Minute, samples: 2, lead: 8 * time.Minute, want: 2},
-		{name: "fast consumption", limit: 3, pace: 2 * time.Minute, samples: 2, lead: 8 * time.Minute, want: 3},
-		{name: "user ceiling wins", limit: 2, pace: 2 * time.Minute, samples: 2, lead: 8 * time.Minute, want: 2},
-	}
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			if got := adaptivePreparedTarget(test.limit, test.pace, test.samples, test.lead); got != test.want {
-				t.Fatalf("target=%d want=%d", got, test.want)
-			}
-		})
-	}
-}
-
-func TestAdaptivePressurePolicySoftensTargetAndSpacesRefill(t *testing.T) {
-	tests := []struct {
-		pressure int
-		target   int
-		tier     string
-		delay    time.Duration
-	}{
-		{pressure: 0, target: 3, tier: "low", delay: 0},
-		{pressure: 25, target: 3, tier: "moderate", delay: 5 * time.Minute},
-		{pressure: 45, target: 1, tier: "high", delay: 10 * time.Minute},
-		{pressure: 65, target: 1, tier: "elevated", delay: 15 * time.Minute},
-	}
-	for _, test := range tests {
-		target, tier, delay := adaptivePressurePolicy(3, test.pressure)
-		if target != test.target || tier != test.tier || delay != test.delay {
-			t.Fatalf("pressure=%d target=%d tier=%s delay=%v", test.pressure, target, tier, delay)
-		}
-	}
-}
-
-func TestAdaptivePlanSeparatesDemandTargetAllowanceAndSupply(t *testing.T) {
-	now := time.Date(2026, time.August, 10, 12, 0, 0, 0, time.UTC)
-	settings := domain.DefaultSettings("standard", "quiet", "guarded_live", true)
-	settings.AutoUpdateMode = "adaptive"
-	settings.PreparedBatchLimit = 3
-	schedule := store.AutoUpdateScheduleState{
-		LastUIAccessAt:      now.Format(time.RFC3339Nano),
-		LastSchedulerTickAt: now.Add(-6 * time.Minute).Format(time.RFC3339Nano),
-	}
-	signals := store.AutoUpdateAdaptiveSignals{
-		ConsumptionPace:    5 * time.Minute,
-		ConsumptionSamples: 2,
-		PreparationLead:    8 * time.Minute,
-	}
-
-	ready := buildAdaptiveUpdatePlan(settings, schedule, adaptiveTestBatches(3), now, signals)
-	if !ready.Eligible || ready.Target != 2 || ready.AllowanceLimit != 3 {
-		t.Fatalf("ready plan=%+v", ready)
-	}
-	buffered := buildAdaptiveUpdatePlan(settings, schedule, adaptiveTestBatches(3, 3), now, signals)
-	if buffered.Eligible || !strings.Contains(buffered.Reason, "buffer ready") {
-		t.Fatalf("buffered plan=%+v", buffered)
-	}
-
-	signals.GenerationAttempts = []time.Time{now.Add(-20 * time.Minute), now.Add(-10 * time.Minute), now.Add(-5 * time.Minute)}
-	bounded := buildAdaptiveUpdatePlan(settings, schedule, nil, now, signals)
-	if bounded.Eligible || bounded.AllowanceUsed != 3 || !bounded.NextCheckAt.Equal(now.Add(10*time.Minute)) || bounded.Reason != "Bounded generation allowance reached" {
-		t.Fatalf("bounded plan=%+v", bounded)
-	}
-
-	signals.SupplyBackoffUntil = now.Add(15 * time.Minute)
-	cooled := buildAdaptiveUpdatePlan(settings, schedule, nil, now, signals)
-	if cooled.Eligible || !cooled.NextCheckAt.Equal(signals.SupplyBackoffUntil) || cooled.Reason != "Fresh-content supply is cooling down after an empty update" {
-		t.Fatalf("cooled plan=%+v", cooled)
-	}
-
-	signals.SupplyBackoffUntil = time.Time{}
-	signals.TechnicalBackoffUntil = now.Add(5 * time.Minute)
-	technical := buildAdaptiveUpdatePlan(settings, schedule, nil, now, signals)
-	if technical.Eligible || !technical.NextCheckAt.Equal(signals.TechnicalBackoffUntil) || technical.Reason != "Previous update failed technically; waiting before retry" {
-		t.Fatalf("technical plan=%+v", technical)
-	}
-
-	signals.TechnicalBackoffUntil = time.Time{}
-	signals.GenerationAttempts = nil
-	standby := buildAdaptiveUpdatePlan(settings, store.AutoUpdateScheduleState{}, nil, now, signals)
-	if !standby.Eligible || standby.RecentDemand || !standby.StandbyFloor || standby.Target != 1 || !standby.NextCheckAt.Equal(now) {
-		t.Fatalf("standby plan=%+v", standby)
-	}
-
-	signals.ReplenishmentPressure = 50
-	signals.LastOutcome = store.AutoUpdateAdaptiveOutcome{CompletedAt: now.Add(-2 * time.Minute), Kind: "productive", ItemCount: 2}
-	pressureBuffered := buildAdaptiveUpdatePlan(settings, schedule, adaptiveTestBatches(3), now, signals)
-	if pressureBuffered.Eligible || pressureBuffered.BaseTarget != 2 || pressureBuffered.Target != 1 || !strings.Contains(pressureBuffered.Reason, "buffer ready") {
-		t.Fatalf("pressure-buffered plan=%+v", pressureBuffered)
-	}
-	pressureSpaced := buildAdaptiveUpdatePlan(settings, schedule, nil, now, signals)
-	if pressureSpaced.Eligible || pressureSpaced.PressureTier != "high" || !pressureSpaced.NextCheckAt.Equal(now.Add(8*time.Minute)) || pressureSpaced.Reason != "Replenishment pressure is spacing the next refill" {
-		t.Fatalf("pressure-spaced plan=%+v", pressureSpaced)
 	}
 }

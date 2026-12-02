@@ -7,33 +7,21 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"strings"
-	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/capture"
+	"github.com/abangkis/AkuSidecar/internal/contentidentity"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
 const contentIdentityVersion = "content-identity-v1"
 const contentIdentityBackfillKey = "content_identity_backfill_v1"
-const contentIdentityFallbackWindow = 30 * time.Minute
 
 type contentIdentityAlias struct {
 	canonicalEvidenceKey string
-	nativeIdentity       contentNativeIdentity
-	metadata             contentIdentityMetadata
+	nativeIdentity       contentidentity.Native
+	metadata             contentidentity.Metadata
 	firstSeenAt          string
 	ambiguous            bool
-}
-
-type contentIdentityMetadata struct {
-	contentKind string
-	publishedAt string
-}
-
-type contentNativeIdentity struct {
-	platformID string
-	permalink  string
-	conflicted bool
 }
 
 type contentIdentitySummary struct {
@@ -69,7 +57,7 @@ func (s *Store) resolveObservationContentIdentity(
 			evidenceKey := strings.TrimSpace(block.EvidenceKey)
 			if evidenceKey != "" && !seenEvidence[evidenceKey] {
 				seenEvidence[evidenceKey] = true
-				if stableNativeIdentity(observation.Source, *block).empty() {
+				if contentidentity.NativeFromBlock(observation.Source, *block).Empty() {
 					summary.NativeMissing++
 				} else {
 					summary.NativePresent++
@@ -100,8 +88,8 @@ func (s *Store) resolveObservationContentIdentity(
 	}
 
 	for fingerprint, refs := range groups {
-		currentIdentity := contentNativeIdentity{}
-		currentMetadata := contentIdentityMetadata{}
+		currentIdentity := contentidentity.Native{}
+		currentMetadata := contentidentity.Metadata{}
 		currentIdentityAmbiguous := false
 		currentMetadataAmbiguous := false
 		currentFallbackPresent := false
@@ -112,28 +100,28 @@ func (s *Store) resolveObservationContentIdentity(
 				currentEvidenceKey = strings.TrimSpace(block.EvidenceKey)
 			}
 			var metadataConflict bool
-			currentMetadata, metadataConflict = mergeContentIdentityMetadata(
+			currentMetadata, metadataConflict = contentidentity.MergeMetadata(
 				currentMetadata,
-				contentIdentityMetadataFromBlock(block),
+				contentidentity.MetadataFromBlock(block),
 			)
 			currentMetadataAmbiguous = currentMetadataAmbiguous || metadataConflict
-			blockIdentity := stableNativeIdentity(observation.Source, block)
-			if blockIdentity.empty() {
+			blockIdentity := contentidentity.NativeFromBlock(observation.Source, block)
+			if blockIdentity.Empty() {
 				currentFallbackPresent = true
 				continue
 			}
-			switch nativeIdentityRelation(currentIdentity, blockIdentity) {
-			case "conflict", "incomparable":
+			switch contentidentity.Compare(currentIdentity, blockIdentity) {
+			case contentidentity.Conflict, contentidentity.Incomparable:
 				currentIdentityAmbiguous = true
 			default:
-				currentIdentity = mergeNativeIdentity(currentIdentity, blockIdentity)
+				currentIdentity = contentidentity.MergeNative(currentIdentity, blockIdentity)
 			}
 		}
 		if currentEvidenceKey == "" {
 			continue
 		}
 		if currentIdentityAmbiguous ||
-			(currentMetadataAmbiguous && (currentFallbackPresent || currentIdentity.empty())) {
+			(currentMetadataAmbiguous && (currentFallbackPresent || currentIdentity.Empty())) {
 			if currentIdentityAmbiguous {
 				summary.NativeConflicts++
 			} else {
@@ -157,8 +145,8 @@ func (s *Store) resolveObservationContentIdentity(
 				  ambiguous,first_seen_at,last_seen_at,last_run_id,seen_count
 				) VALUES(?,?,?,?,?,?,?,0,?,?,?,1)`,
 				observation.Source, fingerprint, currentEvidenceKey,
-				currentIdentity.platformID, currentIdentity.permalink,
-				currentMetadata.contentKind, currentMetadata.publishedAt,
+				currentIdentity.PlatformID, currentIdentity.Permalink,
+				currentMetadata.ContentKind, currentMetadata.PublishedAt,
 				observedAt, observedAt, runID); err != nil {
 				return contentIdentitySummary{}, err
 			}
@@ -166,10 +154,10 @@ func (s *Store) resolveObservationContentIdentity(
 		}
 
 		if alias.ambiguous {
-			switch nativeIdentityRelation(alias.nativeIdentity, currentIdentity) {
-			case "empty":
+			switch contentidentity.Compare(alias.nativeIdentity, currentIdentity) {
+			case contentidentity.MissingIdentity:
 				summary.AmbiguousFallbacks++
-			case "conflict", "incomparable":
+			case contentidentity.Conflict, contentidentity.Incomparable:
 				summary.NativeConflicts++
 			default:
 				if rewriteIdentityEvidenceKeys(observation, refs, alias.canonicalEvidenceKey) {
@@ -182,26 +170,26 @@ func (s *Store) resolveObservationContentIdentity(
 			continue
 		}
 
-		relation := nativeIdentityRelation(alias.nativeIdentity, currentIdentity)
-		if relation == "conflict" || relation == "incomparable" {
+		relation := contentidentity.Compare(alias.nativeIdentity, currentIdentity)
+		if relation == contentidentity.Conflict || relation == contentidentity.Incomparable {
 			summary.NativeConflicts++
-			if err := markContentIdentityAmbiguous(ctx, tx, observation.Source, fingerprint, currentEvidenceKey, mergeNativeIdentity(alias.nativeIdentity, currentIdentity), currentMetadata, observedAt, runID); err != nil {
+			if err := markContentIdentityAmbiguous(ctx, tx, observation.Source, fingerprint, currentEvidenceKey, contentidentity.MergeNative(alias.nativeIdentity, currentIdentity), currentMetadata, observedAt, runID); err != nil {
 				return contentIdentitySummary{}, err
 			}
 			continue
 		}
-		if relation == "empty" && !contentIdentityMetadataCompatible(alias.metadata, currentMetadata, alias.firstSeenAt, observedAt) {
+		if relation == contentidentity.MissingIdentity && !contentidentity.MetadataCompatible(alias.metadata, currentMetadata, alias.firstSeenAt, observedAt) {
 			summary.AmbiguousFallbacks++
 			if err := markContentIdentityAmbiguous(ctx, tx, observation.Source, fingerprint, alias.canonicalEvidenceKey, alias.nativeIdentity, alias.metadata, observedAt, runID); err != nil {
 				return contentIdentitySummary{}, err
 			}
 			continue
 		}
-		if alias.nativeIdentity.empty() && !currentIdentity.empty() {
+		if alias.nativeIdentity.Empty() && !currentIdentity.Empty() {
 			summary.FallbacksPromoted++
 		}
-		alias.nativeIdentity = mergeNativeIdentity(alias.nativeIdentity, currentIdentity)
-		alias.metadata, _ = mergeContentIdentityMetadata(alias.metadata, currentMetadata)
+		alias.nativeIdentity = contentidentity.MergeNative(alias.nativeIdentity, currentIdentity)
+		alias.metadata, _ = contentidentity.MergeMetadata(alias.metadata, currentMetadata)
 		if rewriteIdentityEvidenceKeys(observation, refs, alias.canonicalEvidenceKey) {
 			summary.AliasesReused++
 		}
@@ -210,8 +198,8 @@ func (s *Store) resolveObservationContentIdentity(
 			SET canonical_platform_id=?,canonical_permalink=?,canonical_content_kind=?,
 			    canonical_published_at=?,last_seen_at=?,last_run_id=?,seen_count=seen_count+1
 			WHERE source=? AND identity_fingerprint=?`,
-			alias.nativeIdentity.platformID, alias.nativeIdentity.permalink,
-			alias.metadata.contentKind, alias.metadata.publishedAt,
+			alias.nativeIdentity.PlatformID, alias.nativeIdentity.Permalink,
+			alias.metadata.ContentKind, alias.metadata.PublishedAt,
 			observedAt, runID, observation.Source, fingerprint); err != nil {
 			return contentIdentitySummary{}, err
 		}
@@ -234,10 +222,10 @@ func lookupContentIdentityAlias(
 		WHERE source=? AND identity_fingerprint=?`, source, fingerprint).
 		Scan(
 			&alias.canonicalEvidenceKey,
-			&alias.nativeIdentity.platformID,
-			&alias.nativeIdentity.permalink,
-			&alias.metadata.contentKind,
-			&alias.metadata.publishedAt,
+			&alias.nativeIdentity.PlatformID,
+			&alias.nativeIdentity.Permalink,
+			&alias.metadata.ContentKind,
+			&alias.metadata.PublishedAt,
 			&alias.firstSeenAt,
 			&ambiguous,
 		)
@@ -268,8 +256,8 @@ func markContentIdentityAmbiguous(
 	tx *sql.Tx,
 	source domain.Source,
 	fingerprint, canonicalEvidenceKey string,
-	nativeIdentity contentNativeIdentity,
-	metadata contentIdentityMetadata,
+	nativeIdentity contentidentity.Native,
+	metadata contentidentity.Metadata,
 	observedAt, runID string,
 ) error {
 	_, err := tx.ExecContext(ctx, `
@@ -281,8 +269,8 @@ func markContentIdentityAmbiguous(
 		ON CONFLICT(source,identity_fingerprint) DO UPDATE SET
 		  ambiguous=1,last_seen_at=excluded.last_seen_at,last_run_id=excluded.last_run_id,
 		  seen_count=content_identity_aliases.seen_count+1`,
-		source, fingerprint, canonicalEvidenceKey, nativeIdentity.platformID, nativeIdentity.permalink,
-		metadata.contentKind, metadata.publishedAt,
+		source, fingerprint, canonicalEvidenceKey, nativeIdentity.PlatformID, nativeIdentity.Permalink,
+		metadata.ContentKind, metadata.PublishedAt,
 		observedAt, observedAt, runID)
 	return err
 }
@@ -299,113 +287,6 @@ func touchContentIdentityAlias(
 		WHERE source=? AND identity_fingerprint=?`,
 		observedAt, runID, source, fingerprint)
 	return err
-}
-
-func stableNativeIdentity(source domain.Source, block domain.Block) contentNativeIdentity {
-	result := contentNativeIdentity{
-		platformID: domain.NormalizeNativeIdentity(source, block.PlatformID),
-	}
-	if permalink, ok := domain.CanonicalSourceURL(source, block.Permalink); ok {
-		result.permalink = permalink
-		if derived := domain.NativeIdentityFromPermalink(source, permalink); derived != "" {
-			if result.platformID != "" && result.platformID != derived {
-				result.conflicted = true
-			} else {
-				result.platformID = derived
-			}
-		}
-	}
-	return result
-}
-
-func (value contentNativeIdentity) empty() bool {
-	return value.platformID == "" && value.permalink == ""
-}
-
-func nativeIdentityRelation(previous, current contentNativeIdentity) string {
-	if previous.conflicted || current.conflicted {
-		return "conflict"
-	}
-	if previous.empty() || current.empty() {
-		return "empty"
-	}
-	if previous.platformID != "" && current.platformID != "" {
-		if previous.platformID != current.platformID {
-			return "conflict"
-		}
-		// A source-proven platform identity outranks harmless permalink
-		// spelling differences such as trailing slashes or tracking queries.
-		return "match"
-	}
-	if previous.permalink != "" && current.permalink != "" {
-		if previous.permalink != current.permalink {
-			return "conflict"
-		}
-		return "match"
-	}
-	return "incomparable"
-}
-
-func mergeNativeIdentity(previous, current contentNativeIdentity) contentNativeIdentity {
-	result := previous
-	result.conflicted = result.conflicted || current.conflicted
-	if result.platformID == "" {
-		result.platformID = current.platformID
-	}
-	if result.permalink == "" {
-		result.permalink = current.permalink
-	}
-	return result
-}
-
-func contentIdentityMetadataFromBlock(block domain.Block) contentIdentityMetadata {
-	result := contentIdentityMetadata{
-		contentKind: strings.ToLower(strings.TrimSpace(block.ContentKind)),
-	}
-	estimated, _ := block.Presentation["timestampEstimated"].(bool)
-	if block.PublishedAt != nil && !estimated {
-		result.publishedAt = normalizeContentIdentityTimestamp(*block.PublishedAt)
-	}
-	return result
-}
-
-func normalizeContentIdentityTimestamp(value string) string {
-	value = strings.TrimSpace(value)
-	if parsed, err := time.Parse(time.RFC3339Nano, value); err == nil {
-		return parsed.UTC().Format(time.RFC3339Nano)
-	}
-	return value
-}
-
-func mergeContentIdentityMetadata(previous, current contentIdentityMetadata) (contentIdentityMetadata, bool) {
-	result := previous
-	conflict := false
-	if result.contentKind == "" {
-		result.contentKind = current.contentKind
-	} else if current.contentKind != "" && result.contentKind != current.contentKind {
-		conflict = true
-	}
-	if result.publishedAt == "" {
-		result.publishedAt = current.publishedAt
-	} else if current.publishedAt != "" && result.publishedAt != current.publishedAt {
-		conflict = true
-	}
-	return result, conflict
-}
-
-func contentIdentityMetadataCompatible(previous, current contentIdentityMetadata, firstSeenAt, observedAt string) bool {
-	if previous.contentKind != "" && current.contentKind != "" && previous.contentKind != current.contentKind {
-		return false
-	}
-	if previous.publishedAt != "" && current.publishedAt != "" {
-		return previous.publishedAt == current.publishedAt
-	}
-	firstSeen, firstErr := time.Parse(time.RFC3339Nano, firstSeenAt)
-	observed, observedErr := time.Parse(time.RFC3339Nano, observedAt)
-	if firstErr != nil || observedErr != nil {
-		return false
-	}
-	return !observed.Before(firstSeen) && observed.Sub(firstSeen) <= contentIdentityFallbackWindow
 }
 
 func contentIdentityFingerprint(signature string) string {

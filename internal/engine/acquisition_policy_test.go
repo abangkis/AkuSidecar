@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/abangkis/AkuSidecar/internal/acquisition"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/reasoning"
 )
@@ -107,7 +108,7 @@ func TestEngineAcquisitionPolicyCharacterizationCompletion(t *testing.T) {
 					value.Coverage["captureQuality"] = map[string]any{"verdict": " complete "}
 				}
 				before := acquisitionPolicyJSON(t, value)
-				reason, ok := localAcquisitionCompletionReason(source, value, eligible)
+				reason, ok := acquisition.CompletionReason(source, value, eligible)
 				if reason != want || ok != (want != "") {
 					t.Fatalf("reason=%q ok=%t want=%q", reason, ok, want)
 				}
@@ -123,7 +124,7 @@ func TestEngineAcquisitionPolicyCharacterizationCompletion(t *testing.T) {
 		value.Coverage["frontier"] = map[string]any{}
 		value.Coverage["captureQuality"] = nil
 		value.Coverage["scrollStopReason"] = "deadline"
-		if reason, ok := localAcquisitionCompletionReason(source, value, 0); !ok || reason != policyExhaustedReason {
+		if reason, ok := acquisition.CompletionReason(source, value, 0); !ok || reason != policyExhaustedReason {
 			t.Fatalf("source=%s reason=%q ok=%t", source, reason, ok)
 		}
 	}
@@ -185,7 +186,7 @@ func TestEngineAcquisitionPolicyCharacterizationStructuredFallback(t *testing.T)
 				value.Coverage, want = nil, false
 			}
 			before := acquisitionPolicyJSON(t, value)
-			reason, ok := localStructuredFallbackCompletionReason(value.Source, value)
+			reason, ok := acquisition.StructuredFallbackReason(value.Source, value)
 			wantReason := ""
 			if want {
 				wantReason = policyStructuredReason
@@ -271,7 +272,7 @@ func TestEngineAcquisitionPolicyCharacterizationX(t *testing.T) {
 				value.Coverage = nil
 			}
 			before := acquisitionPolicyJSON(t, value)
-			reason, ok := localXFollowUpReason(value.Source, value)
+			reason, ok := acquisition.XFollowUpReason(value.Source, value)
 			wantReason := ""
 			if want {
 				wantReason = policyXReason
@@ -296,7 +297,7 @@ func TestEngineAcquisitionPolicyCharacterizationWrapper(t *testing.T) {
 	if acquisitionPolicyJSON(t, value) != before {
 		t.Fatal("wrapper mutated input")
 	}
-	if reason, ok := localAcquisitionCompletionReason(domain.SourceLinkedIn, value, 0); ok || reason != "" {
+	if reason, ok := acquisition.CompletionReason(domain.SourceLinkedIn, value, 0); ok || reason != "" {
 		t.Fatal("eligible count was replaced by raw count")
 	}
 	value.Snapshots[0].Blocks = []domain.Block{{EvidenceKey: " "}}
@@ -496,4 +497,9 @@ func TestEngineAcquisitionPolicyCharacterizationProcess(t *testing.T) {
 			}
 		})
 	}
+}
+
+func localFrontierFinishesAcquisition(source domain.Source, observation domain.Observation) bool {
+	_, finished := acquisition.CompletionReason(source, observation, acquisition.CandidateCount(observation))
+	return finished
 }
