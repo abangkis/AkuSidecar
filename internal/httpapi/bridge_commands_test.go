@@ -201,7 +201,7 @@ func TestBridgeCommandsLinkedInRecoveryBlockersCoverage(t *testing.T) {
 	const blockerKey = "linkedinRecoveryBlockers"
 	const diagnostic = `[{"code":"existing_surface","phase":"pre_recovery_guard","snapshotIndex":1,"candidateIndex":0,
 		"menuCount":1,"dialogCount":null,"complete":false,"surfaceInspection":{"dialogCount":0,"complete":true,
-		"surfaces":[{"kind":"menu","slot":0,"trail":["navigation"],"actionHints":["account"],"actionCount":2,
+		"surfaces":[{"kind":"menu","slot":0,"trail":["sidebar","main"],"sidebarPromotionMismatch":"link_path","actionHints":[],"actionCount":1,
 		"ownerRelation":"unknown","triggerBinding":"unresolved","triggerTrail":[],"triggerExpanded":null,"openState":"unknown","controlOcclusion":"target_hit"}]},
 		"priorRecoveryMenus":[{"slot":0,"attemptSnapshotIndex":0,"attemptCandidateIndex":0,"sameButton":true,"menuBound":false,"triggerExpanded":true,"cleanup":"still_visible"}],
 		"samples":[{"kind":"menu","selector":"role_menu",

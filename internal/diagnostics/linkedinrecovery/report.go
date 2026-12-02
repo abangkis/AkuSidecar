@@ -68,17 +68,18 @@ type inspection struct {
 }
 
 type surface struct {
-	Kind             string          `json:"kind"`
-	Slot             *int            `json:"slot"`
-	Trail            []string        `json:"trail"`
-	ActionHints      []string        `json:"actionHints"`
-	ActionCount      *int            `json:"actionCount"`
-	OwnerRelation    string          `json:"ownerRelation"`
-	TriggerBinding   string          `json:"triggerBinding"`
-	TriggerTrail     []string        `json:"triggerTrail"`
-	TriggerExpanded  json.RawMessage `json:"triggerExpanded"`
-	OpenState        string          `json:"openState"`
-	ControlOcclusion string          `json:"controlOcclusion"`
+	SidebarPromotionMismatch string          `json:"sidebarPromotionMismatch,omitempty"`
+	Kind                     string          `json:"kind"`
+	Slot                     *int            `json:"slot"`
+	Trail                    []string        `json:"trail"`
+	ActionHints              []string        `json:"actionHints"`
+	ActionCount              *int            `json:"actionCount"`
+	OwnerRelation            string          `json:"ownerRelation"`
+	TriggerBinding           string          `json:"triggerBinding"`
+	TriggerTrail             []string        `json:"triggerTrail"`
+	TriggerExpanded          json.RawMessage `json:"triggerExpanded"`
+	OpenState                string          `json:"openState"`
+	ControlOcclusion         string          `json:"controlOcclusion"`
 }
 
 type priorRecoveryMenu struct {
@@ -310,6 +311,10 @@ func projectInspection(value any) *inspection {
 }
 
 func validSurface(entry surface, index int) bool {
+	if entry.SidebarPromotionMismatch != "" && (entry.Kind != "menu" || !slices.Contains(entry.Trail, "sidebar") ||
+		!slices.Contains([]string{"wrapper", "sidebar_scope", "interactive_context", "action_shape", "link_origin", "link_path", "invalid_link"}, entry.SidebarPromotionMismatch)) {
+		return false
+	}
 	return slices.Contains([]string{"menu", "dialog"}, entry.Kind) && entry.Slot != nil && *entry.Slot == index &&
 		countWithin(entry.ActionCount, 24) && validList(entry.ActionHints, actions, 8) &&
 		validList(entry.Trail, components, 4) && validList(entry.TriggerTrail, components, 4) &&

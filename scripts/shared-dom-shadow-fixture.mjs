@@ -237,6 +237,7 @@ export async function runDOMShadowParity({chrome,output,source,canonicalUrl,prob
           assert.equal(w.recoveryBlockers[0].snapshotIndex,snapshotIndex);assert.equal(w.recoveryBlockers[0].candidateIndex,0);
           if(spec.secondSnapshot)assert.deepEqual(w.recoveryBlockers[0].priorRecoveryMenus??null,spec.priorRecoveryMenus,spec.name+' prior attempt');
           if(spec.recoveryMenuCount!==undefined)assert.equal(w.recoveryBlockers[0].menuCount,spec.recoveryMenuCount,spec.name+' visible menu count');
+          if(Object.hasOwn(spec,'sidebarPromotionMismatch'))assert.equal(w.recoveryBlockers[0].surfaceInspection.surfaces[0].sidebarPromotionMismatch,spec.sidebarPromotionMismatch,spec.name+' sidebar promotion check');
           if(spec.ancestorFlag)assert.equal(w.recoveryBlockers[0].samples[0].ancestors[spec.ancestorFlag],true);
           if(spec.aria)assert.deepEqual(w.recoveryBlockers[0].samples[0].aria,spec.aria);
           if(spec.surfaceInspection){

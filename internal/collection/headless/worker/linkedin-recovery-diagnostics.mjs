@@ -129,7 +129,11 @@ function projectSurfaceInspection(value) {
         !['target_reference', 'label_reference', 'component_toggle', 'ambiguous', 'unresolved'].includes(triggerBinding) ||
         !['open', 'closed', 'unknown'].includes(openState) ||
         !['target_hit', 'surface_hit', 'other_hit', 'unknown'].includes(controlOcclusion) || !trail || !triggerTrail || !actionHints) return null;
-    projected.push({ kind, slot, trail, actionHints, actionCount, ownerRelation, triggerBinding, triggerTrail, triggerExpanded, openState, controlOcclusion });
+    const mismatch = ownValue(surface, 'sidebarPromotionMismatch');
+    if (mismatch !== undefined && (kind !== 'menu' || !trail.includes('sidebar') ||
+        !['wrapper', 'sidebar_scope', 'interactive_context', 'action_shape', 'link_origin', 'link_path', 'invalid_link'].includes(mismatch))) return null;
+    projected.push({ kind, slot, trail, actionHints, actionCount, ownerRelation, triggerBinding, triggerTrail, triggerExpanded, openState, controlOcclusion,
+      ...(mismatch !== undefined ? { sidebarPromotionMismatch: mismatch } : {}) });
   }
   const sampledDialogs = projected.filter(surface => surface.kind === 'dialog').length;
   if (sampledDialogs !== Math.min(dialogCount, 2) || projected.length - sampledDialogs > 2 || complete && dialogCount > 2) return null;
