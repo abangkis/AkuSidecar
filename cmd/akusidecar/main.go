@@ -526,13 +526,22 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 				}
 			}
 		}
-		server.CaptureStartupTrace().Launch()
+		startupTrace := server.CaptureStartupTrace()
+		observation := startupTrace.PrepareChromeObservation(sidecarExecutable, captureProfile, captureURL, cfg.Bridge.TrustedExtensionOrigins)
+		captureArgs := append([]string{"--start-minimized", "--profile-directory=" + captureProfileDirectory}, observation.Flags()...)
+		startupTrace.Launch()
 		capture, err = appshell.Launch(context.Background(), appshell.LaunchOptions{
 			Executable: result.Executable, ExtensionPath: extensionPath,
-			UserDataDir: captureProfile, URL: captureURL, StartMinimized: true, PrivateCDP: true, ExtraArgs: []string{"--start-minimized", "--profile-directory=" + captureProfileDirectory},
+			UserDataDir: captureProfile, URL: captureURL, StartMinimized: true, PrivateCDP: true, ExtraArgs: captureArgs,
 			MainBrowserTransport: mainTransport, MainProfileDirectory: captureProfileDirectory,
 		})
-		fatal(logger, "launch_capture", err)
+		if err != nil {
+			observation.LaunchFailed()
+			fatal(logger, "launch_capture", err)
+		}
+		if observation != nil {
+			go observation.Observe(collectionCtx)
+		}
 		containment, err := capture.StartCaptureContainment(logger)
 		fatal(logger, "start_containment", err)
 		if containment != nil {

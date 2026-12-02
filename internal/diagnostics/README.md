@@ -169,6 +169,27 @@ no post content, source URLs/IDs, diagnostic bodies, credentials, raw errors or
 per-scroll observations. Existing response headers and JSON receive no new trace
 fields. Native capture and browser sampling retain their existing contracts.
 
+## First capture document in development
+
+To trace one startup of the Windows split capture browser, create an empty
+`aku-first-capture-trace.once` beside the testing executable before starting
+Sidecar. The first owner consumes the marker. Chrome records six seconds of
+extension and navigation events. Sidecar correlates the first host navigation,
+main-frame commit and renderer with Chrome's static content-script checks.
+
+In the centralized `capture_startup` recording, read `phase=first_static_check`
+for document 1. `observed` means Chrome checked AkuBridge. To see whether the
+script ran and reached its worker, read `script_started` and `worker_receipt`
+on the same document's `late_sample`. `not_observed_in_scope` means another
+extension was checked in the identified scope and AkuBridge was absent from
+those checks. Missing identity, incomplete evidence or an ambiguous document
+produces `unverified` with a bounded reason.
+
+Only the classification is logged. Chrome's raw trace can contain URLs. It is
+created in a unique `aku-first-document-*` directory under the capture profile
+and removed after observation. A forced process exit can leave that directory
+behind. The reader stops at 8 MiB and the observer times out after 18 seconds.
+
 ## X daily account comparison
 
 For a live check of the reader alone, development testing exposes

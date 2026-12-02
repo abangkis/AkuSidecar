@@ -60,7 +60,7 @@ func (t *Trace) HostServed() int {
 		return 0
 	}
 	t.documents++
-	t.emitLocked("host_document_served", t.documents, nil)
+	t.emitLocked("host_document_served", t.documents, nil, nil)
 	return t.documents
 }
 func (t *Trace) Navigation(accepted bool) {
@@ -93,10 +93,19 @@ func (t *Trace) record(phase d.Phase, doc *Document) {
 		}
 		number = doc.Number
 	}
-	t.emitLocked(phase, number, doc)
+	t.emitLocked(phase, number, doc, nil)
 }
 
-func (t *Trace) emitLocked(phase d.Phase, number int, doc *Document) {
+func (t *Trace) staticCheck(result checkResult) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if result.state != "unverified" && t.documents != 1 {
+		result = unverified("first_document_not_unique")
+	}
+	t.emitLocked("first_static_check", 1, nil, &result)
+}
+
+func (t *Trace) emitLocked(phase d.Phase, number int, doc *Document, check *checkResult) {
 	key := event{phase, number}
 	if t.retired || t.seen[key] || t.log == nil {
 		return
@@ -105,6 +114,10 @@ func (t *Trace) emitLocked(phase d.Phase, number int, doc *Document) {
 	t.recorder.Advance(phase, d.Observed[time.Duration]{Known: true, Value: time.Since(t.started)})
 	s := t.recorder.Snapshot()
 	ms := d.Milliseconds(s.Elapsed, d.DurationPolicy{})
+	if check != nil {
+		t.log.Printf("%s seq=%d phase=%s elapsed_ms=%d doc=%d static_check=%s reason=%s", s.Location.Operation, s.Sequence, phase, ms.Value, number, check.state, check.reason)
+		return
+	}
 	if doc != nil {
 		t.log.Printf("%s seq=%d phase=%s elapsed_ms=%d doc=%d loaded=%t reload=%t script_started=%t worker_receipt=%t", s.Location.Operation, s.Sequence, phase, ms.Value, number, doc.Loaded, doc.Reload, doc.ScriptStarted, doc.WorkerReceived)
 		return
