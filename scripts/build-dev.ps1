@@ -1,7 +1,8 @@
 param(
     [ValidateSet('aku-sidecar.exe', 'aku-sidecar.next.exe')]
     [string] $OutputName = 'aku-sidecar.exe',
-    [switch] $Verify
+    [switch] $Verify,
+    [scriptblock] $OnStage
 )
 
 $ErrorActionPreference = 'Stop'
@@ -71,11 +72,13 @@ try {
     $env:GCM_INTERACTIVE = '0'
     # Compile development capabilities once; config and process consent still
     # select whether any X concurrency is used. Release builds are unchanged.
+    if ($OnStage) { & $OnStage 'build Sidecar' }
     & go build -trimpath -tags auth_session_dev -o $output .\cmd\akusidecar
     if ($LASTEXITCODE -ne 0) {
         throw "Go build failed with exit code $LASTEXITCODE."
     }
 
+    if ($OnStage) { & $OnStage 'build and stage reader broker' }
     & go build -trimpath -ldflags '-H=windowsgui' -o (Join-Path $runtimeDir ('aku-reader-broker' + $suffix + '.exe')) .\cmd\aku-reader-broker
     if ($LASTEXITCODE -ne 0) { throw 'Reader broker helper build failed.' }
     $brokerDirectory = Join-Path $runtimeDir ('ui-reader-broker' + $suffix)
@@ -90,6 +93,7 @@ try {
     # Use the release stager so development keeps the same runtime contract.
     # The release stager accepts project build/artifact roots, not runtime/dev.
     # Stage there first, then retain the old development assets before promotion.
+    if ($OnStage) { & $OnStage 'stage headless worker' }
     $workerStage = Join-Path $repoRoot ('build\dev-worker-stage-' + [Guid]::NewGuid().ToString('n'))
     $workerProvenanceText = & $workerStager -DestinationDirectory $workerStage
     $workerProvenance = ($workerProvenanceText | Out-String) | ConvertFrom-Json
@@ -108,6 +112,7 @@ try {
     }
     $workerProvenance.destinationDirectory = $workerDestination
 
+    if ($OnStage) { & $OnStage 'stage native X assets' }
     $nativeStage = Join-Path $repoRoot ('build\dev-native-stage-' + [Guid]::NewGuid().ToString('N'))
     $null = & (Join-Path $workerDestination 'node.exe') (Join-Path $PSScriptRoot 'stage-dev-x-assets.mjs') $nativeStage
     if ($LASTEXITCODE -ne 0) { throw 'Development X capability staging failed.' }
@@ -123,6 +128,7 @@ try {
     if ($domainSource -notmatch 'ApplicationVersion\s*=\s*"([^"]+)"') {
         throw 'AkuSidecar ApplicationVersion could not be read for development provenance.'
     }
+    if ($OnStage) { & $OnStage 'record build provenance and clean staging' }
     $applicationVersion = $Matches[1]
     $sourceCommit = (& git -C $repoRoot rev-parse HEAD | Out-String).Trim()
     if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($sourceCommit)) {

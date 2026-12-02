@@ -81,6 +81,7 @@ function Reset-Fixture {
         Processes = @{}
         ProcessSequences = @{}
         ProcessReads = @{}
+        ProcessQueries = [System.Collections.Generic.List[string]]::new()
         Windows = @{}
         WindowSequences = @{}
         WindowReads = @{}
@@ -132,15 +133,20 @@ function Get-GracefulWaitAssignment([string] $WorkflowPath) {
 
 # These function overrides replace all host process, window, time, readiness,
 # shutdown, and sleep operations after both source files have been loaded.
-function Get-DevRuntimeProcess([long] $ProcessId) {
-    $key = [string]$ProcessId
-    if (-not $script:fixture.ProcessReads.ContainsKey($key)) { $script:fixture.ProcessReads[$key] = 0 }
-    $index = [int]$script:fixture.ProcessReads[$key]
-    $script:fixture.ProcessReads[$key] = $index + 1
-    if ($script:fixture.ProcessSequences.ContainsKey($key)) {
-        return (Get-NextSequenceValue $script:fixture.ProcessSequences[$key] $index)
+function Get-CimInstance([string] $ClassName, [string] $Filter, [string] $ErrorAction) {
+    if ($ClassName -ne 'Win32_Process' -or $Filter -notmatch '^ProcessId=\d+( OR ProcessId=\d+)*$') {
+        throw "Unexpected process query: $ClassName $Filter"
     }
-    return $script:fixture.Processes[$key]
+    $script:fixture.ProcessQueries.Add($Filter)
+    foreach ($condition in ($Filter -split ' OR ')) {
+        $key = $condition.Substring('ProcessId='.Length)
+        $index = [int]$script:fixture.ProcessReads[$key]
+        $script:fixture.ProcessReads[$key] = $index + 1
+        $process = if ($script:fixture.ProcessSequences.ContainsKey($key)) {
+            Get-NextSequenceValue $script:fixture.ProcessSequences[$key] $index
+        } else { $script:fixture.Processes[$key] }
+        if ($null -ne $process) { $process }
+    }
 }
 
 function Get-DevRuntimeWindow([long] $ProcessId) {
@@ -195,7 +201,8 @@ function Set-ValidRunningFixture([string] $App = 'http://127.0.0.1:11122/', [boo
 
 function Invoke-RequestAttempt($Case) {
     try {
-        $outcome = Request-DevRuntimeUIShutdown $Case.Plan $Case.Service 'epoch-1' $Case.RootIdentity
+        $snapshot = Get-DevRuntimeProcessSnapshot $Case.Service
+        $outcome = Request-DevRuntimeUIShutdown $Case.Plan $Case.Service 'epoch-1' $Case.RootIdentity $snapshot
         return [pscustomobject]@{ Outcome = [string]$outcome; Error = $null }
     } catch {
         return [pscustomobject]@{ Outcome = $null; Error = $_.Exception.Message }
@@ -238,6 +245,16 @@ try {
         Assert-ObservedDrain $observed 'Tokenless graceful close'
         Assert-True ($script:fixture.CloseCalls.Count -eq 1 -and $script:fixture.CloseCalls[0] -eq 202) 'The unique verified AkuBrowser UI was not closed exactly once.'
         Assert-True ($script:fixture.ShutdownCalls.Count -eq 0) 'Tokenless phase invoked runtime HTTP control.'
+    }
+
+    Invoke-TestCase 'one-owned-process-query-per-poll-and-fresh-preclose-reads' {
+        $case = Set-ValidRunningFixture
+        $script:fixture.ServiceReads = @((New-FakeService 101 @(101, 202)), (New-FakeService $null @(202, 303)), (New-StoppedService))
+        $observed = Wait-DevRuntimeGracefulShutdown $case.Plan (New-ReadService) 30 1
+        $queries = $script:fixture.ProcessQueries -join '|'
+        Assert-True ($queries -ceq 'ProcessId=101 OR ProcessId=202|ProcessId=101|ProcessId=202|ProcessId=202 OR ProcessId=303') 'Each nonempty poll must issue one scoped query, with fresh root and UI reads before close.'
+        Assert-True ($observed.Count -eq 2 -and $observed.ContainsKey('202')) 'A missing PID was recorded, or the owned UI was lost.'
+        Assert-True ($script:fixture.CloseCalls.Count -eq 1) 'The verified UI should receive one close request.'
     }
 
     Invoke-TestCase 'blank-window-title-close-and-drain' {

@@ -9,6 +9,16 @@ param(
     [ValidateSet('daily', 'no-session-transfer')] [string] $ActivationMode
 )
 $ErrorActionPreference = 'Stop'
+$restartClock = [Diagnostics.Stopwatch]::StartNew()
+$restartTiming = @{ Stage = 'preflight'; Since = 0L }
+# Emit to the host only. Callers still receive the original pipeline results.
+function Set-RestartStage([string] $Name) {
+    $now = $restartClock.ElapsedMilliseconds
+    Write-Host ("[restart] {0}: {1} ms" -f $restartTiming.Stage, ($now - $restartTiming.Since))
+    $restartTiming.Stage = $Name
+    $restartTiming.Since = $now
+    if ($Name) { Write-Host "[restart] Starting $Name" }
+}
 $repoRoot = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'worker-backup-retention.ps1')
 . (Join-Path $PSScriptRoot 'dev-runtime-contract.ps1')
@@ -35,13 +45,16 @@ try {
 $configHash = (Get-FileHash -LiteralPath $supervisorConfig -Algorithm SHA256).Hash
 $applicationConfigHash = (Get-FileHash -LiteralPath $plan.ConfigPath -Algorithm SHA256).Hash
 $null = Assert-WorkerBackupCopyReady -RuntimeRoot $runtimeDir -WorkerRoot (Join-Path $runtimeDir 'headless-worker') -BackupPrefix '.restart-dev-headless-worker-rollback-'
-& (Join-Path $PSScriptRoot 'build-dev.ps1') -OutputName 'aku-sidecar.next.exe' -Verify:$Verify
+Set-RestartStage 'build setup'
+& (Join-Path $PSScriptRoot 'build-dev.ps1') -OutputName 'aku-sidecar.next.exe' -Verify:$Verify -OnStage { param($name) Set-RestartStage $name }
 if ($LASTEXITCODE -ne 0) { throw 'AkuSidecar candidate build failed.' }
 $candidate = Join-Path $runtimeDir 'aku-sidecar.next.exe'
+Set-RestartStage 'verify candidate bundle'
 $expected = Assert-DevRuntimeBundle $runtimeDir -Candidate
 
 # Preserve ordinary arguments, including actual database and port overrides.
 # Diagnostics exit before capture resources, provider or application startup.
+Set-RestartStage 'probe candidate configuration'
 Push-Location -LiteralPath $plan.Service.cwd
 try {
 $probeText = & $candidate @($plan.Arguments) --runtime-candidate-probe --runtime-candidate-probe-schema=2 2>&1
@@ -53,6 +66,7 @@ if ($ActivationMode -eq 'no-session-transfer') {
     if ($LASTEXITCODE -ne 0) { throw 'Candidate cannot enforce no-transfer activation; runtime untouched.' }
     Assert-DevNativeHoldCapability (($holdProbeText | Out-String) | ConvertFrom-Json)
 }
+Set-RestartStage 'inspect database'
 $inspectionText = & $candidate @($plan.Arguments) --database-inspect 2>&1
 if ($LASTEXITCODE -ne 0) { throw "Development database inspection failed; runtime untouched: $($inspectionText | Out-String)" }
 $inspection = ($inspectionText | Out-String) | ConvertFrom-Json
@@ -61,6 +75,7 @@ if ($inspection.status -notin @('absent', 'current', 'migratable')) { throw "Dev
 if ((Get-FileHash -LiteralPath $plan.ConfigPath -Algorithm SHA256).Hash -ne $applicationConfigHash) { throw 'Application config changed during preparation; candidate retained, runtime untouched.' }
 if ($PrepareOnly) { Write-Output 'PASS: development candidate prepared and inspected; no registration or runtime change.'; return }
 
+Set-RestartStage 'check native host registration'
 . (Join-Path $PSScriptRoot 'dev-graceful-shutdown.ps1')
 
 # Ordinary restarts reuse the stable host path; they never claim another host.
@@ -78,8 +93,10 @@ function Get-RegisteredDevService {
     $status = ($text | Out-String) | ConvertFrom-Json
     return Get-DevRuntimeServiceStatus $status
 }
+Set-RestartStage 'wait for idle and graceful shutdown'
 $observedProcesses = Wait-DevRuntimeGracefulShutdown -Plan $plan -ReadService { Get-RegisteredDevService } -WaitForIdleSeconds $WaitForIdleSeconds -PollSeconds $PollSeconds
 # Check the OS, bound ports and reader pipe independently before promotion.
+Set-RestartStage 'verify released processes and endpoints'
 $remaining = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.Equals($plan.Target, [StringComparison]::OrdinalIgnoreCase) })
 if ($remaining.Count -gt 0) { throw 'A development Sidecar process remains outside Supervisor ownership; refusing promotion.' }
 foreach ($ownedId in $observedProcesses.Keys) {
@@ -96,15 +113,19 @@ if ((Get-FileHash -LiteralPath $supervisorConfig -Algorithm SHA256).Hash -ne $co
 if ((Get-FileHash -LiteralPath $plan.ConfigPath -Algorithm SHA256).Hash -ne $applicationConfigHash) { throw 'Application config changed before promotion; refusing promotion.' }
 $null = Get-DevRuntimeServicePlan $repoRoot $supervisorConfig
 # Normalize desired state only after independent no-process proof.
+Set-RestartStage 'normalize stopped service'
 & $supervisor stop akusidecar --actor $Actor --reason 'normalize already exited development service' --config $supervisorConfig
 if ($LASTEXITCODE -ne 0) { throw 'Supervisor did not accept stopped-state normalization.' }
+Set-RestartStage 'promote candidate bundle'
 $previousBundle = Invoke-DevRuntimePromotion $runtimeDir
 if ($ActivationMode -eq 'no-session-transfer') {
     $holdPath = Write-DevNativeDerivationHold $plan.Target
     Write-Host "Native derivation held until explicit Start X/IG: $holdPath"
 }
+Set-RestartStage 'start service'
 & $supervisor start akusidecar --actor $Actor --reason 'start verified ordinary development bundle' --config $supervisorConfig
 if ($LASTEXITCODE -ne 0) { throw "Supervisor could not start the development bundle. Previous code retained at $previousBundle" }
+Set-RestartStage 'wait for Sidecar health'
 $health = $null
 $port = @($plan.Service.ports)[0]
 for ($attempt = 0; $attempt -lt 80; $attempt++) {
@@ -112,13 +133,17 @@ for ($attempt = 0; $attempt -lt 80; $attempt++) {
     Start-Sleep -Milliseconds 250
 }
 if ($null -eq $health -or $health.status -ne 'ok' -or $health.version -ne $expected.version) { throw "Development health/version check failed. Previous code retained at $previousBundle" }
+Set-RestartStage 'verify running bundle'
 $service = Get-RegisteredDevService
 $process = Get-CimInstance Win32_Process -Filter "ProcessId=$($service.rootPid)"
 if (-not $process -or -not ([string]$process.ExecutablePath).Equals($plan.Target, [StringComparison]::OrdinalIgnoreCase)) { throw 'Started service image does not match the promoted development runtime.' }
 $null = Assert-DevRuntimeBundle $runtimeDir
+Set-RestartStage 'rollback retention'
 $null = Remove-DevRuntimeRollbacksAfterSuccess -RuntimeRoot $runtimeDir -KeepPath $previousBundle -VerifiedBinarySha256 $expected.binarySha256
 Write-Host "AkuSidecar $($health.version) restarted from runtime/dev; previous complete bundle retained at $previousBundle. Process derivation consent was not granted."
 if ($ActivationMode -eq 'no-session-transfer') { Write-Host 'Saved permissions and Auto Update are unchanged; native X/IG admission remains held until explicit Start.' }
 } finally {
     try { $runtimeOperation.ReleaseMutex() } finally { $runtimeOperation.Dispose() }
+    Set-RestartStage ''
+    Write-Host ("[restart] Total: {0} ms" -f $restartClock.ElapsedMilliseconds)
 }

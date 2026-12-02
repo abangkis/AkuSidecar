@@ -2,6 +2,18 @@
 function Get-DevRuntimeProcess([long] $ProcessId) {
     return Get-CimInstance Win32_Process -Filter "ProcessId=$ProcessId" -ErrorAction Stop
 }
+function Get-DevRuntimeProcessSnapshot($Service) {
+    $ids = @($Service.ownedPids)
+    if ($null -ne $Service.rootPid) { $ids += $Service.rootPid }
+    $snapshot = @{}
+    if ($ids.Count -gt 0) {
+        $filter = ($ids | Sort-Object -Unique | ForEach-Object { "ProcessId=$([long]$_)" }) -join ' OR '
+        foreach ($process in (Get-CimInstance Win32_Process -Filter $filter -ErrorAction Stop)) {
+            $snapshot[[string]$process.ProcessId] = $process
+        }
+    }
+    return $snapshot
+}
 function Get-DevRuntimeWindow([long] $ProcessId) {
     return Get-Process -Id $ProcessId -ErrorAction Stop
 }
@@ -97,8 +109,8 @@ function Assert-DevRuntimeRootIdentity($Process, $Identity) {
         throw 'Runtime process identity changed; no close request will be sent.'
     }
 }
-function Request-DevRuntimeUIShutdown($Plan, $Service, [string] $ExpectedEpoch, $RootIdentity) {
-    $root = Get-DevRuntimeProcess $Service.rootPid
+function Request-DevRuntimeUIShutdown($Plan, $Service, [string] $ExpectedEpoch, $RootIdentity, $Snapshot) {
+    $root = $Snapshot[[string]$Service.rootPid]
     if ($null -eq $root) { return 'root-exited' }
     Assert-DevRuntimeRootIdentity $root $RootIdentity
     $imageArgument = $null
@@ -114,7 +126,7 @@ function Request-DevRuntimeUIShutdown($Plan, $Service, [string] $ExpectedEpoch, 
     $candidates = @()
     foreach ($ownedId in $Service.ownedPids) {
         if ($ownedId -eq $root.ProcessId) { continue }
-        $process = Get-DevRuntimeProcess $ownedId
+        $process = $Snapshot[[string]$ownedId]
         if ($null -ne $process -and $process.ParentProcessId -eq $root.ProcessId -and
             ([string]$process.ExecutablePath).Equals($image, [StringComparison]::OrdinalIgnoreCase) -and
             (Get-DevRuntimeUIAppMatches ([string]$process.CommandLine) $port) -and
@@ -133,6 +145,7 @@ function Request-DevRuntimeUIShutdown($Plan, $Service, [string] $ExpectedEpoch, 
     $ready = Get-DevRuntimeReadiness $port
     Assert-DevRuntimeReadiness $ready $ExpectedEpoch
     if (-not $ready.ready) { return 'busy' }
+    # The poll snapshot is for discovery only. Re-read both identities before closing.
     Assert-DevRuntimeRootIdentity (Get-DevRuntimeProcess $root.ProcessId) $RootIdentity
     $current = Get-DevRuntimeProcess $ui.ProcessId
     if ($null -eq $current -or $current.ParentProcessId -ne $root.ProcessId -or
@@ -164,11 +177,11 @@ function Wait-DevRuntimeGracefulShutdown {
         $service = Get-DevRuntimeServiceStatus ([pscustomobject]@{ services = @($service) })
         $owned = @($service.ownedPids)
         if ($null -eq $service.rootPid -and $owned.Count -eq 0) { return $observed }
-        foreach ($ownedId in @($owned) + @($service.rootPid | Where-Object { $_ })) {
-            $process = Get-DevRuntimeProcess $ownedId
-            if ($null -ne $process) { $observed[[string]$ownedId] = $process.CreationDate }
+        $snapshot = Get-DevRuntimeProcessSnapshot $service
+        foreach ($process in $snapshot.Values) {
+            $observed[[string]$process.ProcessId] = $process.CreationDate
         }
-        $root = if ($null -ne $service.rootPid) { Get-DevRuntimeProcess $service.rootPid } else { $null }
+        $root = $snapshot[[string]$service.rootPid]
         if ($null -ne $root) {
             if ($null -eq $rootIdentity) {
                 if (-not ([string]$root.ExecutablePath).Equals($Plan.Target, [StringComparison]::OrdinalIgnoreCase)) {
@@ -196,7 +209,7 @@ function Wait-DevRuntimeGracefulShutdown {
                         $requested = $true
                     }
                 } else {
-                    $outcome = Request-DevRuntimeUIShutdown $Plan $service $epoch $rootIdentity
+                    $outcome = Request-DevRuntimeUIShutdown $Plan $service $epoch $rootIdentity $snapshot
                     if ($outcome -eq 'requested' -or $outcome -eq 'root-exited') { $requested = $true }
                 }
                 if ($requested) {
