@@ -24,8 +24,8 @@ import (
 )
 
 const (
-	ExpectedBridgeVersion       = "0.9.16"
-	ExpectedBridgeRevision      = "source-adapters-v143"
+	ExpectedBridgeVersion       = "0.9.17"
+	ExpectedBridgeRevision      = "source-adapters-v144"
 	ExpectedBridgeID            = "aku-bridge-chrome-mv3-v0"
 	BridgeProtocolMajor         = 2
 	BridgeProtocolMinor         = 0
