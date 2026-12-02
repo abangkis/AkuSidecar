@@ -35,4 +35,15 @@ func TestCaptureStartupRequiresDevelopmentAndCurrentHost(t *testing.T) {
 	if strings.Count(b.String(), "phase=early_sample") != 1 || !strings.Contains(b.String(), "script_started=false worker_receipt=false") || strings.Contains(b.String(), key) {
 		t.Fatal("unexpected diagnostic projection")
 	}
+	terminal := `{"doc":1,"phase":"connect_complete","reload":false,"scriptStarted":true,"workerReceived":true,"connectResults":"timeout,bootstrap_rejected,accepted"}`
+	for _, invalid := range []string{"timeout", "accepted,timeout", "arbitrary detail", strings.Repeat("timeout,", 6) + "accepted"} {
+		if post(key, strings.Replace(terminal, "timeout,bootstrap_rejected,accepted", invalid, 1)) != 400 {
+			t.Fatalf("admitted invalid terminal result %q", invalid)
+		}
+	}
+	if post(key, terminal) != 204 || post(key, terminal) != 204 ||
+		strings.Count(b.String(), "phase=connect_complete") != 1 || !strings.Contains(b.String(), "connect_results=timeout,bootstrap_rejected,accepted") ||
+		!strings.Contains(b.String(), "connect_results=unobserved") {
+		t.Fatal("missing or duplicated startup result", b.String())
+	}
 }

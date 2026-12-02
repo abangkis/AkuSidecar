@@ -16,6 +16,7 @@ type Document struct {
 	ScriptStarted  bool
 	WorkerReceived bool
 	Reload         bool
+	ConnectResults string
 }
 
 type Trace struct {
@@ -70,8 +71,9 @@ func (t *Trace) Navigation(accepted bool) {
 		t.record("navigation_failed", nil)
 	}
 }
-func (t *Trace) Bootstrap() { t.record("bootstrap_accepted", nil) }
-func (t *Trace) Heartbeat() { t.record("heartbeat_recorded", nil) }
+func (t *Trace) Bootstrap()                   { t.record("bootstrap_accepted", nil) }
+func (t *Trace) Heartbeat()                   { t.record("heartbeat_recorded", nil) }
+func (t *Trace) ConnectComplete(doc Document) { t.record("connect_complete", &doc) }
 func (t *Trace) Sample(doc Document, final bool) {
 	if final {
 		t.record("late_sample", &doc)
@@ -119,7 +121,11 @@ func (t *Trace) emitLocked(phase d.Phase, number int, doc *Document, check *chec
 		return
 	}
 	if doc != nil {
-		t.log.Printf("%s seq=%d phase=%s elapsed_ms=%d doc=%d loaded=%t reload=%t script_started=%t worker_receipt=%t", s.Location.Operation, s.Sequence, phase, ms.Value, number, doc.Loaded, doc.Reload, doc.ScriptStarted, doc.WorkerReceived)
+		results := doc.ConnectResults
+		if results == "" {
+			results = "unobserved"
+		}
+		t.log.Printf("%s seq=%d phase=%s elapsed_ms=%d doc=%d loaded=%t reload=%t script_started=%t worker_receipt=%t connect_results=%s", s.Location.Operation, s.Sequence, phase, ms.Value, number, doc.Loaded, doc.Reload, doc.ScriptStarted, doc.WorkerReceived, results)
 		return
 	}
 	t.log.Printf("%s seq=%d phase=%s elapsed_ms=%d doc=%d", s.Location.Operation, s.Sequence, phase, ms.Value, number)

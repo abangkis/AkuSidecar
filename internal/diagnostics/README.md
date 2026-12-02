@@ -66,6 +66,15 @@ prove the worker never received CONNECT. Bootstrap and heartbeat receipts are
 recorded separately at Sidecar. Sequence and elapsed time reflect observation
 order in this process. A new capture owner retires this startup trace.
 
+`connect_results` lists completed CONNECT attempts in document order.
+For example, `timeout,accepted` means the host timed out on the first
+attempt and received a positive reply on the second. `bootstrap_rejected`
+requires a non-success HTTP response from the worker's bootstrap request.
+`unobserved` means no completed attempt was reported at sampling time.
+The development probe also sends one `connect_complete` sample when it sees
+the first accepted reply or six failed attempts, even after the late sample.
+Use `heartbeat_recorded` to verify receipt at Sidecar.
+
 Filter Sidecar stdout for `capture_activity` to inspect activity across owner
 changes. Each entry carries a JSON record. The `browser_launch` operation
 identifies each process by PID, executable basename and version. Each
