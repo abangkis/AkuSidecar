@@ -52,7 +52,7 @@ export async function sourceAssets(bridgePath, source) {
   if (source === 'linkedin') {
     shared.push({ relative: 'AkuBridge/linkedin-permalink-policy.js', path: resolve(bridge, 'linkedin-permalink-policy.js'), execute: true });
     // Older Bridge checkouts implement route matching and geometry in place.
-    for (const name of ['source-feed-routes.js', 'anchor-geometry.js']) {
+    for (const name of ['linkedin-promotion-policy.js', 'source-feed-routes.js', 'anchor-geometry.js']) {
       const path = resolve(bridge, name);
       try {
         await stat(path);

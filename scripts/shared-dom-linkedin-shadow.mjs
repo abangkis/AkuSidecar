@@ -29,9 +29,10 @@ const anchorGeometry=(atClick,firstGap,lastGap=firstGap,lastScroll=atClick,corre
 }];
 
 const adPromoUrl='https://www.linkedin.com/campaignmanager/claim-promo/?companyId=123&incentiveId=456';
+const campaignAccountsUrl='https://www.linkedin.com/campaignmanager/accounts/';
 const premiumPromoUrl='https://www.linkedin.com/premium/products/?upsellSlotId=fixture';
-const sidebarMenu=(url,label,attributes='',additionalAction='')=>`<div role="menu" ${attributes} style="min-height:24px">
-  <div data-display-contents="true"><a href="${url}" tabindex="0" ${url===adPromoUrl?'role="menuitem"':''}>${label}</a></div>${additionalAction}
+const sidebarMenu=(url,label,attributes='',additionalAction='',menuItem=url===adPromoUrl)=>`<div role="menu" ${attributes} style="min-height:24px">
+  <div data-display-contents="true"><a href="${url}" tabindex="0" ${menuItem?'role="menuitem"':''}>${label}</a></div>${additionalAction}
 </div>`;
 const sidebar=contents=>`<aside aria-label="Sidebar">${contents}</aside>`;
 const promoMenus=sidebarMenu(adPromoUrl,'Claim ad credits')+sidebarMenu(premiumPromoUrl,'Start Premium Page');
@@ -185,6 +186,10 @@ const cases=[
     body:wulfieCard()+sidebar(promoMenus)+'<div role="dialog" style="height:50px">Private dialog</div>',
     code:'no_valid_candidates',recoveryBlocker:'role_dialog',recoveryMenuCount:0,
     captureIdentity:{headlessRejection:'missing_identity'},recoveryClickCount:0},
+  {name:'The Advertise on LinkedIn sidebar menu allows recovery of the post permalink',
+    body:wulfieCard()+sidebar(sidebarMenu(campaignAccountsUrl,'Advertise on LinkedIn','','',true)),
+    code:'no_valid_candidates',recoveryBlocker:null,
+    captureIdentity:{...wulfieIdentity,sources:{windowed:'embed_urn',headless:'adapter_recovery'}},recoveryClickCount:2},
   {name:'Sidebar promotions do not exempt a separate player menu',
     body:wulfieCard()+sidebar(promoMenus)+'<ul role="menu" class="vjs-menu-content"><li role="menuitem">Playback rate</li></ul>',
     code:'no_valid_candidates',recoveryBlocker:'role_menu',recoveryMenuCount:1,
@@ -192,6 +197,9 @@ const cases=[
   ...[
     ['similar path',sidebar(sidebarMenu('https://www.linkedin.com/premium/products/other','Private other product')),'link_path'],
     ['foreign origin',sidebar(sidebarMenu('https://foreign.test/premium/products/','Private foreign product')),'link_origin'],
+    ['campaign account management',sidebar(sidebarMenu(campaignAccountsUrl,'Manage ad accounts','','',true)),'action_shape'],
+    ['campaign accounts link without the advertising menu role',sidebar(sidebarMenu(campaignAccountsUrl,'Advertise on LinkedIn')),'action_shape'],
+    ['campaign account detail',sidebar(sidebarMenu(campaignAccountsUrl+'123/','Advertise on LinkedIn','','',true)),'link_path'],
     ['promo link outside the sidebar',sidebarMenu(premiumPromoUrl,'Private external menu')],
     ['extra action in promo menu',sidebar(sidebarMenu(premiumPromoUrl,'Private premium','','<button>Private action</button>')),'action_shape'],
     ['promo destination under a named menu',sidebar(sidebarMenu(premiumPromoUrl,'Private premium','aria-labelledby="foreign-control"')),'wrapper'],

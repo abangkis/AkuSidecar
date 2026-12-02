@@ -109,7 +109,7 @@ export async function runDOMShadowParity({chrome,output,source,canonicalUrl,prob
   const headless=(await sourceAssets(bridge,source)).filter(a=>a.execute);
   const engine='AkuBridge/shared-dom-engine/browser-runtime.js',probe=`AkuBridge/adapters/${source}-dom-shadow.js`;
   const digest=value=>createHash('sha256').update(value).digest('hex');
-  const sharedFiles=[engine,probe,...(source==='linkedin'?['AkuBridge/linkedin-permalink-policy.js','AkuBridge/anchor-geometry.js']:[])];
+  const sharedFiles=[engine,probe,...(source==='linkedin'?['AkuBridge/linkedin-permalink-policy.js','AkuBridge/linkedin-promotion-policy.js','AkuBridge/anchor-geometry.js']:[])];
   for(const file of sharedFiles)assert.equal(digest(windowed.find(a=>a.relative===file).content),headless.find(a=>a.relative===file).sha256);
   const service=await readFile(join(bridge,'service-worker.js'),'utf8');
   const gate=service.match(/^function isSourceCaptureReady\(readiness\) \{[\s\S]*?^\}/m)?.[0];assert.ok(gate);
