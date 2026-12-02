@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
@@ -332,7 +333,7 @@ func (e *Engine) StartHeadlessCollection(ctx context.Context) {
 					_, err = e.AcceptObservation(ctx, command.ID, id, observation)
 				}
 				if err != nil {
-					_, err = e.FailCommand(ctx, command.ID, id, collection.ClassifyFailure(err, collector))
+					_, err = e.FailCommand(ctx, command.ID, id, e.classifyCaptureFailure(err, collector, run.Source, id))
 				}
 				if err == nil && lifecycle != nil && ctx.Err() == nil {
 					e.reportScheduledBrowserLifecycle(run.ID, command.ID, *lifecycle)
@@ -584,7 +585,7 @@ func (e *Engine) captureInternalMediaRecapture(ctx context.Context, ids []string
 			_, err = e.acceptMediaRecapture(ctx, id, observation, collector == "headless")
 		}
 		if err != nil {
-			_, _ = e.FailMediaRecapture(ctx, id, collection.ClassifyFailure(err, collector))
+			_, _ = e.FailMediaRecapture(ctx, id, e.classifyCaptureFailure(err, collector, job.Source, id))
 		}
 		return
 	}
@@ -1269,16 +1270,43 @@ func (e *Engine) ownedCapturePayload(run domain.Run, leaseID string, settings do
 	e.captureMu.Unlock()
 	collector, exists, err := e.store.FirstCommandCollector(context.Background(), run.ID)
 	if err != nil {
+		operational.Problem(e.logger, "collector_routing", "read_pin", "failed", err, run.ID)
 		return nil, err
 	}
 	collector, err = collection.RunBackend(run.Source, plannedDriver, collector, exists, func() string {
 		return e.selectCaptureCollector(run.Source, settings, driver)
 	})
 	if err != nil {
+		operational.Problem(e.logger, "collector_routing", "select_backend", "rejected", err, run.ID)
 		return nil, fmt.Errorf("%w: %v", errStaleCaptureRuntime, err)
 	}
+	operational.Report(e.logger, "collector_routing", "select_backend", "selected", operational.Fields{
+		"run": operational.OpaqueID(run.ID), "source": run.Source, "backend": collector, "pinned": exists, "hybrid": hybrid, "round": round,
+	})
 	payload["captureCollector"] = collectorStamp(collector)
 	return payload, nil
+}
+
+func (e *Engine) classifyCaptureFailure(err error, collector string, source domain.Source, id string) domain.Failure {
+	failure := collection.ClassifyFailure(err, collector)
+	// Worker codes may come from external processes. Log only recognized outcomes.
+	code := strings.TrimPrefix(strings.TrimPrefix(failure.Code, "headless_"), "quiet_")
+	switch code {
+	case "capture_failed", "empty_verified", "source_access_revoked", "browser_error", "bootstrap_missing":
+	default:
+		if !headless.KnownWorkerReason(code) {
+			code = "other"
+		}
+	}
+
+	fields := operational.Fields{"id": operational.OpaqueID(id), "source": source, "backend": collector, "code": code, "retryable": failure.Retryable}
+	if doc, ok := failure.Details["mainDocument"].(map[string]any); ok {
+		if status, ok := doc["httpStatus"].(int); ok && status >= 100 && status <= 599 {
+			fields["http_status"] = status
+		}
+	}
+	operational.Report(e.logger, "collector_failure", "classify", "classified", fields)
+	return failure
 }
 
 func collectorStamp(backend string) map[string]any {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/abangkis/AkuSidecar/internal/acquisition"
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/reasoning"
 )
@@ -31,6 +32,9 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 	}
 	if allowPlanning && !dailyRoundOne && len(observations) == 1 && e.config.Capture.MaxAcquisitionRounds > 1 {
 		decision := acquisition.DecideFirstRound(run.Source, observations[0], merged)
+		operational.Report(e.logger, "acquisition", "first_round", string(decision.Action), operational.Fields{
+			"run": operational.OpaqueID(runID), "source": run.Source, "mode": decision.Mode, "has_continuation": decision.Continuation != nil,
+		})
 		switch decision.Action {
 		case acquisition.Finish:
 			receipt := map[string]any{

@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
-	"github.com/abangkis/AkuSidecar/internal/personalmemory"
 )
 
 const LivingTopicRoutingEngineVersion = "living-topics-routing-v1"
@@ -158,7 +157,7 @@ func (s *Store) AddAutomaticLivingTopicMember(ctx context.Context, topicID strin
 		SourceURL: item.Item.SourceURL, Reason: "living_topic_automatic",
 		CaptureContext: map[string]any{"surface": "timeline", "action": "automatic_topic_routing", "timelineId": item.ID, "sessionId": item.SessionID, "topicId": topicID},
 	}}
-	normalized, err := personalmemory.NormalizeInput(input)
+	normalized, err := s.normalizeMemoryInput("topic_member", input)
 	if err != nil {
 		return false, err
 	}

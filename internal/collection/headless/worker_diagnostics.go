@@ -33,6 +33,9 @@ var workerReasons = func() []string {
 	return reasons
 }()
 
+// KnownWorkerReason reports whether a worker-supplied reason is safe to emit.
+func KnownWorkerReason(reason string) bool { return slices.Contains(workerReasons, reason) }
+
 type workerEvent struct {
 	Operation          string  `json:"operation"`
 	Phase              d.Phase `json:"phase"`
@@ -154,7 +157,7 @@ func (w *workerLines) forwardLine() {
 			return
 		}
 	case "error":
-		if e.Reason != "worker_error" && !slices.Contains(workerReasons, e.Reason) {
+		if e.Reason != "worker_error" && !KnownWorkerReason(e.Reason) {
 			return
 		}
 	default:

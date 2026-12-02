@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/personalmemory"
 )
@@ -172,9 +173,16 @@ func (s *Store) attachTimelineMemoryProjections(ctx context.Context, items []dom
 		return fmt.Errorf("begin Timeline memory projection: %w", err)
 	}
 	defer tx.Rollback()
+	rejected := 0
+	defer func() {
+		if rejected > 0 {
+			operational.Report(s.diagnosticLogger, "memory_normalization", "timeline_projection", "rejected", operational.Fields{"items_rejected": rejected})
+		}
+	}()
 	for index := range items {
 		normalized, normalizeErr := personalmemory.NormalizeInput(routineMoreMemoryInput(items[index]))
 		if normalizeErr != nil {
+			rejected++
 			continue
 		}
 		memoryID, resolveErr := resolveMemoryIdentity(ctx, tx, normalized.Identity)

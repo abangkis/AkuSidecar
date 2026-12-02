@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/linkedinrecovery"
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/xreply"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
@@ -58,8 +59,10 @@ func (s *Store) saveObservationTx(ctx context.Context, tx *sql.Tx, commandID, ru
 	}
 	identity, err := s.resolveObservationContentIdentity(ctx, tx, runID, &observation, observedAt)
 	if err != nil {
+		operational.Problem(s.diagnosticLogger, "content_identity", "resolve_observation", "failed", err, runID)
 		return err
 	}
+	operational.Report(s.diagnosticLogger, "content_identity", "resolve_observation", "evaluated", operational.Fields{"run": operational.OpaqueID(runID), "source": captureSource, "counts": identity})
 	if observation.Coverage == nil {
 		observation.Coverage = map[string]any{}
 	}

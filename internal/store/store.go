@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -18,6 +19,7 @@ import (
 )
 
 type Store struct {
+	diagnosticLogger        *log.Logger
 	db                      *sql.DB
 	path                    string
 	clock                   Clock
@@ -32,6 +34,9 @@ type Store struct {
 	manualPilotBeforeCommit func()
 	manualPilotCommit       func(*sql.Tx) error
 }
+
+// SetDiagnosticLogger attaches the application sink before the store is shared with workers.
+func (s *Store) SetDiagnosticLogger(logger *log.Logger) { s.diagnosticLogger = logger }
 
 type Clock interface {
 	Now() time.Time

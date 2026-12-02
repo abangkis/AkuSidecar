@@ -134,6 +134,7 @@ func main() {
 		state, err = store.Open(cfg.Database.Path, settings)
 	}
 	fatal(logger, "open_database", err)
+	state.SetDiagnosticLogger(logger)
 	defer func() {
 		if daily != nil {
 			if err := daily.Close(); err != nil {

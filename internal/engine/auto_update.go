@@ -276,7 +276,7 @@ func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptiv
 		if batchErr != nil {
 			return domain.Session{}, batchErr
 		}
-		plan, planErr := e.adaptiveUpdatePlan(ctx, settings, schedule, batches, e.store.Now())
+		plan, planErr := e.adaptiveDecision(ctx, "retry", settings, schedule, batches, e.store.Now())
 		if planErr != nil {
 			return domain.Session{}, planErr
 		}
@@ -314,7 +314,7 @@ func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptiv
 			if batchesErr != nil {
 				return domain.Session{}, batchesErr
 			}
-			plan, planErr := e.adaptiveUpdatePlan(ctx, settings, schedule, batches, now)
+			plan, planErr := e.adaptiveDecision(ctx, "scheduler", settings, schedule, batches, now)
 			if planErr != nil {
 				return domain.Session{}, planErr
 			}

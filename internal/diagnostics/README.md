@@ -38,6 +38,11 @@ owner's measurements or catalog values. An unclassified error has reason
 | Living Topics, AI detection and feedback | `living_topics`, `ai_detection`, `ai_feedback`; phase identifies the affected queue, resolver or store operation | engine/living_topics, ai_detection, ai_feedback |
 | Media, selection, planning, finalization | `media_recapture`, `media_provenance`, `selection_correction`, `planning_shadow`, `session_finalization`; planning comparisons include usage and agreement | engine/media_recapture, media_provenance, selection_corrections, acquisition_planning_shadow, session_finalization |
 | HTTP failures, calibration, credential storage | `http/request`, `calibration/append_ledger`, `configuration/write_credential` (operation/phase) | httpapi/server, calibration, reasoning_configuration |
+| Collector routing and failure classification | `collector_routing/select_backend` reports the selected backend and pin reuse. `collector_failure/classify` reports the retry decision, bounded code, and HTTP status when available. | engine/capture_runtime |
+| First-round acquisition | `acquisition/first_round` reports the proposed action, mode and continuation availability before queueing or model execution. | engine/acquisition_execution |
+| Content identity | `content_identity/resolve_observation` summarizes identity matches and ambiguity while evaluating the observation. Transaction commit is separate. | store/observations |
+| Personal memory | `memory_normalization` reports accepted input counts or rejection at write entry points. Timeline reads aggregate rejections per page. | store/personal_memory, timeline_read_model |
+| Adaptive scheduling | `adaptive_update/scheduler` and `adaptive_update/retry` explain plan eligibility before admission. Status polling emits no plan event. | engine/adaptive_update |
 | Timeline feedback request trace | `timeline_feedback/request`; match `detail.trace` to the response header and inspect timing and pool counters under `detail` | httpapi/timeline_feedback |
 
 Configuration loading and validation return errors to `cmd/akusidecar`, where

@@ -5,8 +5,10 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/adaptiveupdate"
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/store"
+	"github.com/abangkis/ai4u-diagnostics-go/pkg/diagnostics"
 )
 
 func (e *Engine) adaptiveUpdatePlan(ctx context.Context, settings domain.Settings, schedule store.AutoUpdateScheduleState, batches []domain.PreparedBatch, now time.Time) (adaptiveupdate.Plan, error) {
@@ -15,6 +17,25 @@ func (e *Engine) adaptiveUpdatePlan(ctx context.Context, settings domain.Setting
 		return adaptiveupdate.Plan{}, err
 	}
 	return adaptiveupdate.BuildPlan(settings, schedule, batches, now, signals), nil
+}
+
+// Record decisions at scheduler and retry entry points. UI status polling is read-only.
+func (e *Engine) adaptiveDecision(ctx context.Context, phase diagnostics.Phase, settings domain.Settings, schedule store.AutoUpdateScheduleState, batches []domain.PreparedBatch, now time.Time) (adaptiveupdate.Plan, error) {
+	plan, err := e.adaptiveUpdatePlan(ctx, settings, schedule, batches, now)
+	if err != nil {
+		operational.Problem(e.logger, "adaptive_update", phase, "failed", err, "")
+		return plan, err
+	}
+	outcome := "deferred"
+	if plan.Eligible {
+		outcome = "eligible"
+	} else if phase == "retry" && adaptiveRetryCanBypassCadence(plan) {
+		outcome = "cadence_bypassed"
+	}
+	operational.Report(e.logger, "adaptive_update", phase, outcome, operational.Fields{
+		"reason": plan.Reason, "target_batches": plan.Target, "prepared_items": plan.PreparedItems, "priority_refill": plan.PriorityRefill,
+	})
+	return plan, nil
 }
 
 func applyAdaptiveStatus(status *domain.AutoUpdateStatus, plan adaptiveupdate.Plan) {

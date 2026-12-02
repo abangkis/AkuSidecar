@@ -13,8 +13,10 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/personalmemory"
+	"github.com/abangkis/ai4u-diagnostics-go/pkg/diagnostics"
 )
 
 const (
@@ -89,11 +91,23 @@ func (s *Store) memoryTombstoneKey(ctx context.Context) ([]byte, error) {
 	return decoded, nil
 }
 
+func (s *Store) normalizeMemoryInput(phase diagnostics.Phase, input domain.MemoryItemInput) (personalmemory.NormalizedInput, error) {
+	normalized, err := personalmemory.NormalizeInput(input)
+	if err != nil {
+		operational.Report(s.diagnosticLogger, "memory_normalization", phase, "rejected", nil)
+	} else {
+		operational.Report(s.diagnosticLogger, "memory_normalization", phase, "normalized", operational.Fields{
+			"source": normalized.Identity.Source, "tags": len(normalized.Tags), "facets": len(normalized.Facets), "media": len(normalized.Media),
+		})
+	}
+	return normalized, err
+}
+
 // UpsertMemoryRecallStub creates a durable recall stub or updates the active
 // stub selected by canonical identity aliases. It never creates a full copy;
 // that is an explicit KeepMemoryFullCopy action.
 func (s *Store) UpsertMemoryRecallStub(ctx context.Context, input domain.MemoryItemInput) (domain.MemoryItem, error) {
-	normalized, err := personalmemory.NormalizeInput(input)
+	normalized, err := s.normalizeMemoryInput("recall_stub", input)
 	if err != nil {
 		return domain.MemoryItem{}, err
 	}
@@ -418,7 +432,7 @@ func (s *Store) KeepTimelineFullCopy(ctx context.Context, timelineID string) (do
 	}
 	content := timelineItem.Evidence.Text
 	memoryInput := timelineKeepMemoryInput(timelineItem)
-	normalized, err := personalmemory.NormalizeInput(memoryInput)
+	normalized, err := s.normalizeMemoryInput("full_copy", memoryInput)
 	if err != nil {
 		return domain.MemoryItem{}, false, fmt.Errorf("prepare Timeline full-copy identity: %w", err)
 	}
@@ -490,7 +504,7 @@ func (s *Store) ReadLaterTimeline(ctx context.Context, timelineID string) (domai
 	if err != nil {
 		return domain.MemoryItem{}, false, err
 	}
-	normalized, err := personalmemory.NormalizeInput(timelineReadLaterMemoryInput(timelineItem))
+	normalized, err := s.normalizeMemoryInput("read_later", timelineReadLaterMemoryInput(timelineItem))
 	if err != nil {
 		return domain.MemoryItem{}, false, fmt.Errorf("prepare Timeline Read later identity: %w", err)
 	}
@@ -1437,8 +1451,8 @@ func routineMoreMemoryInput(item domain.TimelineItem) domain.MemoryItemInput {
 // to suppress the source forever. A later More can therefore recreate the
 // item. Any full copy, independent provenance, or independent retention
 // action keeps the memory alive.
-func retractRoutineMoreMemoryTx(ctx context.Context, tx *sql.Tx, item domain.TimelineItem) (bool, error) {
-	normalized, err := personalmemory.NormalizeInput(routineMoreMemoryInput(item))
+func (s *Store) retractRoutineMoreMemoryTx(ctx context.Context, tx *sql.Tx, item domain.TimelineItem) (bool, error) {
+	normalized, err := s.normalizeMemoryInput("retract_feedback", routineMoreMemoryInput(item))
 	if err != nil {
 		return false, fmt.Errorf("prepare routine Less memory retraction: %w", err)
 	}

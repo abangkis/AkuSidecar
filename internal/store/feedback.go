@@ -93,7 +93,7 @@ func (s *Store) AddFeedback(ctx context.Context, timelineID string, input domain
 	var tombstoneKey []byte
 	if projectMemory {
 		memoryInput := routineMoreMemoryInput(timelineItem)
-		normalized, err = personalmemory.NormalizeInput(memoryInput)
+		normalized, err = s.normalizeMemoryInput("feedback", memoryInput)
 		if err != nil {
 			return domain.Feedback{}, fmt.Errorf("prepare routine More memory projection: %w", err)
 		}
@@ -141,7 +141,7 @@ func (s *Store) AddFeedback(ctx context.Context, timelineID string, input domain
 		}
 	}
 	if retractMemory {
-		if _, err := retractRoutineMoreMemoryTx(ctx, tx, timelineItem); err != nil {
+		if _, err := s.retractRoutineMoreMemoryTx(ctx, tx, timelineItem); err != nil {
 			return domain.Feedback{}, fmt.Errorf("retract routine More memory: %w", err)
 		}
 	}
