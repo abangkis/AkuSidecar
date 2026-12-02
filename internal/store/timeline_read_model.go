@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/personalmemory"
 )
 
 func (s *Store) ListSessionItems(ctx context.Context, sessionID string) ([]domain.TimelineItem, error) {
@@ -172,7 +173,7 @@ func (s *Store) attachTimelineMemoryProjections(ctx context.Context, items []dom
 	}
 	defer tx.Rollback()
 	for index := range items {
-		normalized, normalizeErr := normalizeMemoryInput(routineMoreMemoryInput(items[index]))
+		normalized, normalizeErr := personalmemory.NormalizeInput(routineMoreMemoryInput(items[index]))
 		if normalizeErr != nil {
 			continue
 		}

@@ -332,7 +332,7 @@ func (e *Engine) StartHeadlessCollection(ctx context.Context) {
 					_, err = e.AcceptObservation(ctx, command.ID, id, observation)
 				}
 				if err != nil {
-					_, err = e.FailCommand(ctx, command.ID, id, internalCollectorFailure(err, collector))
+					_, err = e.FailCommand(ctx, command.ID, id, collection.ClassifyFailure(err, collector))
 				}
 				if err == nil && lifecycle != nil && ctx.Err() == nil {
 					e.reportScheduledBrowserLifecycle(run.ID, command.ID, *lifecycle)
@@ -584,54 +584,10 @@ func (e *Engine) captureInternalMediaRecapture(ctx context.Context, ids []string
 			_, err = e.acceptMediaRecapture(ctx, id, observation, collector == "headless")
 		}
 		if err != nil {
-			_, _ = e.FailMediaRecapture(ctx, id, internalCollectorFailure(err, collector))
+			_, _ = e.FailMediaRecapture(ctx, id, collection.ClassifyFailure(err, collector))
 		}
 		return
 	}
-}
-
-func headlessFailure(err error) domain.Failure {
-	failure := domain.Failure{Code: "headless_capture_failed", Stage: "capture", Message: err.Error(), Retryable: true}
-	var typed *headless.CaptureError
-	if errors.As(err, &typed) {
-		failure.Code = "headless_" + typed.Code
-		switch typed.Code {
-		case "login_required", "challenge_required", "challenge_detected", "unsupported_source",
-			"unsupported_continuation", "source_access_revoked", "target_unavailable",
-			"windowed_identity_unavailable", "windowed_identity_override_failed":
-			failure.Retryable = false
-		}
-	}
-	return failure
-}
-
-func internalCollectorFailure(err error, collector string) domain.Failure {
-	var typed *headless.CaptureError
-	if errors.As(err, &typed) && domain.IsAccessChallenge(typed.Code) {
-		return domain.Failure{Code: "challenge_required", Stage: "capture", Message: typed.Message, Retryable: false, Details: map[string]any{"challengeCategory": typed.ChallengeCategory}}
-	}
-	failure := headlessFailure(err)
-	if collector == collection.BackendQuiet {
-		failure.Code = "quiet_" + failure.Code[len("headless_"):]
-	}
-	if collector == collection.BackendHeadless && typed != nil {
-		failure.Details = typed.NavigationDetails()
-		if result := typed.XFeedResult(); result != nil {
-			failure.Details = map[string]any{"xFeedResult": result}
-			if result["outcome"] == "verified_empty" {
-				failure.Code = "headless_empty_verified"
-				failure.Message = "The X Home feed explicitly reported that it had no posts."
-			}
-		}
-		document, _ := failure.Details["mainDocument"].(map[string]any)
-		const httpResponseFailure = "net::ERR_HTTP_RESPONSE_CODE_FAILURE"
-		if typed.ChromeErrorCode == httpResponseFailure && document["errorCode"] == httpResponseFailure &&
-			document["httpStatus"] == 403 {
-			failure.Message = "Headless navigation to the source was refused (HTTP 403)."
-			failure.Retryable = false
-		}
-	}
-	return failure
 }
 
 // AttachCaptureRuntime adopts durable active work before a replacement could be
@@ -1315,22 +1271,11 @@ func (e *Engine) ownedCapturePayload(run domain.Run, leaseID string, settings do
 	if err != nil {
 		return nil, err
 	}
-	if !exists {
-		if hybrid && plannedDriver == "headless" {
-			collector = collection.BackendHeadless
-		} else if hybrid && run.Source == domain.SourceFacebook {
-			collector = collection.BackendBridge
-		} else {
-			collector = e.selectCaptureCollector(run.Source, settings, driver)
-		}
-	} else if hybrid {
-		plannedCollector := collection.BackendBridge
-		if plannedDriver == "headless" {
-			plannedCollector = collection.BackendHeadless
-		}
-		if collector != plannedCollector {
-			return nil, fmt.Errorf("%w: durable collector conflicts with the frozen hybrid source plan", errStaleCaptureRuntime)
-		}
+	collector, err = collection.RunBackend(run.Source, plannedDriver, collector, exists, func() string {
+		return e.selectCaptureCollector(run.Source, settings, driver)
+	})
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", errStaleCaptureRuntime, err)
 	}
 	payload["captureCollector"] = collectorStamp(collector)
 	return payload, nil
@@ -1341,16 +1286,9 @@ func collectorStamp(backend string) map[string]any {
 }
 
 func (e *Engine) selectCaptureCollector(source domain.Source, settings domain.Settings, driver string) string {
-	if driver == "headless" {
-		return collection.BackendHeadless
-	}
-	if (settings.CaptureVisibility != "quiet" && settings.CaptureVisibility != "quiet_multi_window") || e.collectionRuntime == nil || !e.collectionRuntime.BrowserCollectorAvailable(source) {
-		return collection.BackendBridge
-	}
-	if e.quietSourceAuthorized(source) {
-		return collection.BackendQuiet
-	}
-	return collection.BackendBridge
+	return collection.SelectBackend(driver, settings.CaptureVisibility, func() bool {
+		return e.collectionRuntime != nil && e.collectionRuntime.BrowserCollectorAvailable(source) && e.quietSourceAuthorized(source)
+	})
 }
 
 func (e *Engine) quietSourceAuthorized(source domain.Source) bool {

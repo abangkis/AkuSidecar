@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/personalmemory"
 )
 
 // FeedbackTiming records the stages of one routine Timeline feedback request.
@@ -88,11 +89,11 @@ func (s *Store) AddFeedback(ctx context.Context, timelineID string, input domain
 			return domain.Feedback{}, err
 		}
 	}
-	var normalized normalizedMemoryInput
+	var normalized personalmemory.NormalizedInput
 	var tombstoneKey []byte
 	if projectMemory {
 		memoryInput := routineMoreMemoryInput(timelineItem)
-		normalized, err = normalizeMemoryInput(memoryInput)
+		normalized, err = personalmemory.NormalizeInput(memoryInput)
 		if err != nil {
 			return domain.Feedback{}, fmt.Errorf("prepare routine More memory projection: %w", err)
 		}
@@ -100,7 +101,6 @@ func (s *Store) AddFeedback(ctx context.Context, timelineID string, input domain
 		if err != nil {
 			return domain.Feedback{}, err
 		}
-		normalized.IdentityDigest = memoryIdentityDigest(tombstoneKey, normalized.Identity)
 	}
 
 	beginStarted := time.Now()

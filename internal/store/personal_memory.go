@@ -14,19 +14,10 @@ import (
 	"strings"
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/personalmemory"
 )
 
 const (
-	maxMemoryTitleRunes                     = 300
-	maxMemorySummaryRunes                   = 4000
-	maxMemoryAuthorRunes                    = 300
-	maxMemoryReasonRunes                    = 500
-	maxMemoryIdentityRunes                  = 2000
-	maxMemoryTagRunes                       = 120
-	maxMemoryTagCount                       = 32
-	maxMemoryMediaReferences                = 16
-	maxMemoryMediaFieldRunes                = 300
-	maxMemoryMediaURLRunes                  = 2048
 	maxMemoryContentBytes                   = 4 * 1024 * 1024
 	maxMemoryContextJSONBytes               = 16 * 1024
 	maxMemoryActionJSONBytes                = 16 * 1024
@@ -48,24 +39,6 @@ const memoryTombstoneKeyMeta = "memory_tombstone_key_v1"
 
 type memoryRowQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-type normalizedMemoryInput struct {
-	ID             string
-	Identity       domain.MemoryIdentity
-	IdentityDigest string
-	Title          string
-	Summary        string
-	Author         string
-	PublishedAt    *string
-	Tags           []string
-	Facets         []string
-	Media          []domain.MemoryMediaReference
-	TagsProvided   bool
-	FacetsProvided bool
-	MediaProvided  bool
-	Reason         string
-	Provenance     []domain.MemoryProvenance
 }
 
 type memoryStoredRow struct {
@@ -120,7 +93,7 @@ func (s *Store) memoryTombstoneKey(ctx context.Context) ([]byte, error) {
 // stub selected by canonical identity aliases. It never creates a full copy;
 // that is an explicit KeepMemoryFullCopy action.
 func (s *Store) UpsertMemoryRecallStub(ctx context.Context, input domain.MemoryItemInput) (domain.MemoryItem, error) {
-	normalized, err := normalizeMemoryInput(input)
+	normalized, err := personalmemory.NormalizeInput(input)
 	if err != nil {
 		return domain.MemoryItem{}, err
 	}
@@ -128,7 +101,7 @@ func (s *Store) UpsertMemoryRecallStub(ctx context.Context, input domain.MemoryI
 	if err != nil {
 		return domain.MemoryItem{}, err
 	}
-	normalized.IdentityDigest = memoryIdentityDigest(tombstoneKey, normalized.Identity)
+
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.MemoryItem{}, fmt.Errorf("begin memory stub transaction: %w", err)
@@ -149,7 +122,7 @@ func (s *Store) UpsertMemoryRecallStub(ctx context.Context, input domain.MemoryI
 // a caller-owned transaction. Keeping this boundary internal lets routine
 // Timeline feedback commit its canonical preference event and memory
 // projection atomically without opening a nested SQLite transaction.
-func (s *Store) upsertMemoryRecallStubTx(ctx context.Context, tx *sql.Tx, tombstoneKey []byte, normalized normalizedMemoryInput) (string, error) {
+func (s *Store) upsertMemoryRecallStubTx(ctx context.Context, tx *sql.Tx, tombstoneKey []byte, normalized personalmemory.NormalizedInput) (string, error) {
 	if tombstoneID, err := tombstonedMemoryID(ctx, tx, tombstoneKey, normalized.Identity); err != nil {
 		return "", err
 	} else if tombstoneID != "" {
@@ -160,6 +133,7 @@ func (s *Store) upsertMemoryRecallStubTx(ctx context.Context, tx *sql.Tx, tombst
 	if err != nil {
 		return "", err
 	}
+	identityDigest := memoryIdentityDigest(tombstoneKey, normalized.Identity)
 	now := memoryNow(s)
 	created := false
 	if memoryID == "" {
@@ -175,7 +149,7 @@ func (s *Store) upsertMemoryRecallStubTx(ctx context.Context, tx *sql.Tx, tombst
 			  tags_json,facets_json,media_metadata_json,retention_tier,lifecycle_state,
 			  full_content_version_id,content_bytes,reason,created_at,updated_at
 			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active','',0,?,?,?)`,
-			memoryID, normalized.Identity.Source, normalized.IdentityDigest,
+			memoryID, normalized.Identity.Source, identityDigest,
 			normalized.Identity.CanonicalEvidenceKey, normalized.Identity.CanonicalPermalink,
 			normalized.Identity.CanonicalPlatformID, normalized.Identity.ContentFingerprint,
 			normalized.Title, normalized.Summary, normalized.Author, nullableString(normalized.PublishedAt),
@@ -192,7 +166,7 @@ func (s *Store) upsertMemoryRecallStubTx(ctx context.Context, tx *sql.Tx, tombst
 		if stored.item.LifecycleState == domain.MemoryStateTombstone {
 			return "", fmt.Errorf("%w: %s", ErrMemoryTombstoned, memoryID)
 		}
-		if err := updateMemoryStub(ctx, tx, stored, normalized, now); err != nil {
+		if err := updateMemoryStub(ctx, tx, stored, normalized, identityDigest, now); err != nil {
 			return "", err
 		}
 	}
@@ -234,7 +208,7 @@ func (s *Store) UpdateMemoryRecallStub(ctx context.Context, id string, input dom
 	if stored.LifecycleState == domain.MemoryStateTombstone {
 		return domain.MemoryItem{}, fmt.Errorf("%w: %s", ErrMemoryTombstoned, id)
 	}
-	input.Identity = mergeMemoryIdentity(input.Identity, domain.MemoryIdentity{
+	input.Identity = personalmemory.MergeIdentity(input.Identity, domain.MemoryIdentity{
 		Source:               stored.Source,
 		CanonicalEvidenceKey: stored.CanonicalEvidenceKey,
 		CanonicalPermalink:   stored.CanonicalPermalink,
@@ -292,7 +266,7 @@ func (s *Store) keepMemoryFullCopyTx(ctx context.Context, tx *sql.Tx, id string,
 	if strings.TrimSpace(input.Content) == "" && len(input.Media) == 0 {
 		return errors.New("memory full copy requires text or media metadata")
 	}
-	_, mediaJSON, err := normalizeMemoryMedia(input.Media)
+	mediaJSON, err := memoryMediaJSON(input.Media)
 	if err != nil {
 		return err
 	}
@@ -300,8 +274,8 @@ func (s *Store) keepMemoryFullCopyTx(ctx context.Context, tx *sql.Tx, id string,
 	if capturedAt == "" {
 		capturedAt = now
 	}
-	if len([]rune(input.Reason)) > maxMemoryReasonRunes {
-		return fmt.Errorf("memory reason cannot exceed %d characters", maxMemoryReasonRunes)
+	if len([]rune(input.Reason)) > personalmemory.MaxReasonRunes {
+		return fmt.Errorf("memory reason cannot exceed %d characters", personalmemory.MaxReasonRunes)
 	}
 	stored, err := memoryStoredByID(ctx, tx, id)
 	if err != nil {
@@ -371,7 +345,7 @@ func (s *Store) saveMemoryContentForLaterTx(ctx context.Context, tx *sql.Tx, id 
 	if len([]byte(input.Content)) > maxMemoryContentBytes {
 		return fmt.Errorf("memory full copy exceeds %d bytes", maxMemoryContentBytes)
 	}
-	_, mediaJSON, err := normalizeMemoryMedia(input.Media)
+	mediaJSON, err := memoryMediaJSON(input.Media)
 	if err != nil {
 		return err
 	}
@@ -444,11 +418,11 @@ func (s *Store) KeepTimelineFullCopy(ctx context.Context, timelineID string) (do
 	}
 	content := timelineItem.Evidence.Text
 	memoryInput := timelineKeepMemoryInput(timelineItem)
-	normalized, err := normalizeMemoryInput(memoryInput)
+	normalized, err := personalmemory.NormalizeInput(memoryInput)
 	if err != nil {
 		return domain.MemoryItem{}, false, fmt.Errorf("prepare Timeline full-copy identity: %w", err)
 	}
-	normalized.IdentityDigest = memoryIdentityDigest(tombstoneKey, normalized.Identity)
+
 	if tombstoneID, err := tombstonedMemoryID(ctx, tx, tombstoneKey, normalized.Identity); err != nil {
 		return domain.MemoryItem{}, false, err
 	} else if tombstoneID != "" {
@@ -516,11 +490,11 @@ func (s *Store) ReadLaterTimeline(ctx context.Context, timelineID string) (domai
 	if err != nil {
 		return domain.MemoryItem{}, false, err
 	}
-	normalized, err := normalizeMemoryInput(timelineReadLaterMemoryInput(timelineItem))
+	normalized, err := personalmemory.NormalizeInput(timelineReadLaterMemoryInput(timelineItem))
 	if err != nil {
 		return domain.MemoryItem{}, false, fmt.Errorf("prepare Timeline Read later identity: %w", err)
 	}
-	normalized.IdentityDigest = memoryIdentityDigest(tombstoneKey, normalized.Identity)
+
 	if tombstoneID, err := tombstonedMemoryID(ctx, tx, tombstoneKey, normalized.Identity); err != nil {
 		return domain.MemoryItem{}, false, err
 	} else if tombstoneID != "" {
@@ -1368,91 +1342,6 @@ func (s *Store) ListMemoryItems(ctx context.Context, includeTombstones bool, lim
 	return values, nil
 }
 
-func normalizeMemoryInput(input domain.MemoryItemInput) (normalizedMemoryInput, error) {
-	identity := mergeMemoryIdentity(input.Identity, domain.MemoryIdentity{
-		Source:               input.Source,
-		CanonicalEvidenceKey: input.CanonicalEvidenceKey,
-		CanonicalPermalink:   input.CanonicalPermalink,
-		CanonicalURL:         input.CanonicalURL,
-		CanonicalPlatformID:  input.CanonicalPlatformID,
-		ContentFingerprint:   input.ContentFingerprint,
-	})
-	if identity.Source == "" || !identity.Source.Valid() {
-		return normalizedMemoryInput{}, fmt.Errorf("memory identity requires a supported source")
-	}
-	identity.CanonicalEvidenceKey = strings.TrimSpace(identity.CanonicalEvidenceKey)
-	identity.CanonicalPermalink = strings.TrimSpace(identity.CanonicalPermalink)
-	if identity.CanonicalPermalink == "" {
-		identity.CanonicalPermalink = strings.TrimSpace(identity.CanonicalURL)
-	}
-	if identity.CanonicalPermalink != "" {
-		canonical, ok := domain.CanonicalSourceURL(identity.Source, identity.CanonicalPermalink)
-		if !ok {
-			return normalizedMemoryInput{}, fmt.Errorf("memory canonical permalink is not a valid %s native URL", identity.Source)
-		}
-		identity.CanonicalPermalink = canonical
-	}
-	identity.CanonicalPlatformID = domain.NormalizeNativeIdentity(identity.Source, identity.CanonicalPlatformID)
-	if identity.CanonicalPlatformID == "" && identity.CanonicalPermalink != "" {
-		identity.CanonicalPlatformID = domain.NativeIdentityFromPermalink(identity.Source, identity.CanonicalPermalink)
-	}
-	identity.ContentFingerprint = strings.TrimSpace(identity.ContentFingerprint)
-	if identity.CanonicalEvidenceKey == "" && identity.CanonicalPermalink == "" && identity.CanonicalPlatformID == "" && identity.ContentFingerprint == "" {
-		return normalizedMemoryInput{}, errors.New("memory identity requires an evidence key, permalink, platform id, or content fingerprint")
-	}
-	for name, value := range map[string]string{
-		"canonical evidence key": identity.CanonicalEvidenceKey,
-		"canonical permalink":    identity.CanonicalPermalink,
-		"canonical platform id":  identity.CanonicalPlatformID,
-		"content fingerprint":    identity.ContentFingerprint,
-	} {
-		if len([]rune(value)) > maxMemoryIdentityRunes {
-			return normalizedMemoryInput{}, fmt.Errorf("memory %s cannot exceed %d characters", name, maxMemoryIdentityRunes)
-		}
-	}
-
-	tags, err := normalizeMemoryLabels(input.Tags, "tags")
-	if err != nil {
-		return normalizedMemoryInput{}, err
-	}
-	facets, err := normalizeMemoryLabels(input.Facets, "facets")
-	if err != nil {
-		return normalizedMemoryInput{}, err
-	}
-	media, _, err := normalizeMemoryMedia(input.Media)
-	if err != nil {
-		return normalizedMemoryInput{}, err
-	}
-	if len([]rune(input.Title)) > maxMemoryTitleRunes {
-		return normalizedMemoryInput{}, fmt.Errorf("memory title cannot exceed %d characters", maxMemoryTitleRunes)
-	}
-	if len([]rune(input.Summary)) > maxMemorySummaryRunes {
-		return normalizedMemoryInput{}, fmt.Errorf("memory summary cannot exceed %d characters", maxMemorySummaryRunes)
-	}
-	if len([]rune(input.Author)) > maxMemoryAuthorRunes {
-		return normalizedMemoryInput{}, fmt.Errorf("memory author cannot exceed %d characters", maxMemoryAuthorRunes)
-	}
-	if len([]rune(input.Reason)) > maxMemoryReasonRunes {
-		return normalizedMemoryInput{}, fmt.Errorf("memory reason cannot exceed %d characters", maxMemoryReasonRunes)
-	}
-	var publishedAt *string
-	if input.PublishedAt != nil && strings.TrimSpace(*input.PublishedAt) != "" {
-		value := strings.TrimSpace(*input.PublishedAt)
-		if len([]rune(value)) > 100 {
-			return normalizedMemoryInput{}, errors.New("memory publishedAt cannot exceed 100 characters")
-		}
-		publishedAt = &value
-	}
-	return normalizedMemoryInput{
-		ID: input.ID, Identity: identity,
-		Title: strings.TrimSpace(input.Title), Summary: strings.TrimSpace(input.Summary),
-		Author: strings.TrimSpace(input.Author), PublishedAt: publishedAt,
-		Tags: tags, Facets: facets, Media: media,
-		TagsProvided: input.Tags != nil, FacetsProvided: input.Facets != nil, MediaProvided: input.Media != nil,
-		Reason: strings.TrimSpace(input.Reason), Provenance: input.Provenance,
-	}, nil
-}
-
 // routineMoreMemoryInput is the narrow projection from a final visible
 // Timeline item into Personal Memory. It deliberately copies only bounded
 // recall metadata; full source text remains outside this path and can only be
@@ -1504,22 +1393,22 @@ func routineMoreMemoryInput(item domain.TimelineItem) domain.MemoryItemInput {
 	if text != "" {
 		contentFingerprint = memoryContentFingerprint(text)
 	}
-	title := boundedMemoryText(item.Item.WhatChanged, maxMemoryTitleRunes)
-	summary := boundedMemoryText(item.Item.WhyItMatters, maxMemorySummaryRunes)
+	title := boundedMemoryText(item.Item.WhatChanged, personalmemory.MaxTitleRunes)
+	summary := boundedMemoryText(item.Item.WhyItMatters, personalmemory.MaxSummaryRunes)
 	if summary == "" {
-		summary = boundedMemoryText(text, maxMemorySummaryRunes)
+		summary = boundedMemoryText(text, personalmemory.MaxSummaryRunes)
 	}
 	return domain.MemoryItemInput{
 		Identity: domain.MemoryIdentity{
 			Source:               source,
-			CanonicalEvidenceKey: boundedMemoryText(evidenceKey, maxMemoryIdentityRunes),
+			CanonicalEvidenceKey: boundedMemoryText(evidenceKey, personalmemory.MaxIdentityRunes),
 			CanonicalPermalink:   permalink,
-			CanonicalPlatformID:  boundedMemoryText(platformID, maxMemoryIdentityRunes),
+			CanonicalPlatformID:  boundedMemoryText(platformID, personalmemory.MaxIdentityRunes),
 			ContentFingerprint:   contentFingerprint,
 		},
 		Title:       title,
 		Summary:     summary,
-		Author:      boundedMemoryText(author, maxMemoryAuthorRunes),
+		Author:      boundedMemoryText(author, personalmemory.MaxAuthorRunes),
 		PublishedAt: publishedCopy,
 		Tags:        boundedMemoryLabels(item.Assessment.TopicTags),
 		Facets:      boundedMemoryLabels(item.Assessment.TopicFacets),
@@ -1528,7 +1417,7 @@ func routineMoreMemoryInput(item domain.TimelineItem) domain.MemoryItemInput {
 		Provenance: []domain.MemoryProvenance{{
 			ProvenanceKind:       "explicit_feedback",
 			Source:               source,
-			CanonicalEvidenceKey: boundedMemoryText(evidenceKey, maxMemoryIdentityRunes),
+			CanonicalEvidenceKey: boundedMemoryText(evidenceKey, personalmemory.MaxIdentityRunes),
 			SourceURL:            permalink,
 			CaptureContext: map[string]any{
 				"surface":    "timeline",
@@ -1549,7 +1438,7 @@ func routineMoreMemoryInput(item domain.TimelineItem) domain.MemoryItemInput {
 // item. Any full copy, independent provenance, or independent retention
 // action keeps the memory alive.
 func retractRoutineMoreMemoryTx(ctx context.Context, tx *sql.Tx, item domain.TimelineItem) (bool, error) {
-	normalized, err := normalizeMemoryInput(routineMoreMemoryInput(item))
+	normalized, err := personalmemory.NormalizeInput(routineMoreMemoryInput(item))
 	if err != nil {
 		return false, fmt.Errorf("prepare routine Less memory retraction: %w", err)
 	}
@@ -1706,12 +1595,12 @@ func boundedMemoryLabels(values []string) []string {
 	if values == nil {
 		return nil
 	}
-	if len(values) > maxMemoryTagCount {
-		values = values[:maxMemoryTagCount]
+	if len(values) > personalmemory.MaxTagCount {
+		values = values[:personalmemory.MaxTagCount]
 	}
 	result := make([]string, 0, len(values))
 	for _, value := range values {
-		if value = boundedMemoryText(value, maxMemoryTagRunes); value != "" {
+		if value = boundedMemoryText(value, personalmemory.MaxTagRunes); value != "" {
 			result = append(result, value)
 		}
 	}
@@ -1724,7 +1613,7 @@ func timelineMemoryMedia(values []map[string]any) []domain.MemoryMediaReference 
 	}
 	result := make([]domain.MemoryMediaReference, 0, len(values))
 	for _, raw := range values {
-		kind := boundedMemoryText(stringValue(raw, "kind"), maxMemoryMediaFieldRunes)
+		kind := boundedMemoryText(stringValue(raw, "kind"), personalmemory.MaxMediaFieldRunes)
 		if kind == "" {
 			continue
 		}
@@ -1742,99 +1631,27 @@ func timelineMemoryMedia(values []map[string]any) []domain.MemoryMediaReference 
 		}
 		result = append(result, domain.MemoryMediaReference{
 			Kind:    kind,
-			URL:     boundedMemoryText(mediaURL, maxMemoryMediaURLRunes),
-			Title:   boundedMemoryText(firstMemoryString(stringValue(raw, "title"), stringValue(raw, "caption")), maxMemoryMediaFieldRunes),
-			AltText: boundedMemoryText(firstMemoryString(stringValue(raw, "altText"), stringValue(raw, "alt")), maxMemoryMediaFieldRunes),
+			URL:     boundedMemoryText(mediaURL, personalmemory.MaxMediaURLRunes),
+			Title:   boundedMemoryText(firstMemoryString(stringValue(raw, "title"), stringValue(raw, "caption")), personalmemory.MaxMediaFieldRunes),
+			AltText: boundedMemoryText(firstMemoryString(stringValue(raw, "altText"), stringValue(raw, "alt")), personalmemory.MaxMediaFieldRunes),
 		})
-		if len(result) == maxMemoryMediaReferences {
+		if len(result) == personalmemory.MaxMediaReferences {
 			break
 		}
 	}
 	return result
 }
 
-func mergeMemoryIdentity(primary, fallback domain.MemoryIdentity) domain.MemoryIdentity {
-	result := primary
-	if result.Source == "" {
-		result.Source = fallback.Source
-	}
-	if result.CanonicalEvidenceKey == "" {
-		result.CanonicalEvidenceKey = fallback.CanonicalEvidenceKey
-	}
-	if result.CanonicalPermalink == "" {
-		result.CanonicalPermalink = fallback.CanonicalPermalink
-	}
-	if result.CanonicalURL == "" {
-		result.CanonicalURL = fallback.CanonicalURL
-	}
-	if result.CanonicalPlatformID == "" {
-		result.CanonicalPlatformID = fallback.CanonicalPlatformID
-	}
-	if result.ContentFingerprint == "" {
-		result.ContentFingerprint = fallback.ContentFingerprint
-	}
-	return result
-}
-
-func normalizeMemoryLabels(values []string, label string) ([]string, error) {
-	if values == nil {
-		return nil, nil
-	}
-	if len(values) > maxMemoryTagCount {
-		return nil, fmt.Errorf("memory %s cannot contain more than %d values", label, maxMemoryTagCount)
-	}
-	seen := map[string]bool{}
-	result := make([]string, 0, len(values))
-	for _, raw := range values {
-		value := strings.TrimSpace(raw)
-		if value == "" {
-			continue
-		}
-		if len([]rune(value)) > maxMemoryTagRunes {
-			return nil, fmt.Errorf("memory %s value cannot exceed %d characters", label, maxMemoryTagRunes)
-		}
-		key := strings.ToLower(value)
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
-		result = append(result, value)
-	}
-	return result, nil
-}
-
-func normalizeMemoryMedia(values []domain.MemoryMediaReference) ([]domain.MemoryMediaReference, string, error) {
-	if len(values) > maxMemoryMediaReferences {
-		return nil, "", fmt.Errorf("memory media metadata cannot contain more than %d references", maxMemoryMediaReferences)
-	}
-	result := make([]domain.MemoryMediaReference, 0, len(values))
-	for _, value := range values {
-		value.Kind = strings.TrimSpace(value.Kind)
-		value.URL = strings.TrimSpace(value.URL)
-		value.Title = strings.TrimSpace(value.Title)
-		value.AltText = strings.TrimSpace(value.AltText)
-		if value.Kind == "" {
-			return nil, "", errors.New("memory media metadata kind is required")
-		}
-		if len([]rune(value.Kind)) > maxMemoryMediaFieldRunes || len([]rune(value.Title)) > maxMemoryMediaFieldRunes || len([]rune(value.AltText)) > maxMemoryMediaFieldRunes {
-			return nil, "", fmt.Errorf("memory media metadata fields cannot exceed %d characters", maxMemoryMediaFieldRunes)
-		}
-		if len([]rune(value.URL)) > maxMemoryMediaURLRunes {
-			return nil, "", fmt.Errorf("memory media URL cannot exceed %d characters", maxMemoryMediaURLRunes)
-		}
-		if value.URL != "" {
-			parsed, err := url.Parse(value.URL)
-			if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil {
-				return nil, "", errors.New("memory media URL must be an HTTPS metadata reference")
-			}
-		}
-		result = append(result, value)
-	}
-	raw, err := json.Marshal(result)
+func memoryMediaJSON(values []domain.MemoryMediaReference) (string, error) {
+	media, err := personalmemory.NormalizeMedia(values)
 	if err != nil {
-		return nil, "", fmt.Errorf("marshal memory media metadata: %w", err)
+		return "", err
 	}
-	return result, string(raw), nil
+	raw, err := json.Marshal(media)
+	if err != nil {
+		return "", fmt.Errorf("marshal memory media metadata: %w", err)
+	}
+	return string(raw), nil
 }
 
 func resolveMemoryIdentity(ctx context.Context, tx *sql.Tx, identity domain.MemoryIdentity) (string, error) {
@@ -1952,15 +1769,14 @@ func upsertMemoryAliases(ctx context.Context, tx *sql.Tx, memoryID string, ident
 	return nil
 }
 
-func updateMemoryStub(ctx context.Context, tx *sql.Tx, stored memoryStoredRow, input normalizedMemoryInput, now string) error {
-	identity := mergeMemoryIdentity(input.Identity, domain.MemoryIdentity{
+func updateMemoryStub(ctx context.Context, tx *sql.Tx, stored memoryStoredRow, input personalmemory.NormalizedInput, identityDigest, now string) error {
+	identity := personalmemory.MergeIdentity(input.Identity, domain.MemoryIdentity{
 		Source:               stored.item.Source,
 		CanonicalEvidenceKey: stored.item.CanonicalEvidenceKey,
 		CanonicalPermalink:   stored.item.CanonicalPermalink,
 		CanonicalPlatformID:  stored.item.CanonicalPlatformID,
 		ContentFingerprint:   stored.item.ContentFingerprint,
 	})
-	identityDigest := input.IdentityDigest
 	if identityDigest == "" {
 		identityDigest = stored.identityDigest
 	}
@@ -2141,7 +1957,7 @@ func recordMemoryProvenanceTx(ctx context.Context, tx *sql.Tx, itemID string, va
 	if value.Source != "" && !value.Source.Valid() {
 		return fmt.Errorf("unsupported memory provenance source %q", value.Source)
 	}
-	if len([]rune(value.CanonicalEvidenceKey)) > maxMemoryIdentityRunes || len([]rune(value.SourceURL)) > maxMemoryMediaURLRunes || len([]rune(value.Reason)) > maxMemoryReasonRunes {
+	if len([]rune(value.CanonicalEvidenceKey)) > personalmemory.MaxIdentityRunes || len([]rune(value.SourceURL)) > personalmemory.MaxMediaURLRunes || len([]rune(value.Reason)) > personalmemory.MaxReasonRunes {
 		return errors.New("memory provenance field exceeds its bounded length")
 	}
 	if strings.TrimSpace(value.SourceURL) != "" {
