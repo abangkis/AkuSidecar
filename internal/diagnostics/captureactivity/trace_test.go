@@ -10,6 +10,22 @@ import (
 	"time"
 )
 
+func TestBridgeReaderReuseDropsMalformedObservations(t *testing.T) {
+	logger := log.New(&bytes.Buffer{}, "", 0)
+	for _, samples := range []string{
+		`[]`,
+		`[{"phase":"marker_removed"}]`,
+		`[{"phase":"marker_removed","offsetMs":2},{"phase":"post_select_started","offsetMs":1}]`,
+		`[{"phase":"unknown","offsetMs":0}]`,
+		`[{"phase":"marker_removed","offsetMs":120001}]`,
+	} {
+		raw := json.RawMessage(`{"startedAtMs":1700000000000,"samples":` + samples + `}`)
+		if events := BridgeReaderReuse(logger, "split_0123456789abcdef0123456789abcdef", raw); len(events) != 0 {
+			t.Errorf("unexpected reuse events for %s", samples)
+		}
+	}
+}
+
 func TestLaunchAndMeasuredTransitionProjection(t *testing.T) {
 	var output bytes.Buffer
 	logger := log.New(&output, "", 0)

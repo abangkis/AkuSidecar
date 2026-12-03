@@ -137,7 +137,7 @@ func TestSplitReaderResultRequiresThisActionsSuccessfulForeground(t *testing.T) 
 					t.Fatalf("foreground=%d %s", w.Code, w.Body)
 				}
 			}
-			w := splitRequest(s, token, s.splitCapture.key, "POST", "/api/bridge/split-capture/results/"+entry.action.ID, `{"ok":true,"result":{"windowId":2},"readerNavigation":{"phase":"reuse_post_tab","outcome":"accepted","durationMs":13}}`)
+			w := splitRequest(s, token, s.splitCapture.key, "POST", "/api/bridge/split-capture/results/"+entry.action.ID, `{"ok":true,"result":{"windowId":2},"readerNavigation":{"phase":"reuse_post_tab","outcome":"accepted","durationMs":13},"readerReuseTrace":{"startedAtMs":1700000000000,"samples":[{"phase":"marker_remove_started","offsetMs":2},{"phase":"post_activated_event","offsetMs":3}]}}`)
 			if w.Code != 204 {
 				t.Fatalf("result=%d %s", w.Code, w.Body)
 			}
@@ -150,14 +150,21 @@ func TestSplitReaderResultRequiresThisActionsSuccessfulForeground(t *testing.T) 
 				if result.OK {
 					wantOutcome, wantForeground = "accepted", "verified"
 				}
-				var terminals, navigation []activityLine
+				var terminals, navigation, transitions []activityLine
 				for _, event := range readActivityLines(t, logs.String()) {
-					if event.Operation == "native_reader" && event.Producer == "bridge" {
+					if event.Scope == "reuse_transition" {
+						transitions = append(transitions, event)
+					} else if event.Operation == "native_reader" && event.Producer == "bridge" {
 						navigation = append(navigation, event)
 					}
 					if event.Operation == "split_action" && event.Phase == "result" && event.Action == entry.action.ID {
 						terminals = append(terminals, event)
 					}
+				}
+				if len(transitions) != 2 || transitions[0].Phase != "marker_remove_started" ||
+					transitions[1].Action != entry.action.ID || transitions[1].ObservedAtMS != 1700000000003 ||
+					transitions[1].Sequence != 2 {
+					t.Fatal(transitions)
 				}
 				if len(navigation) != 1 || navigation[0].Action != entry.action.ID || navigation[0].Phase != "reuse_post_tab" ||
 					navigation[0].Outcome != "accepted" || navigation[0].Duration == nil || *navigation[0].Duration != 13 {

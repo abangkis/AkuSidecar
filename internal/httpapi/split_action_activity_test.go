@@ -16,6 +16,8 @@ import (
 )
 
 type activityLine struct {
+	Scope                                                         string
+	ObservedAtMS                                                  int64 `json:"observed_at_unix_ms"`
 	Producer, Operation, Phase, Outcome, Action, Poll, Foreground string
 	RequestID                                                     string `json:"request_id"`
 	Sequence                                                      int

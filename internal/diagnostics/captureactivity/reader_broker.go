@@ -82,7 +82,7 @@ func (b *ReaderBroker) HelperReturned(started, returned, expires time.Time, cont
 		helper.FocusCategory = readerbroker.DiagnosticFocusCategory(reply)
 		helper.Visible, helper.Minimized = reply.ReaderVisible, reply.ReaderMinimized
 	}
-	b.observe("helper_reply", returned, record{Outcome: outcome, Reason: readerbroker.ActivationReason(reply, err), Helper: helper})
+	b.observe("helper_reply", returned, record{Outcome: outcome, Reason: readerbroker.ActivationReason(reply, err), Helper: helper, ObservedAtMS: returned.UnixMilli()})
 }
 
 func (b *ReaderBroker) Activation(verified, attempted, manual bool) {

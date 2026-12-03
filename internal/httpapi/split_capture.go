@@ -1316,7 +1316,7 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 						s.persistSplitActionAudit(r.Context(), claimAudit)
 					}
 					finishPoll("claimed", &action)
-					return writeJSON(w, 200, map[string]any{"instanceEpoch": s.engine.Epoch(), "action": action, "sourceWindowLifetime": sourceLifetime, "captureHostClose": hostClose, "captureHostOnlyRetirement": hostOnly, "readerNavigation": action.Type == "open_native_post"})
+					return writeJSON(w, 200, map[string]any{"instanceEpoch": s.engine.Epoch(), "action": action, "sourceWindowLifetime": sourceLifetime, "captureHostClose": hostClose, "captureHostOnlyRetirement": hostOnly, "readerNavigation": action.Type == "open_native_post", "readerReuseTrace": action.Type == "open_native_post"})
 				}
 			}
 			t.mu.Unlock()
@@ -1341,6 +1341,7 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 		var envelope struct {
 			splitActionResult
 			ReaderNavigation json.RawMessage `json:"readerNavigation"`
+			ReaderReuseTrace json.RawMessage `json:"readerReuseTrace"`
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
 		if err := readJSON(r, &envelope); err != nil {
@@ -1348,9 +1349,13 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 		}
 		result := envelope.splitActionResult
 		var navigationEvent, resultEvent captureactivity.Event
+		var reuseEvents []captureactivity.Event
 		t.mu.Lock()
 		defer func() {
 			t.mu.Unlock()
+			for _, e := range reuseEvents {
+				e.Write()
+			}
 			navigationEvent.Write()
 			resultEvent.Write()
 		}()
@@ -1388,6 +1393,7 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 					entry.completionResult = &result
 					if entry.action.Type == "open_native_post" {
 						navigationEvent = captureactivity.BridgeReaderNavigation(s.logger, id, envelope.ReaderNavigation)
+						reuseEvents = captureactivity.BridgeReaderReuse(s.logger, id, envelope.ReaderReuseTrace)
 					}
 					resultEvent = entry.activity.Result(result.OK, entry.readerForegroundVerified, entry.readerManualForegroundRequired)
 					entry.runtimeLease.Release()
