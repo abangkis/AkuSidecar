@@ -2,8 +2,14 @@ package engine
 
 import (
 	"strings"
+	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
+)
+
+const (
+	BridgeHeartbeatMaxAge    = 2 * time.Minute
+	BridgeHeartbeatClockSkew = 5 * time.Second
 )
 
 type BridgeStatus struct {

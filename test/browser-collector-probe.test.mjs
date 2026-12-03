@@ -30,7 +30,7 @@ test("actual UI ping and source probe do not queue requests or timeout notices f
   ]) {
     const messages = [], timers = [];
     const state = { bootstrap: { collectionRuntime: runtime, bridge: { compatible: true } }, sourceSessionProbeInFlight: false };
-    const context = vm.createContext({ state, browserCollectorProbeAllowed, endpoint: "http://localhost", window: { postMessage: value => messages.push(value), setTimeout: fn => timers.push(fn) }, renderSourceSessionReadiness() {} });
+    const context = vm.createContext({ state, browserCollectorProbeAllowed, endpoint: "http://localhost", window: { postMessage: value => messages.push(value), setTimeout: fn => timers.push(fn) }, renderSourceSessionReadiness() {}, refreshBridgeHealth() {}, refreshCaptureJournal() {} });
     vm.runInContext(ping + probe + "pingBridge(); requestSourceSessionReadiness();", context);
     assert.equal(messages.length, browserCollectorProbeAllowed(runtime) ? 2 : 0);
     assert.equal(timers.length, browserCollectorProbeAllowed(runtime) ? 1 : 0);

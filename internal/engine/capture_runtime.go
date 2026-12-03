@@ -964,7 +964,7 @@ func (e *Engine) facebookBrowserSourceReady() bool {
 		return false
 	}
 	receivedAt, err := time.Parse(time.RFC3339Nano, status.Actual.ReceivedAt)
-	if err != nil || time.Since(receivedAt) > 2*time.Minute || receivedAt.After(time.Now().Add(5*time.Second)) {
+	if err != nil || time.Since(receivedAt) > BridgeHeartbeatMaxAge || receivedAt.After(time.Now().Add(BridgeHeartbeatClockSkew)) {
 		return false
 	}
 	for _, source := range status.Actual.SourceAccess.Sources {

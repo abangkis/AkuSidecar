@@ -1,4 +1,4 @@
-import { bridgeCaptureBusy, bridgeRecoveryState, bridgeReloadVerified } from "./bridge-recovery-state.js";
+import { bridgeCaptureBusy, bridgeHeartbeatLabel, bridgeRecoveryState, bridgeReloadVerified } from "./bridge-recovery-state.js";
 import { browserCollectorProbeAllowed, collectionModeState } from "./collection-mode.js";
 import { failedSourceSessionObservations, sourceAccessReadinessState } from "./onboarding-source-readiness.js";
 import { nativePostWaitReason, syncNativePostAvailability } from "./native-post-availability.js";
@@ -8,6 +8,23 @@ export function createCaptureUi({
   $, BRIDGE_CONTEXT_RECOVERY_KEY, BRIDGE_CONTEXT_RECOVERY_WINDOW_MS, BRIDGE_TOKEN_RECOVERY_KEY, NATIVE_POST_OPEN_TIMEOUT_MS, SOURCE_SESSION_PROBE_TIMEOUT_MESSAGE, api, bridgeApi, bridgeSourceReadiness, endpoint, logNativePostTrace, getNativePointerTraces, getNativePostOpening, renderSourceSettingsValues, getRouteNativePost, schedulePassiveMediaEnrichment, setPill, showError, showNotice, sourceDescriptor, sourceDescriptors, state, syncRunButtons, updateOnboardingSummary, setNativePostOpening, refreshCaptureJournal, renderCaptureJournalBanner
 }) {
   let lastBridgeReturnRefreshAt = 0;
+  let healthReadPending = false;
+
+  async function refreshBridgeHealth() {
+    const bootstrap = state.bootstrap;
+    if (!bootstrap || healthReadPending || bootstrap.collectionRuntime?.effective === "headless" || bootstrap.collectionRuntime?.nativeReaderOnly) return;
+    const previous = bootstrap.bridge;
+    healthReadPending = true;
+    let bridge;
+    try {
+      ({ bridge } = await api("/api/bridge/health", { signal: AbortSignal.timeout(5000) }));
+    } catch {
+      bridge = { ...previous, connection: { phase: "unavailable" } };
+    } finally {
+      healthReadPending = false;
+    }
+    if (state.bootstrap === bootstrap && bootstrap.bridge === previous && !bootstrap.collectionRuntime?.nativeReaderOnly) renderBridge(bridge, true);
+  }
 
   function recoverInvalidatedBridgeContext(message) {
     if (!/Extension context invalidated/i.test(String(message ?? ""))) return false;
@@ -35,6 +52,7 @@ export function createCaptureUi({
   }
 
   function pingBridge() {
+    void refreshBridgeHealth();
     void refreshCaptureJournal();
     if (!browserCollectorProbeAllowed(state.bootstrap?.collectionRuntime)) return;
     window.postMessage({
@@ -316,10 +334,11 @@ export function createCaptureUi({
     }
   }
 
-  function renderBridge(bridge) {
+  function renderBridge(bridge, passive = false) {
     if (state.bootstrap) state.bootstrap.bridge = bridge;
     if (state.bootstrap?.collectionRuntime?.effective === "headless") {
       setPill("#bridge-status", "Headless collection ready", "ok");
+      $("#bridge-status").title = "";
       $("#bridge-reload").classList.add("hidden");
       syncRunButtons();
       return;
@@ -331,29 +350,35 @@ export function createCaptureUi({
     bridgeRecoveryButton.title = recovery.detail || "Reload AkuBridge";
     bridgeRecoveryButton.disabled = state.bridgeReloadInFlight === true || bridgeCaptureBusy(state.session);
     if (bridgeCaptureBusy(state.session)) bridgeRecoveryButton.title = "Wait for the active capture to finish before reloading AkuBridge.";
-    if (bridge?.compatible) {
+    const phase = bridge?.connection?.phase;
+    const missingContact = ["stale", "unverified", "unavailable"].includes(phase);
+    let label = "AkuBridge reconnecting";
+    let tone = "warning";
+    if (bridge?.compatible && !missingContact) {
       const readiness = bridgeSourceReadiness();
       const activeSources = state.bootstrap?.settings?.activeSources ?? [];
       const readySources = new Set(readiness.filter((source) => source.ready).map((source) => source.source));
       const readyActiveCount = activeSources.filter((source) => readySources.has(source)).length;
       if (!readiness.length) {
-        setPill("#bridge-status", "AkuBridge source access checking", "warning");
+        label = "AkuBridge source access checking";
       } else if (readyActiveCount === 0) {
-        setPill("#bridge-status", "AkuBridge source access needed", "warning");
+        label = "AkuBridge source access needed";
       } else if (readyActiveCount < activeSources.length) {
-        setPill("#bridge-status", `AkuBridge partial · ${readyActiveCount}/${activeSources.length} sources ready`, "warning");
+        label = `AkuBridge partial · ${readyActiveCount}/${activeSources.length} sources ready`;
       } else {
-        setPill("#bridge-status", `AkuBridge ${bridge.actual?.extensionVersion} ready`, "ok");
+        label = `AkuBridge ${bridge.actual?.extensionVersion} ready`;
+        tone = "ok";
       }
-      configureBackgroundBridge();
     } else if (bridge?.state === "incompatible") {
       const reasons = bridge.reasons?.join(", ");
-      setPill("#bridge-status", reasons ? `AkuBridge incompatible · ${reasons}` : "AkuBridge incompatible", "danger");
-    } else {
-      setPill("#bridge-status", "AkuBridge reconnecting", "warning");
+      label = reasons ? `AkuBridge incompatible · ${reasons}` : "AkuBridge incompatible";
+      tone = "danger";
     }
-    if (recovery.label) setPill("#bridge-status", recovery.label, "warning");
-    $("#bridge-status").title = recovery.detail;
+    setPill("#bridge-status", [recovery.label || label, bridgeHeartbeatLabel(bridge?.connection)].filter(Boolean).join(" · "), recovery.label ? "warning" : tone);
+    const lastContact = bridge?.actual?.receivedAt;
+    $("#bridge-status").title = [lastContact && `Last heartbeat received: ${lastContact}`, recovery.detail, ...(bridge?.warnings ?? []), ...(bridge?.reasons ?? [])].filter(Boolean).join("\n");
+    if (passive) return;
+    if (bridge?.compatible) configureBackgroundBridge();
     renderBrowserConnection();
     syncRunButtons();
     renderSourceSettingsValues(state.bootstrap?.settings);

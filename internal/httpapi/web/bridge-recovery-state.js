@@ -1,3 +1,14 @@
+export function bridgeHeartbeatLabel(connection) {
+  if (!connection) return "";
+  if (connection.phase === "waiting_for_heartbeat") return "Waiting for first heartbeat";
+  if (connection.phase === "bootstrap_accepted") return "Bootstrap accepted · waiting for heartbeat";
+  if (connection.phase === "unavailable") return "Health check unavailable";
+  if (!["fresh", "stale"].includes(connection.phase) || !Number.isFinite(connection.ageMs) || connection.ageMs < 0) return "Heartbeat age unknown";
+  const seconds = Math.floor(connection.ageMs / 1000);
+  const age = seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  return `${connection.phase === "stale" ? "Heartbeat overdue" : "Heartbeat"} · ${age} ago`;
+}
+
 // Compatibility permits work; parity tells the user which code is loaded.
 export function bridgeRecoveryState(bridge, development = false) {
   const keys = ["buildId", "runtimeRevision", "focusPolicyRevision"];

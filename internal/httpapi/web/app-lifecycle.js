@@ -220,7 +220,10 @@ export function createAppLifecycle({
       renderCollectionRuntime();
       renderSourceSessionReadiness();
       syncRunButtons();
-      if (response.collectionRuntime.effective === "headless") setPill("#bridge-status", "Headless collection ready", "ok");
+      if (response.collectionRuntime.effective === "headless") {
+        setPill("#bridge-status", "Headless collection ready", "ok");
+        $("#bridge-status").title = "";
+      }
     } catch {
       getXDailyControls().rejectRead(xDailyRead);
       getInstagramTrialControls().rejectRead(instagramRead);

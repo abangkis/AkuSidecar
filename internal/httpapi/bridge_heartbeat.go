@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
@@ -14,7 +15,7 @@ func (s *Server) bridgeHeartbeat(w http.ResponseWriter, r *http.Request) error {
 	// manufacture/refresh a capture-process heartbeat in split mode.
 	owner := r.Header.Get("X-Aku-Capture-Instance")
 	if s.splitCapture != nil && owner == "" {
-		return writeJSON(w, http.StatusAccepted, map[string]any{"heartbeatOutcome": "status_only", "instanceEpoch": s.engine.Epoch(), "bridge": s.engine.BridgeStatus()})
+		return writeJSON(w, http.StatusAccepted, map[string]any{"heartbeatOutcome": "status_only", "instanceEpoch": s.engine.Epoch(), "bridge": s.bridgeStatusAt(time.Now())})
 	}
 	if owner != "" && (s.splitCapture == nil || !s.splitCapture.authorized(r)) {
 		return apiError{Status: http.StatusConflict, Code: "capture_instance_mismatch", Message: "Capture owner changed."}
@@ -39,9 +40,9 @@ func (s *Server) bridgeHeartbeat(w http.ResponseWriter, r *http.Request) error {
 	}
 	status := s.engine.RecordHeartbeat(body.Capabilities)
 	s.captureStartup.Heartbeat()
-	return writeJSON(w, http.StatusAccepted, map[string]any{"heartbeatOutcome": "recorded", "instanceEpoch": s.engine.Epoch(), "bridge": status})
+	return writeJSON(w, http.StatusAccepted, map[string]any{"heartbeatOutcome": "recorded", "instanceEpoch": s.engine.Epoch(), "bridge": projectBridgeConnection(status, false, time.Now())})
 }
 
 func (s *Server) bridgeHealth(w http.ResponseWriter, r *http.Request) error {
-	return writeJSON(w, http.StatusOK, map[string]any{"bridge": s.engine.BridgeStatus()})
+	return writeJSON(w, http.StatusOK, map[string]any{"bridge": s.bridgeStatusAt(time.Now())})
 }

@@ -4,7 +4,61 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/abangkis/AkuSidecar/internal/engine"
 )
+
+func TestBridgeHealthAgesAndRecoversWithCurrentOwner(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s, token := splitTestServer(t)
+		post := func(path, owner, body string, want int) {
+			t.Helper()
+			if got := ownerGuardRequest(s, token, owner, "POST", path, body).Code; got != want {
+				t.Fatalf("%s: status %d, want %d", path, got, want)
+			}
+		}
+		health := func(phase, state string, ageMS int64, compatible bool) {
+			t.Helper()
+			r := ownerGuardRequest(s, "", "", "GET", "/api/bridge/health", "")
+			var reply struct{ Bridge observedBridgeStatus }
+			if err := json.Unmarshal(r.Body.Bytes(), &reply); err != nil || r.Code != 200 {
+				t.Fatalf("health response %d: %v", r.Code, err)
+			}
+			b := reply.Bridge
+			if b.Connection.Phase != phase || b.State != state || b.Compatible != compatible {
+				t.Fatalf("phase=%s state=%s compatible=%t", b.Connection.Phase, b.State, b.Compatible)
+			}
+			if ageMS < 0 && b.Connection.AgeMS != nil || ageMS >= 0 && (b.Connection.AgeMS == nil || *b.Connection.AgeMS != ageMS) {
+				t.Fatalf("%s: expected age %d, got %v", phase, ageMS, b.Connection.AgeMS)
+			}
+		}
+		const path = "/api/bridge/heartbeat"
+		old := s.splitCapture.key
+		health("waiting_for_heartbeat", "reconnecting", -1, false)
+		post("/api/bridge/split-capture/bootstrap", old, "{}", 200)
+		health("bootstrap_accepted", "reconnecting", -1, false)
+		body, err := json.Marshal(map[string]any{"capabilities": engine.ExpectedHeartbeat()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		post(path, old, string(body), 202)
+		health("fresh", "healthy", 0, true)
+		time.Sleep(2 * time.Minute)
+		health("fresh", "healthy", 120000, true)
+		time.Sleep(time.Millisecond)
+		post(path, "", "{}", 202)
+		health("stale", "reconnecting", 120001, true)
+		if err := s.RotateSplitCapture(); err != nil {
+			t.Fatal(err)
+		}
+		post(path, old, string(body), 409)
+		health("waiting_for_heartbeat", "reconnecting", -1, false)
+		post(path, s.splitCapture.key, string(body), 202)
+		health("fresh", "healthy", 0, true)
+	})
+}
 
 func TestHeartbeatReceiptTracksCurrentCaptureOwner(t *testing.T) {
 	s, token := splitTestServer(t)

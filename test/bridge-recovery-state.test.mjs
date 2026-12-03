@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import { bridgeRecoveryState, bridgeReloadVerified, bridgeCaptureBusy } from "../internal/httpapi/web/bridge-recovery-state.js";
+import { bridgeRecoveryState, bridgeReloadVerified, bridgeCaptureBusy, bridgeHeartbeatLabel } from "../internal/httpapi/web/bridge-recovery-state.js";
 
 const identity = { runtimeRevision: "source-adapters-v116", buildId: "aku-bridge-0.9.2-source-adapters-v116", focusPolicyRevision: "quiet-containment-only-v2", captureSurfacePolicy: { schema: "aku.surface-policy.v1", fingerprint: "a".repeat(64) } };
 const healthy = () => ({ state: "ready", compatible: true, expected: { ...identity }, actual: { ...identity, extensionVersion: "0.9.2" } });
@@ -24,7 +24,7 @@ function fixture(health = healthy(), action = {}) {
   const requests = [];
   const uiTimers = [];
   const state = { bootstrap: { deployment: { mode: "development" }, settings: { activeSources: ["x"] } } };
-  const context = { state, bridgeRecoveryState, bridgeReloadVerified, bridgeCaptureBusy, $: element,
+  const context = { state, bridgeRecoveryState, bridgeReloadVerified, bridgeCaptureBusy, bridgeHeartbeatLabel, $: element,
     bridgeSourceReadiness: () => [{ source: "x", ready: true }],
     setPill: (id, text, tone) => { element(id).textContent = text; element(id).tone = tone; },
     configureBackgroundBridge() {}, renderBrowserConnection() {}, syncRunButtons() {}, renderSourceSettingsValues() {}, updateOnboardingSummary() {}, schedulePassiveMediaEnrichment() {},
