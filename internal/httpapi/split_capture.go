@@ -132,6 +132,8 @@ type splitCaptureTransport struct {
 	wake                    chan struct{}
 	hostWake                chan struct{}
 	hostWakeStreams         int
+	hostRecoveryGranted     bool
+	hostBootstrapped        bool
 	done                    chan struct{}
 	prepareReader           func(context.Context, string) (func(context.Context) error, error)
 	prepareBrokerReader     func(context.Context, string) (readerbroker.Target, func(context.Context) error, error)
@@ -669,6 +671,7 @@ func (s *Server) RotateSplitCapture() error {
 	}
 	t.actions = nil
 	t.key = hex.EncodeToString(secret[:])
+	t.hostRecoveryGranted, t.hostBootstrapped = false, false
 	s.captureStartup.Retire()
 	t.prepareReader, t.prepareBrokerReader, t.prepareSourceWindow = nil, nil, nil
 	t.directReader, t.directReaderReadiness = nil, nil
@@ -819,6 +822,9 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 	if p == "/api/bridge/split-capture/startup-sample" && r.Method == http.MethodPost {
 		return s.captureStartupSample(w, r)
 	}
+	if p == "/api/bridge/split-capture/host-recovery" && r.Method == http.MethodPost {
+		return s.captureHostRecovery(w, r)
+	}
 	if p == "/api/bridge/split-capture/wake" && r.Method == http.MethodGet {
 		return t.serveHostWake(w, r)
 	}
@@ -846,6 +852,7 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 			return apiError{Status: 403, Code: "capture_instance_mismatch", Message: "Capture bootstrap rejected."}
 		}
 		t.sourceTrackingSupported = capability.SourceWindowLifetime == 1
+		t.hostBootstrapped = true
 		t.hostCloseSupported = capability.CaptureHostClose == 1
 		t.hostOnlySupported = capability.CaptureHostOnlyRetirement == 1 && capability.CaptureHostClose == 1
 		hostOnlySupported := t.hostOnlySupported
@@ -1454,6 +1461,10 @@ func (s *Server) serveSplitCaptureAsset(w http.ResponseWriter, r *http.Request) 
 		w.Header().Set("Content-Type", "application/javascript")
 		_, _ = w.Write(splitUIBridge)
 		return true
+	case "/split-capture-recovery.js":
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		_, _ = w.Write(captureRecoveryScript)
+		return true
 	case "/split-capture-startup.js":
 		if s.captureStartup == nil {
 			http.NotFound(w, r)
@@ -1464,9 +1475,9 @@ func (s *Server) serveSplitCaptureAsset(w http.ResponseWriter, r *http.Request) 
 		return true
 	case "/split-capture-host":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		script := ""
+		script := `<script defer src="/split-capture-recovery.js"></script>`
 		if number := s.captureStartup.HostServed(); number != 0 {
-			script = `<script defer src="/split-capture-startup.js" data-document="` + strconv.Itoa(number) + `"></script>`
+			script += `<script defer src="/split-capture-startup.js" data-document="` + strconv.Itoa(number) + `"></script>`
 		}
 		_, _ = io.WriteString(w, `<!doctype html><html><head><title>AkuBrowser capture host</title>`+script+`</head><body><h1>Experimental capture host</h1><p id="split-capture-status" role="status">Waiting for the capture extension. If this message remains, update or reload AkuBridge in this capture profile, then restart AkuBrowser.</p><p>This separate Windows browser owns your source sign-ins. Keep this minimized window open while AkuBrowser runs. Closing its last window stops the app. Source permission and sign-in windows open here only when requested.</p></body></html>`)
 		return true
