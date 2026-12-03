@@ -12,8 +12,12 @@ func (s *Server) bridgeHeartbeat(w http.ResponseWriter, r *http.Request) error {
 	}
 	// The UI's legacy handshake may read capture readiness but cannot
 	// manufacture/refresh a capture-process heartbeat in split mode.
-	if s.splitCapture != nil && !s.splitCapture.authorized(r) {
-		return writeJSON(w, http.StatusAccepted, map[string]any{"instanceEpoch": s.engine.Epoch(), "bridge": s.engine.BridgeStatus()})
+	owner := r.Header.Get("X-Aku-Capture-Instance")
+	if s.splitCapture != nil && owner == "" {
+		return writeJSON(w, http.StatusAccepted, map[string]any{"heartbeatOutcome": "status_only", "instanceEpoch": s.engine.Epoch(), "bridge": s.engine.BridgeStatus()})
+	}
+	if owner != "" && (s.splitCapture == nil || !s.splitCapture.authorized(r)) {
+		return apiError{Status: http.StatusConflict, Code: "capture_instance_mismatch", Message: "Capture owner changed."}
 	}
 	var body struct {
 		Capabilities domain.BridgeHeartbeat `json:"capabilities"`
@@ -29,13 +33,13 @@ func (s *Server) bridgeHeartbeat(w http.ResponseWriter, r *http.Request) error {
 	if s.splitCapture != nil {
 		s.splitCapture.mu.Lock()
 		defer s.splitCapture.mu.Unlock()
-		if s.splitCapture.key != r.Header.Get("X-Aku-Capture-Instance") {
+		if s.splitCapture.closed || s.splitCapture.key != owner {
 			return apiError{Status: 409, Code: "capture_instance_mismatch", Message: "Capture owner changed."}
 		}
 	}
 	status := s.engine.RecordHeartbeat(body.Capabilities)
 	s.captureStartup.Heartbeat()
-	return writeJSON(w, http.StatusAccepted, map[string]any{"instanceEpoch": s.engine.Epoch(), "bridge": status})
+	return writeJSON(w, http.StatusAccepted, map[string]any{"heartbeatOutcome": "recorded", "instanceEpoch": s.engine.Epoch(), "bridge": status})
 }
 
 func (s *Server) bridgeHealth(w http.ResponseWriter, r *http.Request) error {
