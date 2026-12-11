@@ -32,7 +32,7 @@ func TestBatchBehaviorChallengeStopsXUntilExplicitRecovery(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer otherDone()
-	failed, err := e.FailCommand(ctx, command.ID, run.ID, classifyCollectorFailure(&workerprotocol.CaptureError{Code: "challenge_required", Message: "raw secret must not persist"}, collection.BackendHeadless))
+	failed, err := e.FailCommand(ctx, command.ID, run.ID, collection.ClassifyFailure(&workerprotocol.CaptureError{Code: "challenge_required", Message: "raw secret must not persist"}, collection.BackendHeadless, nil))
 	if err != nil || failed.Error == nil || failed.Error.Retryable || failed.Error.Message != domain.XChallengeMessage {
 		t.Fatalf("failed=%+v err=%v", failed, err)
 	}
@@ -65,7 +65,7 @@ func TestBatchBehaviorChallengeStopsXUntilExplicitRecovery(t *testing.T) {
 func TestBatchBehaviorCollectorConversionPreservesChallengeAuthority(t *testing.T) {
 	for _, collector := range []string{collection.BackendHeadless, collection.BackendQuiet} {
 		for _, code := range []string{"challenge_required", "challenge_detected"} {
-			failure := classifyCollectorFailure(&workerprotocol.CaptureError{Code: code, Message: "safe fixture"}, collector)
+			failure := collection.ClassifyFailure(&workerprotocol.CaptureError{Code: code, Message: "safe fixture"}, collector, nil)
 			if !domain.IsAccessChallenge(failure.Code) || failure.Retryable {
 				t.Fatalf("%s lost challenge authority: %+v", collector, failure)
 			}

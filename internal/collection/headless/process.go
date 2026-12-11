@@ -172,7 +172,7 @@ func (p *Process) call(ctx context.Context, request map[string]any) (json.RawMes
 			return nil, p.protocolFailure("headless response ownership mismatch")
 		}
 		if request["includeBrowserLifecycle"] == true && ctx.Err() == nil {
-			if evidence := browserLifecycleFromContext(ctx); evidence != nil {
+			if evidence := workerprotocol.BrowserLifecycleFromContext(ctx); evidence != nil {
 				*evidence = parseBrowserLifecycle(value.BrowserLifecycle)
 			}
 		}
@@ -226,8 +226,8 @@ func (p *Process) protocolFailure(message string) error {
 }
 func (p *Process) Capture(ctx context.Context, source domain.Source, payload map[string]any) (domain.Observation, error) {
 	request := map[string]any{"type": "capture", "source": source, "payload": payload}
-	if evidence := browserLifecycleFromContext(ctx); evidence != nil {
-		*evidence = BrowserLifecycle{}
+	if evidence := workerprotocol.BrowserLifecycleFromContext(ctx); evidence != nil {
+		*evidence = workerprotocol.BrowserLifecycle{}
 		request["includeBrowserLifecycle"] = true
 	}
 	raw, err := p.call(ctx, request)

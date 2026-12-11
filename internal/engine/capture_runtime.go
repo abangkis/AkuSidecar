@@ -9,7 +9,6 @@ import (
 
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
 	"github.com/abangkis/AkuSidecar/internal/collection"
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
 	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
@@ -319,11 +318,11 @@ func (e *Engine) StartHeadlessCollection(ctx context.Context) {
 					return
 				}
 				captureCtx := ctx
-				var lifecycle *headless.BrowserLifecycle
+				var lifecycle *workerprotocol.BrowserLifecycle
 				if collector == collection.BackendHeadless && run.Source == domain.SourceX {
 					if trigger, readErr := e.store.SessionUpdateTrigger(ctx, run.SessionID); readErr == nil && trigger == domain.UpdateTriggerScheduler {
-						lifecycle = &headless.BrowserLifecycle{}
-						captureCtx = headless.ObserveBrowserLifecycle(ctx, lifecycle)
+						lifecycle = &workerprotocol.BrowserLifecycle{}
+						captureCtx = workerprotocol.ObserveBrowserLifecycle(ctx, lifecycle)
 					}
 				}
 				observation, err := e.captureForCollector(captureCtx, run.Source, command.Payload, collector)
@@ -344,7 +343,7 @@ func (e *Engine) StartHeadlessCollection(ctx context.Context) {
 	}()
 }
 
-func (e *Engine) reportScheduledBrowserLifecycle(runID, commandID string, lifecycle headless.BrowserLifecycle) {
+func (e *Engine) reportScheduledBrowserLifecycle(runID, commandID string, lifecycle workerprotocol.BrowserLifecycle) {
 	runID, commandID = operational.OpaqueID(runID), operational.OpaqueID(commandID)
 	if runID == "" || commandID == "" {
 		return
@@ -1288,18 +1287,20 @@ func (e *Engine) ownedCapturePayload(run domain.Run, leaseID string, settings do
 	return payload, nil
 }
 
-func classifyCollectorFailure(err error, collector string) domain.Failure {
-	return collection.ClassifyFailure(err, collector, headless.EnrichCaptureFailure)
+// SetHeadlessFailureEnricher binds optional Headless diagnostics during startup,
+// before the engine begins processing commands.
+func (e *Engine) SetHeadlessFailureEnricher(enrich collection.FailureEnricher) {
+	e.enrichHeadlessFailure = enrich
 }
 
 func (e *Engine) classifyCaptureFailure(err error, collector string, source domain.Source, id string) domain.Failure {
-	failure := classifyCollectorFailure(err, collector)
+	failure := collection.ClassifyFailure(err, collector, e.enrichHeadlessFailure)
 	// Worker codes may come from external processes. Log only recognized outcomes.
 	code := strings.TrimPrefix(strings.TrimPrefix(failure.Code, "headless_"), "quiet_")
 	switch code {
 	case "capture_failed", "empty_verified", "source_access_revoked", "browser_error", "bootstrap_missing":
 	default:
-		if !headless.KnownWorkerReason(code) {
+		if !collection.KnownWorkerReason(code) {
 			code = "other"
 		}
 	}

@@ -3,14 +3,13 @@ package headless
 import (
 	"bytes"
 	"context"
-	_ "embed"
 	"encoding/json"
 	"io"
 	"log"
 	"regexp"
-	"slices"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/collection"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	d "github.com/abangkis/ai4u-diagnostics-go/pkg/diagnostics"
 )
@@ -21,20 +20,6 @@ const (
 )
 
 var browserLifecycleIDPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
-
-//go:embed worker/diagnostic-reasons.json
-var reasonCatalog []byte
-
-var workerReasons = func() []string {
-	var reasons []string
-	if err := json.Unmarshal(reasonCatalog, &reasons); err != nil {
-		panic(err) // Invalid embedded build asset.
-	}
-	return reasons
-}()
-
-// KnownWorkerReason reports whether a worker-supplied reason is safe to emit.
-func KnownWorkerReason(reason string) bool { return slices.Contains(workerReasons, reason) }
 
 type workerEvent struct {
 	Operation          string  `json:"operation"`
@@ -157,7 +142,7 @@ func (w *workerLines) forwardLine() {
 			return
 		}
 	case "error":
-		if e.Reason != "worker_error" && !KnownWorkerReason(e.Reason) {
+		if e.Reason != "worker_error" && !collection.KnownWorkerReason(e.Reason) {
 			return
 		}
 	default:

@@ -219,6 +219,7 @@ func main() {
 	}
 	eventRuntime := semanticengine.New(state, eventResolver)
 	runtime := engine.New(state, provider, cfg, logger, eventRuntime)
+	runtime.SetHeadlessFailureEnricher(headless.EnrichCaptureFailure)
 	if options.DevGLMPlanningShadow {
 		shadow, shadowErr := reasoning.NewGLMPlanningShadow(cfg)
 		if shadowErr != nil {

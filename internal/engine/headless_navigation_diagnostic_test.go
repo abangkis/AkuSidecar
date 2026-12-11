@@ -217,6 +217,7 @@ await runWorker({
 		t.Run(scenario.name, func(t *testing.T) {
 			e, state := singleSourceEngine(t, nil)
 			manager := attachTestCapture(t, e)
+			e.SetHeadlessFailureEnricher(headless.EnrichCaptureFailure)
 			e.AttachCollectionCoordinator(collection.NewCoordinator(manager, nil, func() error { return nil }))
 			settings, err := e.Settings(ctx)
 			if err != nil {
@@ -249,7 +250,7 @@ await runWorker({
 			if err == nil {
 				t.Fatal("expected a capture failure")
 			}
-			if _, err := e.FailCommand(ctx, command.ID, run.ID, classifyCollectorFailure(err, collection.BackendHeadless)); err != nil {
+			if _, err := e.FailCommand(ctx, command.ID, run.ID, e.classifyCaptureFailure(err, collection.BackendHeadless, run.Source, run.ID)); err != nil {
 				t.Fatal(err)
 			}
 			stored, err := state.GetRun(ctx, run.ID)

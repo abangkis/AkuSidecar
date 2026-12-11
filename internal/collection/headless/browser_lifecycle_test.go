@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -48,8 +49,8 @@ func TestCaptureLifecycleIgnoresMissingStaleAndLateEvidence(t *testing.T) {
 			}
 			p := &Process{input: input, replies: make(chan reply, 1)}
 			p.replies <- reply{ID: 1, OK: true, Result: json.RawMessage(`{"source":"x"}`), BrowserLifecycle: scenario.raw}
-			evidence := BrowserLifecycle{State: "warm_reuse", ID: previous}
-			observation, err := p.Capture(ObserveBrowserLifecycle(ctx, &evidence), domain.SourceX, nil)
+			evidence := workerprotocol.BrowserLifecycle{State: "warm_reuse", ID: previous}
+			observation, err := p.Capture(workerprotocol.ObserveBrowserLifecycle(ctx, &evidence), domain.SourceX, nil)
 			if err != nil || observation.Source != domain.SourceX {
 				t.Fatalf("capture behavior changed: source=%q err=%v", observation.Source, err)
 			}

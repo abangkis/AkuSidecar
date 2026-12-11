@@ -69,6 +69,7 @@ type Engine struct {
 	browserRecaptureDispatchRunning          map[string]bool
 	browserRecaptureDispatchStarted          map[string]bool
 	browserRecaptureDispatchConfirmed        map[string]bool
+	enrichHeadlessFailure                    collection.FailureEnricher
 	collectionRuntime                        *collection.Coordinator
 	fixtureAdmission                         *fixtureAdmissionGate
 	developmentSources                       map[domain.Source]bool

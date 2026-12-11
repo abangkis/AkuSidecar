@@ -64,7 +64,7 @@ func TestUnavailableQuietWorkerDoesNotOwnNewCommandsOrChangePinnedRoute(t *testi
 func TestUnavailableNativeTargetDoesNotAutomaticallyRetry(t *testing.T) {
 	err := &workerprotocol.CaptureError{Code: "target_unavailable", Message: "Facebook reports this post is unavailable in the current session"}
 	for _, backend := range []string{collection.BackendHeadless, collection.BackendQuiet} {
-		failure := classifyCollectorFailure(err, backend)
+		failure := collection.ClassifyFailure(err, backend, nil)
 		if failure.Retryable || failure.Stage != "capture" || failure.Message != err.Error() {
 			t.Fatalf("target failure lost its scoped non-retryable outcome: %+v", failure)
 		}
@@ -221,7 +221,7 @@ func TestQuietCollectorRevocationPreventsRunAndMediaCapture(t *testing.T) {
 		if route, err := store.CaptureCollector(payload); err != nil || route != collection.BackendQuiet {
 			t.Fatalf("revocation changed route: %s %v", route, err)
 		}
-		if result := classifyCollectorFailure(err, collection.BackendQuiet); result.Retryable || result.Code != "quiet_source_access_revoked" {
+		if result := collection.ClassifyFailure(err, collection.BackendQuiet, nil); result.Retryable || result.Code != "quiet_source_access_revoked" {
 			t.Fatalf("revocation failure=%+v", result)
 		}
 	}
