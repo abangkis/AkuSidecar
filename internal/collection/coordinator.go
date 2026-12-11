@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -79,7 +78,8 @@ type Coordinator struct {
 	launch                    func(context.Context, string, uint64) (captureruntime.Process, error)
 	validate                  func() error
 	readiness                 func() error
-	headless                  *headless.Process
+	headlessCollector         CaptureBackend
+	headlessGeneration        uint64
 	browserCollector          CaptureBackend
 	browserGeneration         uint64
 	failure                   string
@@ -397,7 +397,11 @@ func (c *Coordinator) reconcile(parent context.Context) {
 		process, err := c.launch(ctx, launchMode, generation)
 		if err == nil {
 			c.mu.Lock()
-			c.headless, _ = process.(*headless.Process)
+			c.headlessCollector = nil
+			if launchMode == BackendHeadless {
+				c.headlessCollector, _ = process.(CaptureBackend)
+				c.headlessGeneration = generation
+			}
 			c.nativeReaderGeneration = 0
 			c.nativeReaderSince = time.Time{}
 			if launchMode == "native_reader" {
@@ -593,8 +597,8 @@ func (c *Coordinator) Capture(ctx context.Context, source domain.Source, payload
 	c.mu.Lock()
 	s := c.owner.Snapshot()
 	var process CaptureBackend
-	if s.State == captureruntime.Ready && s.Driver == "headless" && c.headless != nil {
-		process = c.headless
+	if s.State == captureruntime.Ready && s.Driver == BackendHeadless && c.headlessGeneration == s.Generation && c.headlessCollector != nil {
+		process = c.headlessCollector
 	} else if s.State == captureruntime.Ready && s.Driver == "headless" && (c.fixtureHooks != nil || concurrent != nil) && c.fixtureHeadlessGeneration == s.Generation {
 		process = c.fixtureHeadless
 	} else if s.State == captureruntime.Ready && s.Driver == "browser" && c.browserGeneration == s.Generation && (source == "x" || source == "facebook") {
