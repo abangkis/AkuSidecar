@@ -17,6 +17,7 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/appshell"
 	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/resourcelifecycle"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -173,7 +174,7 @@ func (p *Process) call(ctx context.Context, request map[string]any) (json.RawMes
 		}
 		if request["includeBrowserLifecycle"] == true && ctx.Err() == nil {
 			if evidence := workerprotocol.BrowserLifecycleFromContext(ctx); evidence != nil {
-				*evidence = parseBrowserLifecycle(value.BrowserLifecycle)
+				*evidence = resourcelifecycle.Parse(value.BrowserLifecycle)
 			}
 		}
 		if !value.OK {

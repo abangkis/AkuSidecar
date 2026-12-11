@@ -6,7 +6,7 @@ import (
 	"slices"
 )
 
-//go:embed headless/worker/diagnostic-reasons.json
+//go:embed diagnostic-reasons.json
 var reasonCatalog []byte
 
 var workerReasons = func() []string {

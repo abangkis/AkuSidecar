@@ -12,6 +12,18 @@ import {verifySharedDiagnosticCore} from './build-x-native-owner.mjs';
 const bridge=new URL('../../AkuBridge/diagnostics/',import.meta.url);
 const sources=['state-core.js','recorder.js','bridge-contract.js','chrome-transport.js'].map(name=>readFileSync(new URL(name,bridge),'utf8'));
 const plain=value=>JSON.parse(JSON.stringify(value));
+test('the standalone worker ships the shared diagnostic modules and reason catalog', () => {
+  const internal = new URL('../internal/', import.meta.url);
+  const worker = new URL('collection/headless/worker/', internal);
+  for (const [source, shipped] of [
+    ['diagnostics/eventstream/diagnostic-stream.mjs', 'diagnostic-stream.mjs'],
+    ['diagnostics/resourcelifecycle/resource-lifecycle.mjs', 'resource-lifecycle.mjs'],
+    ['collection/diagnostic-reasons.json', 'diagnostic-reasons.json'],
+  ]) {
+    assert.deepEqual(readFileSync(new URL(shipped, worker)), readFileSync(new URL(source, internal)), shipped);
+  }
+});
+
 test('UI and Headless ship the same core and recorder as AkuBridge', () => {
   for (const [canonical, packaged] of [['state-core.js', 'diagnostic-state-core.js'], ['recorder.js', 'diagnostic-recorder.js']]) {
     const expected = readFileSync(new URL(canonical, bridge));

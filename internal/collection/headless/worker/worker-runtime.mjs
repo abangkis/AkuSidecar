@@ -1,9 +1,10 @@
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import { resolve, dirname } from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
+import { createResourceLifecycle } from './resource-lifecycle.mjs';
 import { createWorkerDiagnostics } from './worker-diagnostics.mjs';
 import { createBorrowedChrome, createBorrowedRPC } from './borrowed.mjs';
 import { capture } from './capture.mjs';
@@ -96,7 +97,7 @@ export async function loadSourceAssets(bridgePath, source, entryModules) {
       if (error?.code !== 'ENOENT') throw error;
     }
   }
-  const workerModules = ['capture-primitives.mjs', 'capture.mjs', 'borrowed.mjs', 'observation.mjs', 'linkedin-recovery-diagnostics.mjs', 'provenance.mjs', 'quote-navigation.mjs', 'structured-media.mjs', 'additional-source-media.mjs', 'photo-recapture.mjs', 'x-text-recovery.mjs', 'x-passive-evidence.mjs', 'headless-freshness.mjs', 'source-freshness-contract.mjs', 'worker-runtime.mjs', 'worker-diagnostics.mjs', ...entryModules, 'package.json']
+  const workerModules = ['capture-primitives.mjs', 'capture.mjs', 'borrowed.mjs', 'observation.mjs', 'linkedin-recovery-diagnostics.mjs', 'provenance.mjs', 'quote-navigation.mjs', 'structured-media.mjs', 'additional-source-media.mjs', 'photo-recapture.mjs', 'x-text-recovery.mjs', 'x-passive-evidence.mjs', 'headless-freshness.mjs', 'source-freshness-contract.mjs', 'worker-runtime.mjs', 'worker-diagnostics.mjs', 'diagnostic-stream.mjs', 'resource-lifecycle.mjs', ...entryModules, 'package.json']
     .map(name => ({ relative: `worker/${name}`, path: resolve(root, name), execute: false }));
   const assets = [];
   if (source === 'x') {
@@ -179,8 +180,7 @@ export async function runWorkerProtocol({
     ? Math.max(1, Math.min(GLOBAL_RPC_IDLE_TIMEOUT_MS, Math.trunc(idleTimeoutMs)))
     : GLOBAL_RPC_IDLE_TIMEOUT_MS;
   let browser = null;
-  let browserLifecycleID;
-  let retiredIdleLifecycleID;
+  const lifecycle = createResourceLifecycle();
   let assetsBySource = null;
   let launchOptions = null;
   let initialized = false;
@@ -235,11 +235,11 @@ export async function runWorkerProtocol({
       }
       idleCloseQueued = true;
       queued = queued.then(async () => {
-        const retiringLifecycleID = browserLifecycleID;
+        const retiringLifecycleID = lifecycle.current;
         try {
           if (browser && ownedBackend && !idleHeld && !shuttingDown && !inputEnded && pendingRequests === 0) {
             await closeBrowser();
-            retiredIdleLifecycleID = retiringLifecycleID;
+            lifecycle.retired(retiringLifecycleID);
             reportIdleRelease(retiringLifecycleID, true);
           }
         } catch (error) {
@@ -258,7 +258,7 @@ export async function runWorkerProtocol({
     if (!browser) return;
     const closing = browser;
     browser = null;
-    browserLifecycleID = undefined;
+    lifecycle.detached();
     try {
       await closing.close();
     } catch (error) {
@@ -274,8 +274,7 @@ export async function runWorkerProtocol({
       if (error?.code === 'owned_chrome_cleanup_failed') cleanupUnverified = true;
       throw error;
     }
-    try { browserLifecycleID = randomUUID(); }
-    catch { browserLifecycleID = undefined; }
+    lifecycle.opened();
     return owned;
   };
   const ensureBrowser = async () => {
@@ -362,12 +361,10 @@ export async function runWorkerProtocol({
       }
       if (request.type === 'capture') {
         const reuse = browser !== null;
-        const previousID = retiredIdleLifecycleID;
         const activeBrowser = await ensureBrowser();
-        retiredIdleLifecycleID = undefined;
-        if (ownedBackend && request.includeBrowserLifecycle === true && browserLifecycleID) {
-          if (reuse) browserLifecycle = { state: 'warm_reuse', id: browserLifecycleID };
-          else if (previousID) browserLifecycle = { state: 'cold_resume', id: browserLifecycleID, previousId: previousID };
+        if (ownedBackend) {
+          const acquired = lifecycle.acquired(reuse);
+          if (request.includeBrowserLifecycle === true) browserLifecycle = acquired;
         }
         const result = await captureImpl(activeBrowser, assetsBySource, request.source, request.payload);
         const response = responseFor(id, true, result);

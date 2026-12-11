@@ -9,6 +9,8 @@ owning the product contracts, collection authority, transport, and presentation.
 | `snapshot` | Single latest value with copy-on-save/copy-on-read and concurrency control | Reusable candidate; the value supplies its deep-clone operation |
 | `observability` | AkuSidecar instrumentation vocabulary and adapter over the published telemetry runtime | Product adapter; composition-root lifecycle and explicit export configuration |
 | `operational` | One JSON observation per application, engine or HTTP log site | Product-owned projection with AI4UDiagnostics operation, phase and duration types |
+| `eventstream` | Bounded line framing, nonblocking queue submission and per-stream output budgets | Consumers supply the decoder, budget and sink. The Node stream accepts the shared recorder factory. |
+| `resourcelifecycle` | Validate resource IDs and reuse or resumption evidence | Shared by capture RPC decoding, worker stderr and activity logging. |
 | `capturestartup` | First split-owner launch, navigation, bootstrap, heartbeat and two document samples | Development supervisor log using `recording` and AI4UDiagnostics elapsed-time projection |
 | `captureactivity` | Chrome process launches, owner transition timing and individual HTTP polls | Local supervisor log using the same recorder and elapsed-time projection |
 | `timeline` | Closed browser-performance report schema, numeric/shape validation, cloning, and latest-report composition | AkuBrowser adapter; stage names, bounds, UTC receipt time and privacy policy stay here |
@@ -16,6 +18,8 @@ owning the product contracts, collection authority, transport, and presentation.
 | `xreply` | Closed candidate outcomes and exact-observation binding using the AI4UDiagnostics count policy | AkuBrowser adapter; persisted with source observations |
 | `linkedinrecovery` | Closed projection of LinkedIn surface inspection using the AI4UDiagnostics count policy | Optional observation coverage; independent of capture admission |
 | `nativecapture` | Existing bounded platform-specific native-window observations and classification | AkuBrowser/Windows adapter; process classification and capture lifecycle stay here |
+
+The standalone worker bundles both shared Node modules and the collection-owned reason catalog. Edit their canonical sources in `eventstream`, `resourcelifecycle` or `internal/collection` and sync the corresponding worker copies. The shared diagnostic recorder parity test checks their bytes.
 
 `recording` uses the generic values from AI4UDiagnostics. The internal `snapshot`
 package depends only on Go synchronization and its clone contract. AkuSidecar

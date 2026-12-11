@@ -1,4 +1,4 @@
-package headless
+package workerdiagnostics
 
 import (
 	"bytes"
@@ -15,7 +15,7 @@ const validWorkerLine = `{"operation":"headless_worker","phase":"request_failed"
 
 func TestWorkerDiagnosticFramingAndFiltering(t *testing.T) {
 	events := make(chan workerEvent, 2)
-	stream := &workerLines{events: events}
+	stream := workerStream(events, false)
 	for _, invalid := range []string{
 		"private text", "{", strings.Replace(validWorkerLine, "headless_worker", "elsewhere", 1),
 		strings.Replace(validWorkerLine, "request_failed", "private phase", 1), strings.Replace(validWorkerLine, "invalid_json", "private reason", 1),
@@ -41,10 +41,6 @@ func TestWorkerDiagnosticFramingAndFiltering(t *testing.T) {
 	if len(events) != cap(events) {
 		t.Fatal("bounded queue should be full")
 	}
-	io.WriteString(stream, validWorkerLine)
-	if len(stream.line) > maxDiagnosticLine {
-		t.Fatal("unbounded partial line")
-	}
 }
 
 func TestIdleReleaseDiagnosticOnlyAcceptsOwnedBrowserLifecycle(t *testing.T) {
@@ -52,8 +48,8 @@ func TestIdleReleaseDiagnosticOnlyAcceptsOwnedBrowserLifecycle(t *testing.T) {
 	verified := "{\"operation\":\"headless_worker\",\"phase\":\"idle_close\",\"level\":\"info\",\"sequence\":1,\"browser_lifecycle_id\":\"" + lifecycleID + "\",\"ignored\":\"private\"}"
 	failed := "{\"operation\":\"headless_worker\",\"phase\":\"idle_close\",\"level\":\"error\",\"sequence\":2,\"browser_lifecycle_id\":\"" + lifecycleID + "\",\"reason\":\"owned_chrome_cleanup_failed\"}"
 	buffer := make(chan workerEvent, 2)
-	owned := &workerLines{events: buffer, ownedBrowser: true}
-	quiet := &workerLines{events: buffer}
+	owned := workerStream(buffer, true)
+	quiet := workerStream(buffer, false)
 	io.WriteString(quiet, verified+"\n"+failed+"\n")
 	for _, invalid := range []string{
 		strings.Replace(verified, lifecycleID, "private-browser-identifier", 1),

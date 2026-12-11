@@ -10,6 +10,7 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
 	"github.com/abangkis/AkuSidecar/internal/collection"
 	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/captureactivity"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/store"
@@ -336,31 +337,11 @@ func (e *Engine) StartHeadlessCollection(ctx context.Context) {
 					_, err = e.FailCommand(ctx, command.ID, id, e.classifyCaptureFailure(err, collector, run.Source, id))
 				}
 				if err == nil && lifecycle != nil && ctx.Err() == nil {
-					e.reportScheduledBrowserLifecycle(run.ID, command.ID, *lifecycle)
+					captureactivity.ScheduledBrowserLifecycle(e.logger, run.ID, command.ID, collector, *lifecycle)
 				}
 			}()
 		}
 	}()
-}
-
-func (e *Engine) reportScheduledBrowserLifecycle(runID, commandID string, lifecycle workerprotocol.BrowserLifecycle) {
-	runID, commandID = operational.OpaqueID(runID), operational.OpaqueID(commandID)
-	if runID == "" || commandID == "" {
-		return
-	}
-	fields := operational.Fields{
-		"run_id": runID, "command_id": commandID,
-		"trigger": domain.UpdateTriggerScheduler, "collector": collection.BackendHeadless,
-	}
-	outcome := "unknown"
-	if lifecycle.State != "" {
-		outcome = lifecycle.State
-		fields["browser_lifecycle_id"] = lifecycle.ID
-		if lifecycle.PreviousID != "" {
-			fields["previous_browser_lifecycle_id"] = lifecycle.PreviousID
-		}
-	}
-	operational.Report(e.logger, "headless_capture", "browser_lifecycle", outcome, fields)
 }
 
 func (e *Engine) processHybridBrowserMediaRecaptures(ctx context.Context) {

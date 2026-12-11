@@ -1,14 +1,14 @@
 package workerprotocol
 
-import "context"
+import (
+	"context"
+
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/resourcelifecycle"
+)
 
 // BrowserLifecycle describes the owned browser that handled a capture RPC.
 // An empty State means the worker did not supply attributable evidence.
-type BrowserLifecycle struct {
-	State      string `json:"state"`
-	ID         string `json:"id"`
-	PreviousID string `json:"previousId"`
-}
+type BrowserLifecycle = resourcelifecycle.Evidence
 
 type browserLifecycleKey struct{}
 
