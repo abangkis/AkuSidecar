@@ -21,9 +21,9 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
 	"github.com/abangkis/AkuSidecar/internal/codexselection"
 	"github.com/abangkis/AkuSidecar/internal/collection"
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
 	"github.com/abangkis/AkuSidecar/internal/collection/quiet"
 	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerdiagnostics"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/captureactivity"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/observability"
@@ -219,7 +219,7 @@ func main() {
 	}
 	eventRuntime := semanticengine.New(state, eventResolver)
 	runtime := engine.New(state, provider, cfg, logger, eventRuntime)
-	runtime.SetHeadlessFailureEnricher(headless.EnrichCaptureFailure)
+	configureLegacyHeadlessFailures(runtime)
 	if options.DevGLMPlanningShadow {
 		shadow, shadowErr := reasoning.NewGLMPlanningShadow(cfg)
 		if shadowErr != nil {
@@ -313,7 +313,7 @@ func main() {
 			cancelStartup()
 			fatal(logger, "capture_readiness", startupErr)
 			fatal(logger, "transition_readiness", capture.SetTransitionReadiness(func(ctx context.Context) error {
-				if capture.Snapshot().Driver == "headless" {
+				if capture.Snapshot().Driver == collection.BackendHeadless {
 					return ctx.Err()
 				}
 				return server.SplitCaptureReplacementReadiness(ctx)
@@ -652,15 +652,8 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 			Node: filepath.Join(workerRoot, "node.exe"), Worker: filepath.Join(workerRoot, quiet.WorkerEntry),
 			Pin: filepath.Join(workerRoot, "node.pin.json"), BridgePath: bridgePath,
 		}
-		diagnostics := headless.NewWorkerDiagnostics(collectionCtx, logger)
-		headlessOptions := headless.Options{
-			Node: workerPaths.Node, Worker: filepath.Join(workerRoot, "worker.mjs"), Pin: workerPaths.Pin, BridgePath: bridgePath,
-			Chrome: result.Executable, Profile: captureProfile, ProfileDirectory: captureProfileDirectory,
-			WindowedIdentitySources: []domain.Source{domain.SourceX}, Diagnostics: diagnostics,
-		}
-		// The manager serializes retirement and replacement. Each headed owner
-		// supplies its own sample before giving up the signed-in profile.
-		var windowedIdentity json.RawMessage
+		diagnostics := workerdiagnostics.New(collectionCtx, logger)
+		legacyHeadless := newLegacyHeadlessLauncher(workerPaths, result.Executable, captureProfile, captureProfileDirectory, diagnostics)
 		bindQuiet := func(ctx context.Context, window *appshell.Window, generation uint64, hostURL string) error {
 			targets, err := quiet.NewTargets(ctx, window.CaptureProtocol())
 			if err != nil {
@@ -675,23 +668,18 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 				return err
 			}
 			worker := quiet.NewWorker(targets, quiet.Options{Paths: workerPaths, Stderr: diagnostics.QuietStderr()})
-			sampled := false
+			sampleIdentity := legacyHeadless.identitySampler(window, hostURL)
 			if err := window.SetCaptureHandoff(func(ctx context.Context) error {
 				if err := worker.Retire(ctx); err != nil {
 					return err
 				}
-				if !sampled {
-					sampled = true
-					identityCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-					windowedIdentity, _ = appshell.ReadWindowedIdentity(identityCtx, window.CaptureProtocol(), hostURL)
-					cancel()
-				}
+				sampleIdentity(ctx)
 				return server.CloseSplitCaptureHost(ctx)
 			}); err != nil {
 				_ = worker.Retire(ctx)
 				return err
 			}
-			windowedIdentity = nil
+			legacyHeadless.windowedIdentity = nil
 			collector.SetBrowserCollector(generation, worker)
 			return nil
 		}
@@ -703,10 +691,8 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 			if err := server.RotateSplitCapture(); err != nil {
 				return nil, err
 			}
-			if mode == "headless" {
-				options := headlessOptions
-				options.WindowedIdentity = windowedIdentity
-				return headless.Launch(ctx, options)
+			if mode == collection.BackendHeadless {
+				return legacyHeadless.launch(ctx)
 			}
 			if mode == "native_reader" {
 				origin := strings.TrimRight(target, "/")
@@ -766,7 +752,7 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 				case <-tick.C:
 				}
 			}
-		}, func() error { return headless.Validate(headlessOptions) })
+		}, legacyHeadless.validate)
 		collector.SetTimingObserver(func(stage string, elapsed time.Duration) {
 			captureactivity.Transition(logger, stage, elapsed, nil)
 		})
