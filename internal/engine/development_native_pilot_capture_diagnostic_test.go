@@ -7,7 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"os"
 	"os/exec"
 	"reflect"
@@ -42,7 +42,7 @@ func TestNativePilotXCaptureDiagnosticClosedAndFirstCause(t *testing.T) {
 	if d := nativePilotCaptureDetail(nativePilotCaptureTransportError(ctx, errors.New(known)), "transport", "canceled"); d.reason != "coverage_extra_pending" || d.cleanup != "failed" {
 		t.Fatal("known first cause lost during cancellation")
 	}
-	var challenge *headless.CaptureError
+	var challenge *workerprotocol.CaptureError
 	if err := nativePilotCaptureTransportError(ctx, errors.New("manual_capture_challenge_cloudflare")); !errors.As(err, &challenge) || challenge.ChallengeCategory != "cloudflare" {
 		t.Fatal("challenge semantics changed")
 	}
@@ -103,7 +103,7 @@ func TestNativePilotXCaptureDiagnosticSideband(t *testing.T) {
 	valid := json.RawMessage(`{"schema":"aku.capture-diagnostic.v1","stage":"worker","reason":"challenge_cloudflare","cleanup":"failed"}`)
 	wire := chromeFixtureFailure("manual_capture_challenge_cloudflare", valid)
 	err := nativePilotCaptureTransportError(context.Background(), wire)
-	var challenge *headless.CaptureError
+	var challenge *workerprotocol.CaptureError
 	if !errors.As(err, &challenge) || challenge.ChallengeCategory != "cloudflare" {
 		t.Fatal("operational challenge lost")
 	}

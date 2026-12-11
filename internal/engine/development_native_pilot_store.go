@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/store"
 )
@@ -290,7 +290,7 @@ func (e *Engine) captureNativePilotOnce(ctx context.Context, l *nativePilotStore
 		// can produce a different error. The diagnostic does not change outcomes.
 		out.CaptureDiagnostic = nativePilotCaptureDetail(err, "coordinator", "unavailable")
 		out.CaptureWorker = nativePilotCaptureWorkerDetail(err)
-		var challenge *headless.CaptureError
+		var challenge *workerprotocol.CaptureError
 		if errors.As(err, &challenge) && domain.IsAccessChallenge(challenge.Code) {
 			e.captureBehaviorMu.Lock()
 			pauseErr := e.store.FailManualPilotChallenge(ctx, claim.Handle, challenge.ChallengeCategory)

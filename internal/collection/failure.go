@@ -4,12 +4,13 @@ import (
 	"errors"
 
 	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
 // ClassifyFailure projects a non-nil collector error into the failure persisted by the engine.
 func ClassifyFailure(err error, collector string) domain.Failure {
-	var typed *headless.CaptureError
+	var typed *workerprotocol.CaptureError
 	if errors.As(err, &typed) && domain.IsAccessChallenge(typed.Code) {
 		return domain.Failure{Code: "challenge_required", Stage: "capture", Message: typed.Message, Retryable: false, Details: map[string]any{"challengeCategory": typed.ChallengeCategory}}
 	}
@@ -30,8 +31,8 @@ func ClassifyFailure(err error, collector string) domain.Failure {
 	if collector != BackendHeadless {
 		return failure
 	}
-	failure.Details = typed.NavigationDetails()
-	if result := typed.XFeedResult(); result != nil {
+	failure.Details = headless.NavigationDetails(typed)
+	if result := headless.XFeedResult(typed); result != nil {
 		failure.Details = map[string]any{"xFeedResult": result}
 		if result["outcome"] == "verified_empty" {
 			failure.Code = "headless_empty_verified"

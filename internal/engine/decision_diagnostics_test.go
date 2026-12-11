@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/collection"
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/store"
 )
@@ -55,7 +55,7 @@ func TestDecisionDiagnosticsAtRuntimeBoundaries(t *testing.T) {
 	if _, err = e.executeAcquisitionPlanning(ctx, run.ID, run, []domain.Observation{obs}, obs, settings, true); err != nil {
 		t.Fatal(err)
 	}
-	failure := e.classifyCaptureFailure(&headless.CaptureError{Code: private, Message: private}, collection.BackendHeadless, run.Source, run.ID)
+	failure := e.classifyCaptureFailure(&workerprotocol.CaptureError{Code: private, Message: private}, collection.BackendHeadless, run.Source, run.ID)
 	if !strings.Contains(failure.Code, private) {
 		t.Fatal("classification unexpectedly changed")
 	}

@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/appshell"
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
 	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -190,7 +190,7 @@ func (w *Worker) call(ctx context.Context, message map[string]any) (json.RawMess
 			return nil, errors.New("Quiet worker disconnected or ownership mismatch")
 		}
 		if !reply.OK {
-			var failure headless.CaptureError
+			var failure workerprotocol.CaptureError
 			if json.Unmarshal(reply.Error, &failure) == nil && failure.Code != "" {
 				if len(failure.Message) > 600 {
 					failure.Message = failure.Message[:600]
@@ -223,7 +223,7 @@ func (w *Worker) Capture(ctx context.Context, source domain.Source, payload map[
 	}
 	raw, err := w.call(ctx, map[string]any{"type": "capture", "source": source, "payload": payload})
 	if err != nil {
-		var sourceFailure *headless.CaptureError
+		var sourceFailure *workerprotocol.CaptureError
 		if errors.As(err, &sourceFailure) && sourceFailure.Code != "capture_timeout" && sourceFailure.Code != "worker_error" && sourceFailure.Code != "response_too_large" {
 			return domain.Observation{}, err
 		}

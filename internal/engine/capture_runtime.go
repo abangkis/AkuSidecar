@@ -10,6 +10,7 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
 	"github.com/abangkis/AkuSidecar/internal/collection"
 	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/store"
@@ -1335,13 +1336,13 @@ func (e *Engine) captureForCollector(ctx context.Context, source domain.Source, 
 	work, done, err := e.beginCaptureBehavior(ctx, source)
 	if err != nil {
 		if errors.Is(err, store.ErrSourceCapturePaused) {
-			return domain.Observation{}, &headless.CaptureError{Code: "challenge_required", Message: domain.XChallengeMessage}
+			return domain.Observation{}, &workerprotocol.CaptureError{Code: "challenge_required", Message: domain.XChallengeMessage}
 		}
 		return domain.Observation{}, err
 	}
 	defer done()
 	if collector == collection.BackendQuiet && !e.quietSourceAuthorized(source) {
-		return domain.Observation{}, &headless.CaptureError{Code: "source_access_revoked", Message: "Browser source access is no longer confirmed; grant source access before retrying Quiet capture."}
+		return domain.Observation{}, &workerprotocol.CaptureError{Code: "source_access_revoked", Message: "Browser source access is no longer confirmed; grant source access before retrying Quiet capture."}
 	}
 	observation, err := e.collectionRuntime.Capture(work, source, payload)
 	if err != nil {

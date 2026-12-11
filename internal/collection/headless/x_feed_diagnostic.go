@@ -1,6 +1,10 @@
 package headless
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
+)
 
 type xFeedEvidence struct {
 	DocumentReady        *bool `json:"documentReady"`
@@ -11,7 +15,7 @@ type xFeedEvidence struct {
 }
 
 // XFeedResult projects only bounded facts from a zero-result X Home capture.
-func (e *CaptureError) XFeedResult() map[string]any {
+func XFeedResult(e *workerprotocol.CaptureError) map[string]any {
 	if e.Code != "empty_unverified" || len(e.XFeedEvidence) == 0 {
 		return nil
 	}

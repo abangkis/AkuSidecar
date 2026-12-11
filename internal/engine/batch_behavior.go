@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/store"
 )
@@ -52,13 +52,13 @@ func (e *Engine) beginCaptureBehavior(ctx context.Context, source domain.Source)
 }
 
 func normalizeXChallenge(source domain.Source, err error) error {
-	var capture *headless.CaptureError
+	var capture *workerprotocol.CaptureError
 	if source != domain.SourceX || !errors.As(err, &capture) || !domain.IsAccessChallenge(capture.Code) {
 		return err
 	}
 	// The failure handler persists the latch with the exact active command.
 	// Do not revoke that command here before its first failure can be committed.
-	return &headless.CaptureError{Code: "challenge_required", Message: domain.XChallengeMessage, ChallengeCategory: capture.ChallengeCategory}
+	return &workerprotocol.CaptureError{Code: "challenge_required", Message: domain.XChallengeMessage, ChallengeCategory: capture.ChallengeCategory}
 }
 
 func (e *Engine) ConfirmXCaptureRecovery(ctx context.Context, id string) error {

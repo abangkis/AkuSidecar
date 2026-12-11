@@ -11,7 +11,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -64,7 +64,7 @@ func nativePilotCaptureDetail(err error, stage, reason string) nativePilotCaptur
 	} else if errors.Is(err, context.Canceled) {
 		reason = "canceled"
 	}
-	var challenge *headless.CaptureError
+	var challenge *workerprotocol.CaptureError
 	if errors.As(err, &challenge) && challenge.Code == "challenge_required" {
 		stage, reason = "worker", "challenge_unknown"
 		switch challenge.ChallengeCategory {
@@ -219,7 +219,7 @@ func nativePilotCaptureTransportError(ctx context.Context, err error) error {
 			challenge = false
 		}
 		if challenge {
-			cause := &headless.CaptureError{Code: "challenge_required", Message: domain.XChallengeMessage, ChallengeCategory: category}
+			cause := &workerprotocol.CaptureError{Code: "challenge_required", Message: domain.XChallengeMessage, ChallengeCategory: category}
 			detail := nativePilotCaptureDetail(cause, "worker", "challenge_unknown")
 			if valid && sideband.stage == detail.stage && sideband.reason == detail.reason {
 				detail = sideband

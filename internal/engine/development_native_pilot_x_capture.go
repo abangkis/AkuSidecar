@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/readerbroker"
 )
@@ -97,7 +97,7 @@ func (p *xNativePilotCapture) nativePilotCollectorOwner() nativePilotOwner { ret
 func (p *xNativePilotCapture) Capture(ctx context.Context, source domain.Source, payload map[string]any) (result domain.Observation, captureErr error) {
 	started := false
 	defer func() {
-		var challenge *headless.CaptureError
+		var challenge *workerprotocol.CaptureError
 		if started && captureErr != nil && p.revoke != nil && !errors.As(captureErr, &challenge) {
 			p.revoke()
 		}

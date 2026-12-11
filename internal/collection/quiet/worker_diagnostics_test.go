@@ -15,6 +15,7 @@ import (
 
 	"github.com/abangkis/AkuSidecar/internal/collection/headless"
 	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -74,7 +75,7 @@ func TestWorkerDiagnosticsThroughLaunchers(t *testing.T) {
 				capture, retire = w.Capture, w.Retire
 			}
 			_, err := capture(ctx, domain.SourceX, map[string]any{})
-			var failure *headless.CaptureError
+			var failure *workerprotocol.CaptureError
 			if !errors.As(err, &failure) || failure.Code != "login_required" || failure.Message != "private fixture detail" {
 				t.Fatalf("unexpected RPC error: %v", err)
 			}

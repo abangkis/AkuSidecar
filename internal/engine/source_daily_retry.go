@@ -6,7 +6,7 @@ import (
 	"net"
 	"time"
 
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -28,7 +28,7 @@ func dailyTransientClass(cause error) string {
 	if cause == nil || errors.Is(cause, context.Canceled) {
 		return ""
 	}
-	var capture *headless.CaptureError
+	var capture *workerprotocol.CaptureError
 	if errors.As(cause, &capture) {
 		return ""
 	}

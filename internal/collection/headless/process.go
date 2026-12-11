@@ -16,6 +16,7 @@ import (
 
 	"github.com/abangkis/AkuSidecar/internal/appshell"
 	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -40,18 +41,6 @@ type reply struct {
 	Error            json.RawMessage `json:"error"`
 	BrowserLifecycle json.RawMessage `json:"browserLifecycle"`
 }
-type CaptureError struct {
-	Code                string          `json:"code"`
-	Message             string          `json:"message"`
-	ChallengeCategory   string          `json:"challengeCategory,omitempty"`
-	CDPCommand          string          `json:"cdpCommand,omitempty"`
-	ChromeErrorCategory string          `json:"chromeErrorCategory,omitempty"`
-	ChromeErrorCode     string          `json:"chromeErrorCode,omitempty"`
-	MainDocument        json.RawMessage `json:"mainDocument,omitempty"`
-	XFeedEvidence       json.RawMessage `json:"xFeedEvidence,omitempty"`
-}
-
-func (e *CaptureError) Error() string { return e.Code + ": " + e.Message }
 
 func Validate(options Options) error {
 	if options.ProfileDirectory != "" && !appshell.ValidProfileDirectory(options.ProfileDirectory) {
@@ -188,7 +177,7 @@ func (p *Process) call(ctx context.Context, request map[string]any) (json.RawMes
 			}
 		}
 		if !value.OK {
-			var failure CaptureError
+			var failure workerprotocol.CaptureError
 			if json.Unmarshal(value.Error, &failure) == nil && failure.Code != "" {
 				if len(failure.Message) > 600 {
 					failure.Message = failure.Message[:600]

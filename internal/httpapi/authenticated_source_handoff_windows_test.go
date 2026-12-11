@@ -25,6 +25,7 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
 	"github.com/abangkis/AkuSidecar/internal/collection"
 	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/engine"
@@ -927,7 +928,7 @@ func captureAuthJourneyTarget(ctx context.Context, coordinator *collection.Coord
 
 func assertAuthJourneyCaptureError(t *testing.T, err error) {
 	t.Helper()
-	var typed *headless.CaptureError
+	var typed *workerprotocol.CaptureError
 	if errors.As(err, &typed) && typed.Code == "login_required" {
 		t.Fatal("headless capture reported login_required; authenticated source context did not survive handoff")
 	}

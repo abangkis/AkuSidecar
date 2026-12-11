@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/readerbroker"
@@ -168,7 +168,7 @@ for await(const line of createInterface({input:process.stdin})){const q=JSON.par
 		}
 		return
 	}
-	var challenge *headless.CaptureError
+	var challenge *workerprotocol.CaptureError
 	if !errors.As(err, &challenge) || challenge.ChallengeCategory != "cloudflare" {
 		t.Fatal("operational challenge lost in actual pipe")
 	}

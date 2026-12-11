@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/abangkis/AkuSidecar/internal/collection"
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/reasoning"
 	"github.com/abangkis/AkuSidecar/internal/store"
@@ -62,7 +62,7 @@ func TestUnavailableQuietWorkerDoesNotOwnNewCommandsOrChangePinnedRoute(t *testi
 }
 
 func TestUnavailableNativeTargetDoesNotAutomaticallyRetry(t *testing.T) {
-	err := &headless.CaptureError{Code: "target_unavailable", Message: "Facebook reports this post is unavailable in the current session"}
+	err := &workerprotocol.CaptureError{Code: "target_unavailable", Message: "Facebook reports this post is unavailable in the current session"}
 	for _, backend := range []string{collection.BackendHeadless, collection.BackendQuiet} {
 		failure := collection.ClassifyFailure(err, backend)
 		if failure.Retryable || failure.Stage != "capture" || failure.Message != err.Error() {
@@ -214,7 +214,7 @@ func TestQuietCollectorRevocationPreventsRunAndMediaCapture(t *testing.T) {
 	e.RecordHeartbeat(heartbeat)
 	for _, payload := range []map[string]any{command.Payload, {"pageUrl": "https://x.com/example/status/12345", "captureCollector": collectorStamp(collection.BackendQuiet)}} {
 		_, err := e.captureForCollector(ctx, domain.SourceX, payload, collection.BackendQuiet)
-		var failure *headless.CaptureError
+		var failure *workerprotocol.CaptureError
 		if !errors.As(err, &failure) || failure.Code != "source_access_revoked" {
 			t.Fatalf("backend reached after revocation: %v", err)
 		}

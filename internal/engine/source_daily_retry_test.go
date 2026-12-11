@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -29,7 +29,7 @@ func TestDailyRetryPolicyAllowsOnlyVerifiedOperationalTransients(t *testing.T) {
 		{"account mismatch", sourceNativeFail(context.DeadlineExceeded, "evidence", "account_mismatch"), "startup", false, true, false},
 		{"ownership", sourceNativeFail(context.DeadlineExceeded, "ownership", "changed"), "capture", false, true, false},
 		{"challenge", errors.New("challenge_required"), "capture", false, true, false},
-		{"challenge with timeout", errors.Join(&headless.CaptureError{Code: "challenge_required"}, context.DeadlineExceeded), "capture", false, true, false},
+		{"challenge with timeout", errors.Join(&workerprotocol.CaptureError{Code: "challenge_required"}, context.DeadlineExceeded), "capture", false, true, false},
 		{"ownership with timeout", xDailyStartupFail(context.DeadlineExceeded, "reader_bind", "ownership"), "startup", false, true, false},
 		{"diagnostic-looking text", errors.New("network_failed timeout"), "capture", false, true, false},
 		{"unknown", errors.New("unknown failure"), "startup", false, true, false},

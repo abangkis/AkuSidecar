@@ -4,6 +4,8 @@ import (
 	_ "embed"
 	"encoding/json"
 	"slices"
+
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 )
 
 //go:embed worker/navigation-catalog.json
@@ -35,7 +37,7 @@ type mainDocumentFailure struct {
 }
 
 // NavigationDetails projects only validated fields into persistent run errors.
-func (e *CaptureError) NavigationDetails() map[string]any {
+func NavigationDetails(e *workerprotocol.CaptureError) map[string]any {
 	if e.Code != "navigation_failed" || e.CDPCommand != "Page.navigate" {
 		return nil
 	}

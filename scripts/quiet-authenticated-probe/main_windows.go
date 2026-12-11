@@ -20,9 +20,9 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/appshell"
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
 	"github.com/abangkis/AkuSidecar/internal/collection/quiet"
 	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -181,7 +181,7 @@ func reply(id json.RawMessage, result any, err error) {
 		message["result"] = result
 	} else {
 		code := err.Error()
-		var capture *headless.CaptureError
+		var capture *workerprotocol.CaptureError
 		if errors.As(err, &capture) {
 			message["error"] = map[string]any{"code": capture.Code, "message": capture.Message}
 		} else {
