@@ -110,15 +110,22 @@ func TestQuietCaptureCycleWithoutHeadlessLauncher(t *testing.T) {
 	}
 	defer window.Terminate()
 	host := window.CaptureProtocol()
-	waitHostLoad := func() {
+	navigateHostAndWait := func() {
 		t.Helper()
+		// A load from the initial launch must not satisfy a later navigation.
+		for len(hostLoads) > 0 {
+			<-hostLoads
+		}
+		if err := appshell.NavigateCaptureHost(ctx, host, hostURL); err != nil {
+			t.Fatalf("navigate fixture host: %v", err)
+		}
 		select {
 		case <-hostLoads:
 		case <-ctx.Done():
 			t.Fatal("host did not load the local fixture")
 		}
 	}
-	waitHostLoad()
+	navigateHostAndWait()
 	targets, err := NewTargets(ctx, localFeedProtocol{host, server.URL + "/home"})
 	if err != nil {
 		t.Fatal(err)
@@ -168,8 +175,5 @@ func TestQuietCaptureCycleWithoutHeadlessLauncher(t *testing.T) {
 			t.Fatal("owned Quiet target survived retirement")
 		}
 	}
-	if err := appshell.NavigateCaptureHost(ctx, host, hostURL); err != nil {
-		t.Fatal(err)
-	}
-	waitHostLoad()
+	navigateHostAndWait()
 }
