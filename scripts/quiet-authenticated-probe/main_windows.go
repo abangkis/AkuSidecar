@@ -52,7 +52,7 @@ func (p *probe) init(ctx context.Context, req request) (any, error) {
 		return nil, errors.New("invalid_init")
 	}
 	root := os.Getenv("AKU_PARITY_WORKER_ROOT")
-	paths := workerassets.Paths{Node: filepath.Join(root, "node.exe"), Worker: filepath.Join(root, "worker.mjs"),
+	paths := workerassets.Paths{Node: filepath.Join(root, "node.exe"), Worker: filepath.Join(root, quiet.WorkerEntry),
 		Pin: filepath.Join(root, "node.pin.json"), BridgePath: req.BridgePath}
 	if err := paths.Validate(); err != nil || !filepath.IsAbs(req.Chrome) || !filepath.IsAbs(req.Profile) {
 		return nil, errors.New("runtime_validation_failed")

@@ -144,7 +144,7 @@ func TestQuietWorkerIsolationWindowsSmoke(t *testing.T) {
 	if !shared {
 		t.Fatal("hidden default-context cookie continuity failed")
 	}
-	workerPath, err := filepath.Abs(filepath.Join("..", "headless", "worker", "worker.mjs"))
+	workerPath, err := filepath.Abs(filepath.Join("..", "headless", "worker", WorkerEntry))
 	if err != nil {
 		t.Fatal(err)
 	}

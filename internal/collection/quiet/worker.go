@@ -18,6 +18,8 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+const WorkerEntry = "quiet-worker.mjs"
+
 // Options configures the Node worker that borrows targets from the running browser.
 type Options struct {
 	workerassets.Paths

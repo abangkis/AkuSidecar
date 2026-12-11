@@ -175,7 +175,7 @@ async function containedRealpath(root, path, label, allowEqual = false) {
   return resolvedPath;
 }
 
-export async function loadCandidate(artifactArgument) {
+export async function loadCandidate(artifactArgument, {quiet = false} = {}) {
   const allowedRoot = await realpath(join(browserRepo, 'build'));
   const artifactRoot = await containedRealpath(allowedRoot, artifactArgument, 'candidate');
   const pointer = JSON.parse(await readFile(join(artifactRoot, 'runtime', 'current.json'), 'utf8'));
@@ -186,7 +186,7 @@ export async function loadCandidate(artifactArgument) {
   const versionRoot = await containedRealpath(artifactRoot, join(artifactRoot, 'runtime', 'versions', pointer.version), 'candidate_version');
   const workerRoot = join(versionRoot, 'headless-worker');
   const nodeExe = await containedRealpath(versionRoot, join(workerRoot, 'node.exe'), 'candidate_node');
-  const worker = await containedRealpath(versionRoot, join(workerRoot, 'worker.mjs'), 'candidate_worker');
+  const worker = await containedRealpath(versionRoot, join(workerRoot, quiet ? 'quiet-worker.mjs' : 'worker.mjs'), 'candidate_worker');
   const bridgePath = await containedRealpath(versionRoot, join(versionRoot, 'AkuBridge'), 'candidate_bridge');
   const [nodeInfo, workerInfo, bridgeInfo] = await Promise.all([stat(nodeExe), stat(worker), stat(bridgePath)]);
   if (!nodeInfo.isFile() || !workerInfo.isFile() || !bridgeInfo.isDirectory()) throw new HarnessError('candidate_runtime_incomplete');
@@ -591,7 +591,7 @@ async function main() {
   const baselinePath = await containedRealpath(join(sidecar, 'build'), args.baseline, 'baseline');
   const baseline = validateBaseline(JSON.parse(await readFile(baselinePath, 'utf8')));
   currentStage = 'candidate';
-  const candidate = await loadCandidate(args.artifact);
+  const candidate = await loadCandidate(args.artifact, {quiet: Boolean(args.quietProbe)});
   if (args.quietProbe) {
     candidate.quietProbe = await containedRealpath(join(sidecar,'build'),args.quietProbe,'quiet_probe');
     if (!(await stat(candidate.quietProbe)).isFile() || !candidate.quietProbe.endsWith('.exe')) throw new HarnessError('invalid_quiet_probe');

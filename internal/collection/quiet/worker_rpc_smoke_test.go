@@ -36,7 +36,7 @@ func TestQuietWorkerBorrowedRPCEndToEnd(t *testing.T) {
 		t.Fatal("could not resolve the current source checkout")
 	}
 	projectRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "..", "..", ".."))
-	workerPath := filepath.Join(projectRoot, "internal", "collection", "headless", "worker", "worker.mjs")
+	workerPath := filepath.Join(projectRoot, "internal", "collection", "headless", "worker", WorkerEntry)
 	paths := workerassets.Paths{
 		Node: filepath.Join(runtimePath, "node.exe"), Worker: workerPath,
 		Pin: filepath.Join(runtimePath, "node.pin.json"), BridgePath: bridgePath,

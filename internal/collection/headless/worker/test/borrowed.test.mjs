@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {PassThrough} from 'node:stream';
+import {execFileSync} from 'node:child_process';
+import {cp, mkdir, mkdtemp, rm} from 'node:fs/promises';
+import {basename, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createBorrowedChrome, createBorrowedRPC} from '../borrowed.mjs';
-import {runWorker, validateBorrowedInit} from '../worker.mjs';
+import {validateBorrowedInit} from '../worker-runtime.mjs';
 
 test('borrowed pages expose source-scoped operations without Chrome ownership', async () => {
   const calls = [];
@@ -35,30 +37,38 @@ test('late borrowed RPC reply cannot resolve a later operation', async () => {
   await assert.rejects(rpc.send('x', 'Runtime.evaluate', {}));
 });
 
-test('Quiet worker initializes and shuts down with host metadata and no Chrome launch paths', async () => {
-  const input = new PassThrough();
-  const output = new PassThrough();
-  const lines = [];
-  let buffer = '';
-  output.setEncoding('utf8');
-  output.on('data', chunk => {
-    buffer += chunk;
-    let end;
-    while ((end = buffer.indexOf('\n')) >= 0) {
-      lines.push(JSON.parse(buffer.slice(0, end)));
-      buffer = buffer.slice(end + 1);
-    }
+test('Quiet entry initializes without the owned Chrome launcher or Headless entry', async t => {
+  const build = fileURLToPath(new URL('../../../../../build/', import.meta.url));
+  await mkdir(build, {recursive: true});
+  const fixture = await mkdtemp(join(build, 'quiet-entry-'));
+  t.after(() => rm(fixture, {recursive: true, force: true}));
+  const excluded = new Set(['chrome.mjs', 'worker.mjs', 'windowed-identity.mjs', 'native-pilot', 'test']);
+  await cp(new URL('../', import.meta.url), fixture, {
+    recursive: true,
+    filter: path => !excluded.has(basename(path)),
   });
-  const done = runWorker({input, output, errorOutput: null});
-  const bridgePath = fileURLToPath(new URL('../../../../../../AkuBridge/', import.meta.url));
-  input.write(JSON.stringify({id: 1, type: 'init', backend: 'browser_quiet_hidden', bridgePath, chromeVersion: {product: 'fixture'}}) + '\n');
-  const until = Date.now() + 2000;
-  while (lines.length === 0 && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 5));
-  assert.equal(lines[0]?.ok, true);
-  assert.equal(lines[0].result.workerDriver.name, 'aku-quiet-worker');
-  assert.equal('pid' in lines[0].result, false);
-  input.write(JSON.stringify({id: 2, type: 'shutdown'}) + '\n');
-  await done;
-  assert.deepEqual(lines[1], {id: 2, ok: true, result: {stopped: true}});
-  assert.throws(() => validateBorrowedInit({backend: 'browser_quiet_hidden', bridgePath, chrome: 'C:/chrome.exe', chromeVersion: {}}));
+
+  const bridgePath = process.env.AKU_QUIET_RPC_SMOKE_BRIDGE
+    || fileURLToPath(new URL('../../../../../../AkuBridge/', import.meta.url));
+  const chromeVersion = {product: 'fixture'};
+  const requests = [
+    {id: 1, type: 'init', chrome: process.execPath, profile: fixture, bridgePath},
+    {id: 2, type: 'init', backend: 'browser_quiet_hidden', bridgePath, chromeVersion},
+    {id: 3, type: 'shutdown'},
+  ];
+  const output = execFileSync(process.execPath, [join(fixture, 'quiet-worker.mjs')], {
+    input: requests.map(request => JSON.stringify(request)).join('\n') + '\n',
+    encoding: 'utf8', timeout: 10000, stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  const [refused, initialized, stopped] = output.trim().split('\n').map(line => JSON.parse(line));
+  assert.equal(refused.ok, false);
+  assert.equal(refused.error.code, 'invalid_init');
+  assert.equal(initialized.id, 2);
+  assert.equal(initialized.ok, true);
+  assert.equal(initialized.result.workerDriver.name, 'aku-quiet-worker');
+  assert.equal(initialized.result.workerDriver.protocolVersion, 1);
+  assert.deepEqual(initialized.result.chromeVersion, chromeVersion);
+  assert.equal('pid' in initialized.result, false);
+  assert.deepEqual(stopped, {id: 3, ok: true, result: {stopped: true}});
+  assert.throws(() => validateBorrowedInit({backend: 'browser_quiet_hidden', bridgePath, chrome: 'C:/chrome.exe', chromeVersion}));
 });

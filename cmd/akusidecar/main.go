@@ -648,12 +648,12 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 		bridgePath, err := filepath.Abs(options.BridgeExtensionPath)
 		fatal(logger, "resolve_bridge_path", err)
 		workerPaths := workerassets.Paths{
-			Node: filepath.Join(workerRoot, "node.exe"), Worker: filepath.Join(workerRoot, "worker.mjs"),
+			Node: filepath.Join(workerRoot, "node.exe"), Worker: filepath.Join(workerRoot, quiet.WorkerEntry),
 			Pin: filepath.Join(workerRoot, "node.pin.json"), BridgePath: bridgePath,
 		}
 		diagnostics := headless.NewWorkerDiagnostics(collectionCtx, logger)
 		headlessOptions := headless.Options{
-			Node: workerPaths.Node, Worker: workerPaths.Worker, Pin: workerPaths.Pin, BridgePath: bridgePath,
+			Node: workerPaths.Node, Worker: filepath.Join(workerRoot, "worker.mjs"), Pin: workerPaths.Pin, BridgePath: bridgePath,
 			Chrome: result.Executable, Profile: captureProfile, ProfileDirectory: captureProfileDirectory,
 			WindowedIdentitySources: []domain.Source{domain.SourceX}, Diagnostics: diagnostics,
 		}
