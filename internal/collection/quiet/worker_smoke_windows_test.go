@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/appshell"
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -148,7 +148,7 @@ func TestQuietWorkerIsolationWindowsSmoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker := NewWorker(targets, headless.Options{Node: filepath.Join(runtimeRoot, "node.exe"), Pin: filepath.Join(runtimeRoot, "node.pin.json"), Worker: workerPath, Chrome: chrome, Profile: profile, BridgePath: bridge})
+	worker := NewWorker(targets, Options{Paths: workerassets.Paths{Node: filepath.Join(runtimeRoot, "node.exe"), Pin: filepath.Join(runtimeRoot, "node.pin.json"), Worker: workerPath, BridgePath: bridge}})
 	if err := worker.start(ctx); err != nil {
 		t.Fatal(err)
 	}

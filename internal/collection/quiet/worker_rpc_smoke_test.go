@@ -11,23 +11,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
 // This opt-in smoke starts the pinned Node worker and exercises its real
-// JSONL/CDP RPC path. Chrome is stat'ed by headless.Validate but never launched.
+// JSONL/CDP RPC path using fixture targets from the host.
 func TestQuietWorkerBorrowedRPCEndToEnd(t *testing.T) {
 	runtimePath := os.Getenv("AKU_QUIET_RPC_SMOKE_RUNTIME")
-	chromePath := os.Getenv("AKU_QUIET_RPC_SMOKE_CHROME")
 	bridgePath := os.Getenv("AKU_QUIET_RPC_SMOKE_BRIDGE")
-	if runtimePath == "" || chromePath == "" || bridgePath == "" {
-		t.Skip("set the pinned worker runtime, packaged Chrome path and Bridge path to run the local RPC smoke")
+	if runtimePath == "" || bridgePath == "" {
+		t.Skip("set the pinned worker runtime and Bridge path to run the local RPC smoke")
 	}
 	if runtime.GOOS != "windows" {
 		t.Skip("the configured smoke runtime is a packaged Windows Node executable")
 	}
-	for _, path := range []string{runtimePath, chromePath, bridgePath} {
+	for _, path := range []string{runtimePath, bridgePath} {
 		if !filepath.IsAbs(path) {
 			t.Fatal("smoke paths must be absolute")
 		}
@@ -38,12 +37,11 @@ func TestQuietWorkerBorrowedRPCEndToEnd(t *testing.T) {
 	}
 	projectRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "..", "..", ".."))
 	workerPath := filepath.Join(projectRoot, "internal", "collection", "headless", "worker", "worker.mjs")
-	options := headless.Options{
+	paths := workerassets.Paths{
 		Node: filepath.Join(runtimePath, "node.exe"), Worker: workerPath,
-		Pin: filepath.Join(runtimePath, "node.pin.json"), Chrome: chromePath,
-		Profile: filepath.Join(projectRoot, "build", "quiet-rpc-smoke-profile"), BridgePath: bridgePath,
+		Pin: filepath.Join(runtimePath, "node.pin.json"), BridgePath: bridgePath,
 	}
-	if err := headless.Validate(options); err != nil {
+	if err := paths.Validate(); err != nil {
 		t.Fatalf("configured pinned worker paths are invalid: %v", err)
 	}
 
@@ -128,7 +126,7 @@ func TestQuietWorkerBorrowedRPCEndToEnd(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	worker := NewWorker(targets, options)
+	worker := NewWorker(targets, Options{Paths: paths})
 	retired := false
 	t.Cleanup(func() {
 		if retired {

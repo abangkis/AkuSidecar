@@ -14,8 +14,15 @@ import (
 
 	"github.com/abangkis/AkuSidecar/internal/appshell"
 	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
+
+// Options configures the Node worker that borrows targets from the running browser.
+type Options struct {
+	workerassets.Paths
+	Stderr io.Writer
+}
 
 // Worker borrows source-scoped hidden targets. Its Job owns Node only; neither
 // worker shutdown nor worker failure has authority over the capture Chrome Job.
@@ -23,7 +30,7 @@ type Worker struct {
 	op        chan struct{}
 	writeMu   sync.Mutex
 	targets   *Targets
-	options   headless.Options
+	options   Options
 	owner     *appshell.OwnedCommand
 	input     io.WriteCloser
 	replies   chan workerReply
@@ -46,7 +53,7 @@ type workerReply struct {
 	TimeoutMS int             `json:"timeoutMs"`
 }
 
-func NewWorker(targets *Targets, options headless.Options) *Worker {
+func NewWorker(targets *Targets, options Options) *Worker {
 	worker := &Worker{targets: targets, options: options, op: make(chan struct{}, 1)}
 	worker.available.Store(true)
 	return worker
@@ -62,11 +69,11 @@ func (w *Worker) start(ctx context.Context) error {
 	if w.owner != nil {
 		return nil
 	}
-	if err := headless.Validate(w.options); err != nil {
+	if err := w.options.Validate(); err != nil {
 		return err
 	}
 	cmd := exec.Command(w.options.Node, w.options.Worker)
-	cmd.Stderr = w.options.Diagnostics.QuietStderr()
+	cmd.Stderr = w.options.Stderr
 	input, err := cmd.StdinPipe()
 	if err != nil {
 		return err

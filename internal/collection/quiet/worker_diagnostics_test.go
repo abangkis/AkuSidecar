@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/collection/headless"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -46,13 +47,15 @@ func TestWorkerDiagnosticsThroughLaunchers(t *testing.T) {
 			release := sync.OnceFunc(func() { close(logSink.release) })
 			defer release()
 			node := filepath.Join(root, "node.exe")
-			options := headless.Options{Node: node, Pin: filepath.Join(root, "node.pin.json"), Worker: fixture, Chrome: node,
-				Profile: t.TempDir(), ProfileDirectory: "Default", BridgePath: filepath.Dir(fixture),
-				Diagnostics: headless.NewWorkerDiagnostics(ctx, log.New(logSink, "", 0))}
+			paths := workerassets.Paths{Node: node, Pin: filepath.Join(root, "node.pin.json"), Worker: fixture, BridgePath: filepath.Dir(fixture)}
+			diagnostics := headless.NewWorkerDiagnostics(ctx, log.New(logSink, "", 0))
 			var capture func(context.Context, domain.Source, map[string]any) (domain.Observation, error)
 			var retire func(context.Context) error
 			if launcher == "headless" {
-				process, err := headless.Launch(ctx, options)
+				process, err := headless.Launch(ctx, headless.Options{
+					Node: paths.Node, Pin: paths.Pin, Worker: paths.Worker, BridgePath: paths.BridgePath,
+					Chrome: node, Profile: t.TempDir(), ProfileDirectory: "Default", Diagnostics: diagnostics,
+				})
 				if process != nil {
 					t.Cleanup(process.Terminate)
 				}
@@ -62,7 +65,7 @@ func TestWorkerDiagnosticsThroughLaunchers(t *testing.T) {
 				capture, retire = process.Capture, process.CloseForRetry
 			} else {
 				// The capture fixture never creates or borrows a browser target.
-				w := NewWorker(&Targets{version: json.RawMessage(`{"product":"Fixture"}`), closed: true}, options)
+				w := NewWorker(&Targets{version: json.RawMessage(`{"product":"Fixture"}`), closed: true}, Options{Paths: paths, Stderr: diagnostics.QuietStderr()})
 				t.Cleanup(func() {
 					if w.owner != nil {
 						w.owner.Terminate()

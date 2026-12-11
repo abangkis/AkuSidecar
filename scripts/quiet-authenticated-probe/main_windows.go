@@ -22,6 +22,7 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/appshell"
 	"github.com/abangkis/AkuSidecar/internal/collection/headless"
 	"github.com/abangkis/AkuSidecar/internal/collection/quiet"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -51,9 +52,12 @@ func (p *probe) init(ctx context.Context, req request) (any, error) {
 		return nil, errors.New("invalid_init")
 	}
 	root := os.Getenv("AKU_PARITY_WORKER_ROOT")
-	options := headless.Options{Node: filepath.Join(root, "node.exe"), Worker: filepath.Join(root, "worker.mjs"),
-		Pin: filepath.Join(root, "node.pin.json"), Chrome: req.Chrome, Profile: req.Profile, BridgePath: req.BridgePath}
-	if err := headless.Validate(options); err != nil {
+	paths := workerassets.Paths{Node: filepath.Join(root, "node.exe"), Worker: filepath.Join(root, "worker.mjs"),
+		Pin: filepath.Join(root, "node.pin.json"), BridgePath: req.BridgePath}
+	if err := paths.Validate(); err != nil || !filepath.IsAbs(req.Chrome) || !filepath.IsAbs(req.Profile) {
+		return nil, errors.New("runtime_validation_failed")
+	}
+	if _, err := os.Stat(req.Chrome); err != nil {
 		return nil, errors.New("runtime_validation_failed")
 	}
 	var token [24]byte
@@ -88,7 +92,7 @@ func (p *probe) init(ctx context.Context, req request) (any, error) {
 	if err != nil {
 		return nil, errors.New("quiet_targets_init_failed")
 	}
-	p.worker = quiet.NewWorker(p.targets, options)
+	p.worker = quiet.NewWorker(p.targets, quiet.Options{Paths: paths})
 	return map[string]any{"pid": p.window.PID(), "chromeVersion": p.targets.Version(),
 		"workerDriver": map[string]any{"name": "aku-quiet-qa-adapter", "protocolVersion": 1},
 		"backend":      "browser_quiet_hidden", "extensionRegistrationChanged": false}, nil

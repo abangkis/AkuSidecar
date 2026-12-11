@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/abangkis/AkuSidecar/internal/collection/headless"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -16,7 +15,7 @@ func TestCaptureAvailabilityClearsOnFailureAndRetirement(t *testing.T) {
 	if zeroValue.CaptureAvailable() {
 		t.Fatal("zero-value Quiet worker must be unavailable")
 	}
-	failed := NewWorker(&Targets{closed: true}, headless.Options{})
+	failed := NewWorker(&Targets{closed: true}, Options{})
 	if !failed.CaptureAvailable() {
 		t.Fatal("new Quiet worker should be available before its first capture")
 	}
@@ -28,7 +27,7 @@ func TestCaptureAvailabilityClearsOnFailureAndRetirement(t *testing.T) {
 		t.Fatal("failed worker remained available")
 	}
 
-	retired := NewWorker(&Targets{unknownBrowserID: true}, headless.Options{})
+	retired := NewWorker(&Targets{unknownBrowserID: true}, Options{})
 	if !retired.CaptureAvailable() {
 		t.Fatal("new Quiet worker should be available before retirement")
 	}

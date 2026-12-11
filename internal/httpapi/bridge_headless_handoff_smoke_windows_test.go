@@ -29,6 +29,7 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/collection"
 	"github.com/abangkis/AkuSidecar/internal/collection/headless"
 	"github.com/abangkis/AkuSidecar/internal/collection/quiet"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/engine"
@@ -221,7 +222,9 @@ func TestBridgeHeadlessHandoffWindowsSmoke(t *testing.T) {
 			}
 			return err
 		}
-		worker := quiet.NewWorker(targets, options)
+		worker := quiet.NewWorker(targets, quiet.Options{Paths: workerassets.Paths{
+			Node: options.Node, Worker: options.Worker, Pin: options.Pin, BridgePath: options.BridgePath,
+		}})
 		// Keep one actual hidden target alive so retirement must dispose it.
 		if _, err := targets.Call(nextCtx, domain.SourceX, "Page.navigate", map[string]any{"url": "http://127.0.0.1:11122/quiet-hidden-fixture"}); err != nil {
 			_ = worker.Retire(nextCtx)

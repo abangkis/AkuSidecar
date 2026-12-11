@@ -23,6 +23,7 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/collection"
 	"github.com/abangkis/AkuSidecar/internal/collection/headless"
 	"github.com/abangkis/AkuSidecar/internal/collection/quiet"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/captureactivity"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/observability"
@@ -644,12 +645,18 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 		executable, exeErr := os.Executable()
 		fatal(logger, "locate_executable", exeErr)
 		workerRoot := filepath.Join(filepath.Dir(executable), "headless-worker")
-		headlessOptions := headless.Options{Node: filepath.Join(workerRoot, "node.exe"), Worker: filepath.Join(workerRoot, "worker.mjs"), Pin: filepath.Join(workerRoot, "node.pin.json"), Chrome: result.Executable, Profile: captureProfile, ProfileDirectory: captureProfileDirectory, BridgePath: options.BridgeExtensionPath}
-		headlessOptions.Diagnostics = headless.NewWorkerDiagnostics(collectionCtx, logger)
-		if !filepath.IsAbs(headlessOptions.BridgePath) {
-			headlessOptions.BridgePath, _ = filepath.Abs(headlessOptions.BridgePath)
+		bridgePath, err := filepath.Abs(options.BridgeExtensionPath)
+		fatal(logger, "resolve_bridge_path", err)
+		workerPaths := workerassets.Paths{
+			Node: filepath.Join(workerRoot, "node.exe"), Worker: filepath.Join(workerRoot, "worker.mjs"),
+			Pin: filepath.Join(workerRoot, "node.pin.json"), BridgePath: bridgePath,
 		}
-		headlessOptions.WindowedIdentitySources = []domain.Source{domain.SourceX}
+		diagnostics := headless.NewWorkerDiagnostics(collectionCtx, logger)
+		headlessOptions := headless.Options{
+			Node: workerPaths.Node, Worker: workerPaths.Worker, Pin: workerPaths.Pin, BridgePath: bridgePath,
+			Chrome: result.Executable, Profile: captureProfile, ProfileDirectory: captureProfileDirectory,
+			WindowedIdentitySources: []domain.Source{domain.SourceX}, Diagnostics: diagnostics,
+		}
 		// The manager serializes retirement and replacement. Each headed owner
 		// supplies its own sample before giving up the signed-in profile.
 		var windowedIdentity json.RawMessage
@@ -666,7 +673,7 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 				}
 				return err
 			}
-			worker := quiet.NewWorker(targets, headlessOptions)
+			worker := quiet.NewWorker(targets, quiet.Options{Paths: workerPaths, Stderr: diagnostics.QuietStderr()})
 			sampled := false
 			if err := window.SetCaptureHandoff(func(ctx context.Context) error {
 				if err := worker.Retire(ctx); err != nil {

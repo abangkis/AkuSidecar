@@ -3,8 +3,6 @@ package headless
 import (
 	"bufio"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +15,7 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/appshell"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -58,40 +57,17 @@ func Validate(options Options) error {
 	if options.ProfileDirectory != "" && !appshell.ValidProfileDirectory(options.ProfileDirectory) {
 		return errors.New("invalid headless Chrome subprofile")
 	}
-	for _, path := range []string{options.Node, options.Worker, options.Pin, options.Chrome, options.Profile, options.BridgePath} {
+	for _, path := range []string{options.Chrome, options.Profile} {
 		if !filepath.IsAbs(path) {
 			return errors.New("headless runtime paths must be absolute")
 		}
 	}
-	var pin struct {
-		Protocol   int    `json:"protocol"`
-		NodeSHA256 string `json:"nodeSha256"`
-	}
-	raw, err := os.ReadFile(options.Pin)
-	if err != nil {
-		return fmt.Errorf("headless runtime is not packaged: %w", err)
-	}
-	if err := json.Unmarshal(raw, &pin); err != nil || pin.Protocol != 1 || len(pin.NodeSHA256) != 64 {
-		return errors.New("invalid headless runtime provenance")
-	}
-	binary, err := os.Open(options.Node)
-	if err != nil {
+	assets := workerassets.Paths{Node: options.Node, Worker: options.Worker, Pin: options.Pin, BridgePath: options.BridgePath}
+	if err := assets.Validate(); err != nil {
 		return err
 	}
-	defer binary.Close()
-	hash := sha256.New()
-	if _, err := io.Copy(hash, binary); err != nil {
-		return err
-	}
-	if hex.EncodeToString(hash.Sum(nil)) != pin.NodeSHA256 {
-		return errors.New("headless Node checksum mismatch")
-	}
-	for _, path := range []string{options.Worker, options.Chrome, options.BridgePath} {
-		if _, err := os.Stat(path); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := os.Stat(options.Chrome)
+	return err
 }
 
 func Launch(ctx context.Context, options Options) (*Process, error) {
