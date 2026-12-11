@@ -1288,8 +1288,12 @@ func (e *Engine) ownedCapturePayload(run domain.Run, leaseID string, settings do
 	return payload, nil
 }
 
+func classifyCollectorFailure(err error, collector string) domain.Failure {
+	return collection.ClassifyFailure(err, collector, headless.EnrichCaptureFailure)
+}
+
 func (e *Engine) classifyCaptureFailure(err error, collector string, source domain.Source, id string) domain.Failure {
-	failure := collection.ClassifyFailure(err, collector)
+	failure := classifyCollectorFailure(err, collector)
 	// Worker codes may come from external processes. Log only recognized outcomes.
 	code := strings.TrimPrefix(strings.TrimPrefix(failure.Code, "headless_"), "quiet_")
 	switch code {

@@ -14,8 +14,8 @@ type xFeedEvidence struct {
 	ExplicitEmpty        bool  `json:"explicitEmpty"`
 }
 
-// XFeedResult projects only bounded facts from a zero-result X Home capture.
-func XFeedResult(e *workerprotocol.CaptureError) map[string]any {
+// xFeedResult projects only bounded facts from a zero-result X Home capture.
+func xFeedResult(e *workerprotocol.CaptureError) map[string]any {
 	if e.Code != "empty_unverified" || len(e.XFeedEvidence) == 0 {
 		return nil
 	}

@@ -249,7 +249,7 @@ await runWorker({
 			if err == nil {
 				t.Fatal("expected a capture failure")
 			}
-			if _, err := e.FailCommand(ctx, command.ID, run.ID, collection.ClassifyFailure(err, collection.BackendHeadless)); err != nil {
+			if _, err := e.FailCommand(ctx, command.ID, run.ID, classifyCollectorFailure(err, collection.BackendHeadless)); err != nil {
 				t.Fatal(err)
 			}
 			stored, err := state.GetRun(ctx, run.ID)

@@ -36,8 +36,8 @@ type mainDocumentFailure struct {
 	ClientHintsHeadless   *bool  `json:"clientHintsHeadless"`
 }
 
-// NavigationDetails projects only validated fields into persistent run errors.
-func NavigationDetails(e *workerprotocol.CaptureError) map[string]any {
+// navigationDetails projects only validated fields into persistent run errors.
+func navigationDetails(e *workerprotocol.CaptureError) map[string]any {
 	if e.Code != "navigation_failed" || e.CDPCommand != "Page.navigate" {
 		return nil
 	}
