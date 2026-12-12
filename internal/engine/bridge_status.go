@@ -117,7 +117,7 @@ func (e *Engine) BridgeStatus() BridgeStatus {
 		status.Reasons = append(status.Reasons, "source readiness contract mismatch")
 	}
 	if len(e.config.Bridge.TrustedExtensionOrigins) > 0 && (copy.ExtensionOrigin == "" || !e.trustedBridgeExtensionOrigin(copy.ExtensionOrigin)) {
-		status.Reasons = append(status.Reasons, "AkuBridge extension origin is not trusted; keep the Chrome Web Store extension or configure one exact development origin")
+		status.Reasons = append(status.Reasons, bridgeOriginGuidance(e.config.Deployment.Mode))
 	}
 	if len(e.bridgeOrigins) > 1 {
 		status.Reasons = append(status.Reasons, "multiple AkuBridge extension origins are active; disable the legacy unpacked extension and keep only the intended AkuBridge installation")
@@ -129,6 +129,22 @@ func (e *Engine) BridgeStatus() BridgeStatus {
 		status.State = "degraded"
 	}
 	return status
+}
+
+func bridgeOriginGuidance(mode string) string {
+	const prefix = "AkuBridge extension origin is not trusted. "
+	switch mode {
+	case "development":
+		return prefix + "Load the workspace AkuBridge and configure its exact development origin."
+	case "production-installed-app":
+		return prefix + "Close AkuBrowser and reopen it with the installed launcher to use the bundled extension."
+	case "production-offline":
+		return prefix + "Use the extension bundled with this offline release."
+	case "acceptance":
+		return prefix + "Use the extension supplied with this acceptance kit."
+	default:
+		return prefix + "Use the matching AkuBridge for this deployment."
+	}
 }
 
 func (e *Engine) trustedBridgeExtensionOrigin(actual string) bool {
@@ -151,7 +167,7 @@ func ExpectedHeartbeat() domain.BridgeHeartbeat {
 	for _, source := range domain.SourceIDs() {
 		readiness = append(readiness, domain.BridgeSourceReadiness{Source: source, PermissionGranted: true, ScriptRegistered: true, Ready: true, Reason: "ready"})
 	}
-	return domain.BridgeHeartbeat{CaptureSurfacePolicy: expectedBridgeSurfacePolicy(), BridgeID: ExpectedBridgeID, ExtensionVersion: ExpectedBridgeVersion, RuntimeRevision: ExpectedBridgeRevision, BuildID: ExpectedBridgeBuildID, FocusPolicyRevision: ExpectedBridgeFocusPolicyRevision, ProtocolMajor: BridgeProtocolMajor, ProtocolMinor: BridgeProtocolMinor, UpdateCapabilities: []string{"background_check", "staged_apply", "idle_deferral", "rollback_status"}, AdapterVersions: domain.ExpectedAdapterVersions(), MediaEvidenceAdapterVersions: domain.ExpectedMediaEvidenceAdapterVersions(), ContractVersion: domain.BridgeContractVersion, ManifestVersion: 3, Sources: domain.SourceIDs(), Actions: append([]string(nil), expectedBridgeActions...), Authority: "read_only_bounded", CaptureLimits: domain.BridgeCaptureLimits{MaxScrolls: 6, MaxSnapshots: 7, MaxBlocksPerSnapshot: 20, MaxMediaPerBlock: 20}, SourceAccess: domain.BridgeSourceAccess{GrantedSources: domain.SourceIDs(), Sources: readiness, ObservedAt: domain.Now()}}
+	return domain.BridgeHeartbeat{CaptureSurfacePolicy: expectedBridgeSurfacePolicy(), BridgeID: ExpectedBridgeID, ExtensionVersion: ExpectedBridgeVersion, RuntimeRevision: ExpectedBridgeRevision, BuildID: ExpectedBridgeBuildID, FocusPolicyRevision: ExpectedBridgeFocusPolicyRevision, ProtocolMajor: BridgeProtocolMajor, ProtocolMinor: BridgeProtocolMinor, AdapterVersions: domain.ExpectedAdapterVersions(), MediaEvidenceAdapterVersions: domain.ExpectedMediaEvidenceAdapterVersions(), ContractVersion: domain.BridgeContractVersion, ManifestVersion: 3, Sources: domain.SourceIDs(), Actions: append([]string(nil), expectedBridgeActions...), Authority: "read_only_bounded", CaptureLimits: domain.BridgeCaptureLimits{MaxScrolls: 6, MaxSnapshots: 7, MaxBlocksPerSnapshot: 20, MaxMediaPerBlock: 20}, SourceAccess: domain.BridgeSourceAccess{GrantedSources: domain.SourceIDs(), Sources: readiness, ObservedAt: domain.Now()}}
 }
 
 func bridgeProtocol(value domain.BridgeHeartbeat) (major, minor int, legacy bool) {

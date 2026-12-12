@@ -118,7 +118,6 @@ export function createAppLifecycle({
     const labels = {
       development: "Development",
       acceptance: "Stable candidate · 3B",
-      "production-store": "Production · Web Store",
       "production-offline": "Production · Offline bundle",
       "production-installed-app": "Production · Installed app",
       unknown: "Mode unknown",

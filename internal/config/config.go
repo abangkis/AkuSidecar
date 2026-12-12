@@ -489,7 +489,7 @@ func ParseFlags() Options {
 	flag.StringVar(&options.AppUserModelID, "app-user-model-id", "", "explicit Windows application identity for app-shell grouping and pinning")
 	flag.StringVar(&options.AppRelaunchCommand, "app-relaunch-command", "", "Windows command used to relaunch a pinned app shell")
 	flag.StringVar(&options.AppRelaunchDisplayName, "app-relaunch-display-name", "", "Windows display name for a pinned app shell")
-	flag.StringVar(&options.RuntimeControlToken, "runtime-control-token", "", "instance-scoped token used by the signed runtime host")
+	flag.StringVar(&options.RuntimeControlToken, "runtime-control-token", "", "instance-scoped token for launcher control of the local runtime")
 	flag.BoolVar(&options.RuntimeCandidateProbe, "runtime-candidate-probe", false, "validate the packaged runtime contract and exit")
 	flag.IntVar(&options.RuntimeCandidateProbeSchema, "runtime-candidate-probe-schema", 1, "candidate probe response schema (1=legacy, 2=current)")
 	flag.BoolVar(&options.NativeDerivationHoldProbe, "native-derivation-hold-probe", false, "report maintenance admission capability and exit before database or browser access")
@@ -637,6 +637,9 @@ func (c Config) Validate() error {
 
 func (d DeploymentConfig) Validate() error {
 	if d.Mode == "" {
+		if d.BridgeIdentityProfile != "" {
+			return errors.New("a Bridge identity profile requires a deployment mode")
+		}
 		// Older local configurations remain runnable but surface as Unknown in the
 		// UI. Every release packager projects an explicit deployment identity.
 		return nil
@@ -647,7 +650,6 @@ func (d DeploymentConfig) Validate() error {
 	}{
 		"development":              {profile: "development", kinds: map[string]bool{"workspace": true}},
 		"acceptance":               {profile: "acceptance", kinds: map[string]bool{"installed": true}},
-		"production-store":         {profile: "production-store", kinds: map[string]bool{"installed": true}},
 		"production-offline":       {profile: "production-offline", kinds: map[string]bool{"portable": true, "installed": true}},
 		"production-installed-app": {profile: "production-app", kinds: map[string]bool{"installed": true}},
 	}

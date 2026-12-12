@@ -111,7 +111,7 @@ func TestBridgeStatusCharacterizationReasonWarningOrder(t *testing.T) {
 		"bridge capture surface policy mismatch; reload required", "required source adapter capability missing", "required media evidence capability missing",
 		"manifest version mismatch", "required bridge source capability missing", "required bridge action capability missing",
 		"bridge authority mismatch", "capture limits mismatch", "source readiness contract mismatch",
-		"AkuBridge extension origin is not trusted; keep the Chrome Web Store extension or configure one exact development origin",
+		"AkuBridge extension origin is not trusted. Use the matching AkuBridge for this deployment.",
 		"multiple AkuBridge extension origins are active; disable the legacy unpacked extension and keep only the intended AkuBridge installation",
 	}
 	wantWarnings := []string{"bridge protocol minor is newer than this Sidecar", "extension version differs from the Sidecar release reference", "runtime revision differs from the Sidecar release reference", "bridge build differs from the Sidecar release reference"}
@@ -203,7 +203,7 @@ func TestBridgeStatusCharacterizationTrustedOrigin(t *testing.T) {
 				runtime.config.Bridge.TrustedExtensionOrigins = []string{allowed}
 			}
 			status := runtime.BridgeStatus()
-			if status.Compatible != tc.valid || status.Actual.ExtensionOrigin != tc.actual || (!tc.valid && !reflect.DeepEqual(status.Reasons, []string{"AkuBridge extension origin is not trusted; keep the Chrome Web Store extension or configure one exact development origin"})) {
+			if status.Compatible != tc.valid || status.Actual.ExtensionOrigin != tc.actual || (!tc.valid && !reflect.DeepEqual(status.Reasons, []string{"AkuBridge extension origin is not trusted. Use the matching AkuBridge for this deployment."})) {
 				t.Fatalf("origin gate or input normalization changed: %+v", status)
 			}
 		})
@@ -238,7 +238,7 @@ func TestBridgeStatusCharacterizationExpectedHeartbeat(t *testing.T) {
 	if value.ReceivedAt != "" || value.ProtocolMajor != 2 || value.ProtocolMinor != 0 || value.BridgeID != ExpectedBridgeID || value.ExtensionVersion != ExpectedBridgeVersion || value.RuntimeRevision != ExpectedBridgeRevision || value.BuildID != ExpectedBridgeBuildID || value.FocusPolicyRevision != ExpectedBridgeFocusPolicyRevision || value.ContractVersion != domain.BridgeContractVersion || value.CaptureSurfacePolicy != expectedBridgeSurfacePolicy() || value.CaptureLimits != (domain.BridgeCaptureLimits{MaxScrolls: 6, MaxSnapshots: 7, MaxBlocksPerSnapshot: 20, MaxMediaPerBlock: 20}) {
 		t.Fatalf("heartbeat blueprint changed: %+v", value)
 	}
-	if !reflect.DeepEqual(value.Actions, expectedBridgeActions) || !reflect.DeepEqual(value.UpdateCapabilities, []string{"background_check", "staged_apply", "idle_deferral", "rollback_status"}) || !reflect.DeepEqual(value.Sources, domain.SourceIDs()) || !reflect.DeepEqual(value.SourceAccess.GrantedSources, domain.SourceIDs()) {
+	if !reflect.DeepEqual(value.Actions, expectedBridgeActions) || len(value.UpdateCapabilities) != 0 || !reflect.DeepEqual(value.Sources, domain.SourceIDs()) || !reflect.DeepEqual(value.SourceAccess.GrantedSources, domain.SourceIDs()) {
 		t.Fatalf("heartbeat capability/source blueprint changed: %+v", value)
 	}
 	if _, err := time.Parse(time.RFC3339Nano, value.SourceAccess.ObservedAt); err != nil {
@@ -254,5 +254,32 @@ func TestBridgeStatusCharacterizationExpectedHeartbeat(t *testing.T) {
 	next := ExpectedHeartbeat()
 	if !reflect.DeepEqual(next.Actions, expectedBridgeActions) || next.AdapterVersions["x"] != domain.ExpectedAdapterVersions()["x"] {
 		t.Fatal("heartbeat blueprint mutated shared action/adapter state")
+	}
+}
+
+func TestBridgeOriginGuidanceByDeployment(t *testing.T) {
+	const trusted = "chrome-extension://aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	for mode, guidance := range map[string]string{
+		"development":              "workspace AkuBridge",
+		"production-installed-app": "installed launcher",
+		"production-offline":       "offline release",
+		"acceptance":               "acceptance kit",
+	} {
+		t.Run(mode, func(t *testing.T) {
+			heartbeat := ExpectedHeartbeat()
+			heartbeat.UpdateCapabilities = nil
+			heartbeat.ExtensionOrigin = "chrome-extension://bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+			e := bridgeStatusCharacterizationEngine(&heartbeat)
+			e.config.Deployment.Mode = mode
+			e.config.Bridge.TrustedExtensionOrigins = []string{trusted}
+			status := e.BridgeStatus()
+			if status.Compatible || len(status.Reasons) != 1 || !strings.Contains(status.Reasons[0], guidance) || strings.Contains(status.Reasons[0], "Web Store") {
+				t.Fatalf("wrong origin decision: %+v", status)
+			}
+			heartbeat.ExtensionOrigin = trusted
+			if status = e.BridgeStatus(); !status.Compatible {
+				t.Fatalf("valid origin without an updater was refused: %+v", status)
+			}
+		})
 	}
 }
