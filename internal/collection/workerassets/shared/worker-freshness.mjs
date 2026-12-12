@@ -15,11 +15,11 @@ const KNOWN_ERROR_CODES = [...SOURCE_ERROR_CODES, ...SHARED_ERROR_CODES];
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
- * Qualify source freshness on the retained headless source page. This
+ * Qualify source freshness on a retained worker page. This
  * controller deliberately does not own extraction, navigation, or the browser
  * window. Source route and primary identity rules come from the adapter.
  */
-export async function recoverHeadlessFreshness({
+export async function recoverWorkerFreshness({
   page, snapshot, options, deadlineAt, collectSnapshot, backend, source, contract,
 }) {
   const startedAt = Date.now();

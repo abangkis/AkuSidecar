@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recoverHeadlessFreshness } from '../../../workerassets/shared/headless-freshness.mjs';
+import { recoverWorkerFreshness } from '../../../workerassets/shared/worker-freshness.mjs';
 
 const home = 'https://x.com/home';
 const homeWithQuery = 'https://x.com/home?tab=for-you#feed';
@@ -75,7 +75,7 @@ function options(overrides = {}) {
 function invoke({ page, initial = snapshot([post('10001', 'Original post')]), fresh,
   collectSnapshot, captureMs = 1600, opts = options(), backend = 'headless_worker',
   source = opts.source ?? 'x', contract = xContract }) {
-  return recoverHeadlessFreshness({ page, snapshot: initial, options: opts,
+  return recoverWorkerFreshness({ page, snapshot: initial, options: opts,
     deadlineAt: Date.now() + captureMs,
     collectSnapshot: collectSnapshot || (async () => fresh), backend, source, contract });
 }
@@ -342,7 +342,7 @@ test('bounds hanging probes and collectors, and keeps legacy undefined results h
     const { page } = makePage({ probe: null });
     const missingProbe = await invoke({ page, fresh: null });
     assert.equal(missingProbe.freshness.status, 'unavailable');
-    const missingSnapshot = await recoverHeadlessFreshness({ page, snapshot: undefined, options: options(),
+    const missingSnapshot = await recoverWorkerFreshness({ page, snapshot: undefined, options: options(),
       deadlineAt: Date.now() + 1500, collectSnapshot: async () => undefined, backend: 'headless_worker',
       source: 'x', contract: xContract });
     assert.equal(missingSnapshot.snapshot, undefined);

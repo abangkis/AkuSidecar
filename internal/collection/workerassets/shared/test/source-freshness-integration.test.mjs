@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import {capture} from '../../../workerassets/shared/capture.mjs';
-import {sourceAssets} from '../worker.mjs';
+import {capture} from '../capture.mjs';
+import {loadSourceAssets} from '../worker-runtime.mjs';
+const sourceAssets = (bridge, source) => loadSourceAssets(bridge, source, ['quiet-worker.mjs']);
 import {fileURLToPath} from 'node:url';
-import {sourceFreshnessContractFor} from '../../../workerassets/shared/source-freshness-contract.mjs';
+import {sourceFreshnessContractFor} from '../source-freshness-contract.mjs';
 const bridge=fileURLToPath(new URL('../../../../../../AkuBridge/',import.meta.url));
 const runtime=await readFile(new URL('../../../../../../AkuBridge/source-freshness-runtime.js',import.meta.url),'utf8');
 const adapterAssets=await Promise.all(['capture-primitives.js','capture-quality-policy.js','source-adapter-runtime.js',...['x','linkedin','instagram','facebook'].map(source=>`adapters/${source}-adapter.js`)].map(async name=>({
@@ -40,7 +41,7 @@ function fixture({pending=true,routeChange=false,source='x',pendingLabel='Show 2
     document:{visibilityState:'visible',querySelector:()=>null,
       querySelectorAll:selector=>selector==='button,[role="button"]'&&pending&&button.isConnected?[button]:[]},
     getComputedStyle:()=>({display:'block',visibility:'visible',opacity:'1'}),
-    AkuSourceAdapters:{get:()=>({matchesPage:()=>state.url.startsWith(source==='linkedin'?'https://www.linkedin.com/':'https://x.com/'),freshness:{version:`${source}-freshness-v1`,headless:contract,revealSupported:true,rejectInsideFeedCandidate:true,pendingContentPattern:source==='linkedin'?/^(?:new posts?|show new posts?)$/i:/^show \d+ posts$/i},discoverCandidates:()=>({candidates:[]})})},
+    AkuSourceAdapters:{get:()=>({feedIdentity:contract,matchesPage:()=>state.url.startsWith(source==='linkedin'?'https://www.linkedin.com/':'https://x.com/'),freshness:{version:`${source}-freshness-v1`,verification:contract,revealSupported:true,rejectInsideFeedCandidate:true,pendingContentPattern:source==='linkedin'?/^(?:new posts?|show new posts?)$/i:/^show \d+ posts$/i},discoverCandidates:()=>({candidates:[]})})},
     XHeadlessPoC:{collect:()=>({url:state.url,posts:(postsAt?.(state)??state.posts).map(id=>({...sourcePost(id),author:'Example',text:'Native post '+id,limitations:[],media:[]})),scroll:{y:state.scrollY,viewportHeight:900,height:2000},documentReady:true})}});
   const page={async navigate(url){state.requestedUrl=url;state.url=landedURL??url;state.navigations++;return {};},async evaluate(expression){
     if(/runtime\.(?:probe|activatePending)/.test(expression))state.freshnessEvaluations++;
@@ -154,10 +155,12 @@ test('LinkedIn retains the preceding same-feed checkpoint for a scrolled round t
 test('all sources stage shared freshness after their adapter with generic controller provenance',async()=>{
   for(const source of ['x','linkedin','instagram','facebook']){
     const assets=await sourceAssets(bridge,source);
+    assert.ok(assets.every(asset => !/[\\/]collection[\\/]headless[\\/]/.test(asset.path)));
+    assert.ok(assets.some(asset => asset.relative === 'worker/quiet-worker.mjs'));
     const shared=assets.find(a=>a.relative==='AkuBridge/source-freshness-runtime.js');
     assert.equal(shared.execute,true);assert.equal(shared.sha256,createHash('sha256').update(runtime).digest('hex'));
     assert.ok(assets.indexOf(shared)>assets.findIndex(a=>a.relative===`AkuBridge/adapters/${source}-adapter.js`));
-    assert.ok(assets.some(a=>a.relative==='worker/headless-freshness.mjs'&&!a.execute));
+    assert.ok(assets.some(a=>a.relative==='worker/worker-freshness.mjs'&&!a.execute));
     assert.ok(assets.some(a=>a.relative==='worker/source-freshness-contract.mjs'&&!a.execute));
   }
 });

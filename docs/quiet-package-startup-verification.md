@@ -56,3 +56,27 @@ go test -count=1 -tags without_legacy_headless -run 'TestQuietCaptureCycleWithou
 ```
 
 On 2026-12-12 the Windows verification package passed the 465-file inventory check, the loopback Quiet capture cycle, and whole-post and multipart screenshot tests using its own Chromium and Node. The six separate DOM dump fixtures timed out under the bundled Chromium and passed with locally installed Chrome. These component tests do not establish full application startup, reader behavior, Timeline compatibility or live collection.
+
+### Verify adapter isolation and stored sessions
+
+Use matching AkuBridge and AkuSidecar checkouts. The adapter supplies `feedIdentity` independently of the optional `freshness.verification` policy. The worker keeps existing version strings for diagnostics. Deploy the two parts together.
+
+From AkuSidecar, use Node 24 to run the adapter fixtures with filesystem reads limited to the shared worker and AkuBridge. The legacy collector directory is outside both roots.
+
+```powershell
+$shared=(Resolve-Path -LiteralPath 'internal/collection/workerassets/shared').ProviderPath
+$bridge=(Resolve-Path -LiteralPath '../AkuBridge').ProviderPath
+Push-Location -LiteralPath $shared
+node --permission --allow-fs-read="$shared" --allow-fs-read="$bridge" --test --test-isolation=none --test-reporter=spec test/source-freshness-contract.test.mjs test/source-freshness-integration.test.mjs
+Pop-Location
+```
+
+For the Windows offline Daily tests, set `$bin` as above. The helper runs a synthetic driver with the packaged Node executable.
+
+```powershell
+$env:AKU_CHROME_FIXTURE_NODE = Join-Path $bin 'capture-worker/node.exe'
+$env:AKU_X_APPLICATION_OWNER_OFFLINE = '1'
+go test -count=1 -tags auth_session_dev,without_legacy_headless ./internal/store ./internal/engine ./internal/collection -run 'InstagramOnlyRoute|Daily|Hybrid|CollectionPlan|BrowserSessionKeeps|RunBackend|QuietCollector'
+```
+
+The history fixture reopens a disposable database containing literal `hybrid_headless_v1` coverage and checks both session and Timeline views. Daily on Browser changes only selected source drivers. If Instagram alone uses Daily, an existing Browser X command can retain Quiet across recovery and later rounds. Hybrid Facebook still requires Bridge. The tests do not migrate an installed database or exercise live accounts.

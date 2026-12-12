@@ -41,7 +41,7 @@ function candidateQualityPolicyFor(assets, source) {
       if (source !== 'linkedin' || Object.getOwnPropertyDescriptor(post?.qualityFacts ?? {}, 'schema')?.value !== 'aku.linkedin.candidate-quality-facts.v1'
           || post.mediaEvidence?.videoStreamStatus !== 'direct_dom_playback_observed'
           || post.mediaEvidence?.expectedWithoutUrl?.includes('video')) return false;
-      return Boolean(adapter.freshness.headless.primaryIdentity(post)) &&
+      return Boolean(adapter.feedIdentity?.primaryIdentity(post)) &&
         adapter.mediaAcquisition.isComplete(post.media, {contentKind:'video',expectedKinds:['video']});
     },
     assess(candidate, rawFacts, textCompleteness, expectedKinds = []) {

@@ -534,7 +534,7 @@ reserves one second of the enclosing capture budget plus time for a final route
 check. Explicit native targets, round 2 and Quiet browser mode do not activate
 the control. Round 2 retains its original frontier and anchor contract.
 
-After activation, `headless-freshness.mjs` compares direct primary posts with matching
+After activation, `worker-freshness.mjs` compares direct primary posts with matching
 native status IDs and canonical permalinks against the initial snapshot. A new
 primary ID or changed normalized primary text qualifies; reordered posts,
 engagement counts, author/relative-time labels and quote-only changes do not.
@@ -570,13 +570,14 @@ preceded the runtime activation described below.
 
 ## Adapter-driven generic headless controller
 
-The headless orchestration now lives in `headless-freshness.mjs` for every source.
+The headless orchestration now lives in `worker-freshness.mjs` for every source.
 There is no X host, status-ID parser or source branch in that controller. Its
 deadline, one-attempt activation, route checks, polling, primary-content
 comparison and diagnostic outcomes are reused through one implementation.
 
-Each adapter's optional `freshness.headless` contract declares `enabled`, a
-version, `matchesFeedURL(url)` and `primaryIdentity(post)`. X owns the `/home`
+The optional `feedIdentity` contract supplies `matchesFeedURL(url)` and
+`primaryIdentity(post)` independently of freshness activation. The separate
+`freshness.verification` policy controls opt-in, mode and version. X owns the `/home`
 restriction and exact native-ID/permalink agreement in its adapter. The registry
 requires route and identity methods plus reveal support before accepting an
 enabled contract. Windowed wake/reveal policy and controller remain unchanged.

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {sourceFreshnessContractFor} from '../../../workerassets/shared/source-freshness-contract.mjs';
+import {sourceFreshnessContractFor} from '../source-freshness-contract.mjs';
 
 const sources=['x','linkedin','instagram','facebook'];
 const assets=await Promise.all(['capture-primitives.js','source-adapter-runtime.js','source-feed-routes.js',...sources.map(source=>`adapters/${source}-adapter.js`)].map(async name=>({

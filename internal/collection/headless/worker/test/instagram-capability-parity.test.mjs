@@ -7,7 +7,7 @@ import {createHash} from 'node:crypto';
 import {sourceAssets} from '../worker.mjs';
 import {instagramCandidateQualityPolicyFor} from '../../../workerassets/shared/capture-primitives.mjs';
 import {sourceFreshnessContractFor} from '../../../workerassets/shared/source-freshness-contract.mjs';
-import {recoverHeadlessFreshness} from '../../../workerassets/shared/headless-freshness.mjs';
+import {recoverWorkerFreshness} from '../../../workerassets/shared/worker-freshness.mjs';
 import {recoverSourceFreshness} from '../../../../../../AkuBridge/source-freshness-recovery.js';
 import {captureIsolated} from '../../../workerassets/shared/capture.mjs';
 import {toObservation} from '../../../workerassets/shared/observation.mjs';
@@ -161,7 +161,7 @@ test(`Instagram freshness capability reconciliation: ${spec.name}`,async()=>{
   }
   let evaluations=0;
   const snapshot=await f.context.XHeadlessPoC.collect();
-  const headless=()=>recoverHeadlessFreshness({source:'instagram',backend:'headless_worker',snapshot,
+  const headless=()=>recoverWorkerFreshness({source:'instagram',backend:'headless_worker',snapshot,
     options:{pageUrl:'https://www.instagram.com/',acquisitionRound:spec.round??1,pendingContentPolicy:'reveal_if_present',sourceFreshnessPolicy:'wake_and_reveal',sameTabMutationAllowed:true},
     contract:sourceFreshnessContractFor(assets,'instagram'),deadlineAt:Date.now()+10000,
     collectSnapshot:()=>f.context.XHeadlessPoC.collect(),

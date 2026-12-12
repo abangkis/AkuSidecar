@@ -5,7 +5,7 @@ import {mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {resolve} from 'node:path';
 import {launchChrome,CAPTURE_PLAYBACK_GUARD_SOURCE} from '../chrome.mjs';
-import {recoverHeadlessFreshness} from '../../../workerassets/shared/headless-freshness.mjs';
+import {recoverWorkerFreshness} from '../../../workerassets/shared/worker-freshness.mjs';
 
 test('capture pauses repeated media attempts without replacing playback or media sources',()=>{
   const listeners=new Map();
@@ -43,7 +43,7 @@ test('real headless Chrome retains metadata and pauses autoplay/retries across n
         await new Promise(r=>setTimeout(r,25));
       }
       await page.evaluate('globalThis.AkuSourceFreshnessRuntime={probe:()=>({pendingContentDetected:false})}');
-      const result=await recoverHeadlessFreshness({source:'fixture',backend:browser.backend,page,snapshot:{url,posts:[]},
+      const result=await recoverWorkerFreshness({source:'fixture',backend:browser.backend,page,snapshot:{url,posts:[]},
         options:{source:'fixture',pageUrl:url,acquisitionRound:1,pendingContentPolicy:'reveal_if_present',sourceFreshnessPolicy:'wake_and_reveal',sameTabMutationAllowed:true},
         contract:{source:'fixture',version:'fixture-v1',enabled:true,matchesFeedURL:value=>value===url,primaryIdentity:()=>null},deadlineAt:Date.now()+6000});
       assert.equal(result.freshness.workerStatus,'checked_no_pending');

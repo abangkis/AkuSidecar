@@ -34,19 +34,27 @@ func SelectBackend(driver, visibility string, quietReady func() bool) string {
 	return BackendBridge
 }
 
+// MatchesHybridPlan validates an existing collector without consulting live
+// availability. Daily Instagram can leave X on Browser with a Quiet collector.
+// Hybrid Facebook always uses Bridge, even when ordinary Facebook supports Quiet.
+func MatchesHybridPlan(source domain.Source, driver, backend string) bool {
+	switch driver {
+	case "headless":
+		return backend == BackendHeadless
+	case "browser":
+		return backend == BackendBridge || (source == domain.SourceX && backend == BackendQuiet)
+	default:
+		return false
+	}
+}
+
 // RunBackend preserves the first command's backend across rounds and restarts.
 // plannedDriver is empty for ordinary sessions. A frozen hybrid plan takes
 // precedence over current availability when it mandates a backend.
 func RunBackend(source domain.Source, plannedDriver, pinned string, hasPin bool, selectNew func() string) (string, error) {
 	if hasPin {
-		if plannedDriver != "" {
-			expected := BackendBridge
-			if plannedDriver == "headless" {
-				expected = BackendHeadless
-			}
-			if pinned != expected {
-				return "", errors.New("durable collector conflicts with the frozen hybrid source plan")
-			}
+		if plannedDriver != "" && !MatchesHybridPlan(source, plannedDriver, pinned) {
+			return "", errors.New("durable collector conflicts with the frozen hybrid source plan")
 		}
 		return pinned, nil
 	}

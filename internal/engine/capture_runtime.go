@@ -628,12 +628,9 @@ func (e *Engine) AttachCaptureRuntime(ctx context.Context, owner *captureruntime
 					if collectorErr != nil {
 						return collectorErr
 					}
-					plannedCollector := collection.BackendBridge
-					if planned == "headless" {
-						plannedCollector = collection.BackendHeadless
-					}
 					snapshot := owner.Snapshot()
-					adopt = plannedOK && stamped && hasCollector && stampedDriver == planned && collector == plannedCollector &&
+					adopt = plannedOK && stamped && hasCollector && stampedDriver == planned &&
+						collection.MatchesHybridPlan(run.Source, planned, collector) &&
 						snapshot.State == captureruntime.Ready && snapshot.Driver == stampedDriver
 					decided = true
 				case "completed", "failed", "cancelled":

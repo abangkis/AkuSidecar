@@ -97,7 +97,7 @@ export async function loadSourceAssets(bridgePath, source, entryModules, entryRo
       if (error?.code !== 'ENOENT') throw error;
     }
   }
-  const workerModules = ['capture-primitives.mjs', 'capture.mjs', 'borrowed.mjs', 'observation.mjs', 'linkedin-recovery-diagnostics.mjs', 'provenance.mjs', 'quote-navigation.mjs', 'structured-media.mjs', 'additional-source-media.mjs', 'photo-recapture.mjs', 'x-text-recovery.mjs', 'x-passive-evidence.mjs', 'headless-freshness.mjs', 'source-freshness-contract.mjs', 'worker-runtime.mjs', 'worker-diagnostics.mjs', 'diagnostic-stream.mjs', 'resource-lifecycle.mjs', ...entryModules, 'package.json']
+  const workerModules = ['capture-primitives.mjs', 'capture.mjs', 'borrowed.mjs', 'observation.mjs', 'linkedin-recovery-diagnostics.mjs', 'provenance.mjs', 'quote-navigation.mjs', 'structured-media.mjs', 'additional-source-media.mjs', 'photo-recapture.mjs', 'x-text-recovery.mjs', 'x-passive-evidence.mjs', 'worker-freshness.mjs', 'source-freshness-contract.mjs', 'worker-runtime.mjs', 'worker-diagnostics.mjs', 'diagnostic-stream.mjs', 'resource-lifecycle.mjs', ...entryModules, 'package.json']
     .map(name => ({ relative: `worker/${name}`, path: resolve(entryModules.includes(name) ? entryRoot : root, name), execute: false }));
   const assets = [];
   if (source === 'x') {

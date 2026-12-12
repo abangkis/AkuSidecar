@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {recoverHeadlessFreshness} from '../../../workerassets/shared/headless-freshness.mjs';
+import {recoverWorkerFreshness} from '../../../workerassets/shared/worker-freshness.mjs';
 import {sourceFreshnessContractFor} from '../../../workerassets/shared/source-freshness-contract.mjs';
 
 const feedUrl='https://www.linkedin.com/feed/?trk=home';
@@ -47,7 +47,7 @@ function options(overrides={}){
 
 function invoke({page,initial=snapshot([post(oldId,'Original post')]),fresh,collectSnapshot,opts=options(),
   backend='headless_worker',captureMs=1600}={}){
-  return recoverHeadlessFreshness({page,snapshot:initial,options:opts,deadlineAt:Date.now()+captureMs,
+  return recoverWorkerFreshness({page,snapshot:initial,options:opts,deadlineAt:Date.now()+captureMs,
     collectSnapshot:collectSnapshot|| (async()=>fresh),backend,source:'linkedin',contract});
 }
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {sourceAssets} from '../worker.mjs';
 import {sourceFreshnessContractFor} from '../../../workerassets/shared/source-freshness-contract.mjs';
-import {recoverHeadlessFreshness} from '../../../workerassets/shared/headless-freshness.mjs';
+import {recoverWorkerFreshness} from '../../../workerassets/shared/worker-freshness.mjs';
 
 const assets=await sourceAssets(fileURLToPath(new URL('../../../../../../AkuBridge/',import.meta.url)),'instagram');
 const actual=sourceFreshnessContractFor(assets,'instagram');
@@ -45,26 +45,26 @@ test('actual Instagram contract permits bounded read-only current observation, n
 
 test('actual 3500ms adapter settling observes owned primary content with zero mutation',async()=>{
   const f=fixture();f.request.contract=actual;
-  const result=await recoverHeadlessFreshness(f.request);
+  const result=await recoverWorkerFreshness(f.request);
   assert.equal(result.freshness.status,'checked_no_pending');assert.equal(result.freshness.verification,'adapter_wake_contract');
   assert.equal(result.freshness.readOnly,true);assert.equal(result.freshness.activationCount,0);assert.equal(result.freshness.feedMutation,false);
   assert.equal(result.freshness.verifiedPrimaryCount,1);assert.equal(f.state.mutations,0);assert.ok(f.state.collections>=2);
 });
 
 test('naturally changed owned primary evidence uses the same read-only source contract',async()=>{
-  const f=fixture({added:true}),result=await recoverHeadlessFreshness(f.request);
+  const f=fixture({added:true}),result=await recoverWorkerFreshness(f.request);
   assert.equal(result.freshness.status,'verified');assert.equal(result.freshness.addedPrimaryCount,1);assert.equal(f.state.mutations,0);
 });
 
 test('pending Instagram content remains unsupported in both modes rather than clicking or claiming freshness',async()=>{
-  const f=fixture({pending:true});await assert.rejects(recoverHeadlessFreshness(f.request),{code:'freshness_unavailable'});assert.equal(f.state.mutations,0);
+  const f=fixture({pending:true});await assert.rejects(recoverWorkerFreshness(f.request),{code:'freshness_unavailable'});assert.equal(f.state.mutations,0);
 });
 
 test('invalid, empty, changed-identity and incomplete samples cannot establish current content',async()=>{
   for(const spec of [{snapshot:{posts:[]}},{snapshot:{posts:[{...post('Fixture123'),id:'instagram:p:Wrong'}]}},
     {snapshot:{documentReady:false}},{snapshot:{url:home+'p/Fixture123/'}},
     {fresh:{posts:[{...post('Fixture123'),id:'instagram:p:Wrong'}]}},{fresh:{documentReady:false}}]){
-    const f=fixture(spec),result=await recoverHeadlessFreshness(f.request);
+    const f=fixture(spec),result=await recoverWorkerFreshness(f.request);
     assert.equal(result.freshness.status,'not_verified');assert.equal(result.snapshot,f.snapshot);assert.equal(f.state.mutations,0);
   }
 });
@@ -72,7 +72,7 @@ test('invalid, empty, changed-identity and incomplete samples cannot establish c
 test('route, login, challenge and availability changes keep their blocking errors',async()=>{
   for(const [spec,code]of [[{routeChanged:true},'source_route_changed'],[{snapshot:{loginRequired:true,posts:[]}},'login_required'],[{fresh:{loginRequired:true}},'login_required'],
     [{fresh:{challengeDetected:true}},'challenge_required'],[{fresh:{sourceUnavailable:true}},'source_unavailable']]){
-    const f=fixture(spec);await assert.rejects(recoverHeadlessFreshness(f.request),{code});assert.equal(f.state.mutations,0);
+    const f=fixture(spec);await assert.rejects(recoverWorkerFreshness(f.request),{code});assert.equal(f.state.mutations,0);
   }
 });
 
@@ -84,7 +84,7 @@ test('short budgets, continuation, explicit target and borrowed pages do not run
     if(kind==='target')f.request.options.explicitPageUrl=true;
     if(kind==='backend')f.request.backend='browser_quiet_hidden';
     if(kind.startsWith('preserve_'))f.request.options.sourceFreshnessPolicy=kind;
-    const result=await recoverHeadlessFreshness(f.request);
+    const result=await recoverWorkerFreshness(f.request);
     assert.notEqual(result.freshness.status,'checked_no_pending');assert.equal(f.state.evaluations,0);assert.equal(f.state.collections,0);assert.equal(f.state.mutations,0);
   }
 });

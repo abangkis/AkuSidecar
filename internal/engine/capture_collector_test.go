@@ -227,3 +227,45 @@ func TestQuietCollectorRevocationPreventsRunAndMediaCapture(t *testing.T) {
 	}
 	_ = e.CancelSession(ctx, session.ID)
 }
+
+func TestDailyInstagramKeepsBrowserXQuietAcrossRestartAndRounds(t *testing.T) {
+	ctx := context.Background()
+	e, state := singleSourceEngine(t, reasoning.Deterministic{})
+	settings, err := state.GetSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.CollectionMode = "browser"
+	settings.ActiveSources = []domain.Source{domain.SourceX, domain.SourceInstagram}
+	session, err := state.CreateDailySourceUpdateSession(ctx, "Daily Instagram with ordinary X", settings, domain.UpdatePolicy{
+		Trigger: domain.UpdateTriggerUser, Delivery: domain.UpdateDeliveryVisible, BudgetAuthority: domain.BudgetAuthorityUser,
+	}, []domain.Source{domain.SourceInstagram})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := session.Runs[0]
+	if run.Source != domain.SourceX {
+		t.Fatal("expected Browser X first")
+	}
+	if _, err := state.StartRun(ctx, run.ID, map[string]any{
+		"captureRuntime":   map[string]any{"driver": "browser", "epoch": "before-restart", "generation": 1},
+		"captureCollector": collectorStamp(collection.BackendQuiet),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	manager := attachTestCapture(t, e)
+	if manager.Snapshot().ActiveLeases != 1 {
+		t.Errorf("did not adopt stored Browser X collector: %+v", manager.Snapshot())
+	}
+	settings.CaptureVisibility = "adaptive_fidelity"
+	payload, err := e.ownedCapturePayload(run, session.ID, settings, 2, map[string]any{"anchorKeys": []string{"x:one"}}, "followup")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if route, err := store.CaptureCollector(payload); err != nil || route != collection.BackendQuiet {
+		t.Fatalf("followup route=%q err=%v", route, err)
+	}
+	if err := e.CancelSession(ctx, session.ID); err != nil {
+		t.Fatal(err)
+	}
+}

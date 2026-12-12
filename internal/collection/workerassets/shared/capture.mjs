@@ -7,7 +7,7 @@ import { resolveStructuredMedia } from './structured-media.mjs';
 import { resolveAdditionalSourceMedia, resolveInstagramNativeTarget, createInstagramVideoRecovery } from './additional-source-media.mjs';
 import { photoRecaptureObservation } from './photo-recapture.mjs';
 import { createXTextRecovery } from './x-text-recovery.mjs';
-import { recoverHeadlessFreshness } from './headless-freshness.mjs';
+import { recoverWorkerFreshness } from './worker-freshness.mjs';
 import { sourceFreshnessContractFor } from './source-freshness-contract.mjs';
 import { boundedCapturePolicyFor, xCandidateQualityPolicyFor, instagramCandidateQualityPolicyFor, linkedinCandidateQualityPolicyFor } from './capture-primitives.mjs';
 import { finalizeXReplyEvidence, prepareXPassiveEvidence, resolveXPassiveEvidence } from './x-passive-evidence.mjs';
@@ -290,7 +290,7 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
 
   let freshness;
   {
-    const recovered = await recoverHeadlessFreshness({source, contract: freshnessContract,
+    const recovered = await recoverWorkerFreshness({source, contract: freshnessContract,
       page, snapshot, options, deadlineAt: deadline,
       backend: browser.backend, collectSnapshot: async (phaseDeadline) => {
         xFeedEvidence = undefined;
