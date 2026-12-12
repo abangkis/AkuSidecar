@@ -679,7 +679,7 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 				_ = worker.Retire(ctx)
 				return err
 			}
-			legacyHeadless.windowedIdentity = nil
+			legacyHeadless.resetIdentity()
 			collector.SetBrowserCollector(generation, worker)
 			return nil
 		}

@@ -12,3 +12,20 @@ On 2026-12-11, the Windows verification package started through `AkuBrowserLaunc
 The capture fixture now uses the explicit host navigation used by Windows startup (AkuSidecar `d9a02ac`). The full startup run used the unmodified candidate executable. This evidence covers the verification package. Ordinary development activation uses the registered runtime and its standard worker bundle.
 
 The local startup receipt is `AkuBrowser/build/quiet-capture-a9f38a7-1796998504626/full-startup-1796999386327/startup-result.json` (SHA-256 `bd986b57fe5b82d49c53b4af740e72af1d2120146afb36b397cf84e20315891c`). The same candidate evidence directory contains `package-verification.json`, `capture.log` and `capture-repeat.log`.
+
+## Verifying the Go executable independently
+
+The `without_legacy_headless` build tag excludes the legacy Go backend from `cmd/akusidecar`. The standard build keeps it. The Windows builder's `-QuietVerification` option controls worker assets independently. The earlier Windows startup receipt covers the original executable.
+
+Run these checks from the AkuSidecar module root with a project-local build directory.
+
+```powershell
+go test -count=1 ./cmd/akusidecar ./internal/collection
+go test -count=1 -tags without_legacy_headless ./cmd/akusidecar ./internal/collection
+go build -o build/AkuSidecar-standard.exe ./cmd/akusidecar
+go build -tags without_legacy_headless -o build/AkuSidecar-without-legacy.exe ./cmd/akusidecar
+go list -deps ./cmd/akusidecar | Select-String '/internal/collection/headless$'
+go list -deps -tags without_legacy_headless ./cmd/akusidecar | Select-String '/internal/collection/headless$'
+```
+
+Only the standard dependency list should match. In the tagged build the coordinator rejects a new Headless selection. Restoring a saved Headless request reports the failure and keeps the current Browser owner. Quiet and screenshots still require the shared Node assets. These checks do not exercise a packaged browser.

@@ -1,3 +1,5 @@
+//go:build !without_legacy_headless
+
 package main
 
 import (
@@ -52,6 +54,10 @@ func (l *legacyHeadlessLauncher) launch(ctx context.Context) (captureruntime.Pro
 	}
 	// An init error can still leave a real process for the manager to retire.
 	return process, err
+}
+
+func (l *legacyHeadlessLauncher) resetIdentity() {
+	l.windowedIdentity = nil
 }
 
 // The manager serializes retirement and replacement. Sample each headed owner
