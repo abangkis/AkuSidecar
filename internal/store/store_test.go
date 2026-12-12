@@ -282,6 +282,12 @@ func TestCaptureSurfaceTelemetryPersistsUntilInboxReceipt(t *testing.T) {
 	if recorded.OccurredAt == "" {
 		t.Fatal("capture surface receipt has no timestamp")
 	}
+	if _, err := state.RecordCaptureSurfaceEvent(ctx, recorded); err != nil {
+		t.Fatal(err)
+	}
+	if events, err := state.CaptureSurfaceEvents(ctx, recorded.RunID); err != nil || len(events) != 1 || events[0].ID != recorded.ID || events[0].OccurredAt != recorded.OccurredAt {
+		t.Fatalf("receipt replay: %+v %v", events, err)
+	}
 	sessions, _, err := state.ListInboxSessions(ctx, 5, 0)
 	if err != nil {
 		t.Fatal(err)

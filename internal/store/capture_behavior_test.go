@@ -30,8 +30,14 @@ func TestCaptureBehaviorFollowupWaitsBeforeClaim(t *testing.T) {
 		t.Fatalf("%v %v", first, err)
 	}
 	observation := domain.Observation{Source: run.Source, CapturedAt: domain.Now(), Snapshots: []domain.Snapshot{{Blocks: []domain.Block{{EvidenceKey: "x:synthetic", Text: "Synthetic pacing evidence"}}}}}
+	if c, d, err := s.ClaimCommandWithDecision(ctx, run.ID, "other", "", policy); err != nil || c != nil || d.Reason != "already_claimed" || !d.NotBefore.IsZero() {
+		t.Fatalf("duplicate claim %v %+v %v", c, d, err)
+	}
 	if err := s.SaveObservation(ctx, first.ID, run.ID, observation); err != nil {
 		t.Fatal(err)
+	}
+	if c, d, err := s.ClaimCommandWithDecision(ctx, run.ID, "other", "", policy); err != nil || c != nil || d.Reason != "empty" || !d.NotBefore.IsZero() {
+		t.Fatalf("empty queue masked by spacing %v %+v %v", c, d, err)
 	}
 	follow, err := s.QueueFollowUp(ctx, run.ID, map[string]any{"round": 2})
 	if err != nil {

@@ -552,6 +552,7 @@ func (s *Server) applyCORS(r *http.Request, w http.ResponseWriter) {
 	origin := r.Header.Get("Origin")
 	if strings.HasPrefix(origin, "chrome-extension://") && bridgePath(r.URL.Path) && s.trustedBrowserOrigin(r) {
 		w.Header().Set("Access-Control-Allow-Origin", origin)
+		w.Header().Set("Access-Control-Expose-Headers", "X-Aku-Dispatch-State, X-Aku-Dispatch-Not-Before")
 		w.Header().Set("Vary", "Origin")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
 		headers := "Content-Type, X-Aku-Bridge-Token, X-Aku-Bridge-Id, X-Aku-Bridge-Contract"

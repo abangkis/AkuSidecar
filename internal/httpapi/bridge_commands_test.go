@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/batchbehavior"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -154,8 +155,25 @@ func TestBridgeCommandsCharacterizationPolling(t *testing.T) {
 		t.Fatalf("claim envelope: %s, %v", value, err)
 	}
 	w := bridgeCommandsServe(s, bridgeCommandsRequest(s, token, "GET", "/api/bridge/commands/next?runId="+run.ID, ""))
-	if w.Code != 204 || w.Body.Len() != 0 {
+	if w.Code != 204 || w.Body.Len() != 0 || w.Header().Get("X-Aku-Dispatch-State") != "already_claimed" || w.Header().Get("X-Aku-Dispatch-Not-Before") != "" {
 		t.Fatalf("repeat claim: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestDispatchDecisionHeaders(t *testing.T) {
+	at := time.Date(2026, 12, 12, 10, 35, 19, 7530000, time.UTC)
+	for _, state := range []string{"capture_spacing", "temporary_backoff", "empty", "capture_active", "unknown"} {
+		w := httptest.NewRecorder()
+		writeDispatchDecision(w, batchbehavior.Decision{Reason: state, NotBefore: at})
+		want, until := state, ""
+		if state == "capture_spacing" || state == "temporary_backoff" {
+			until = "2026-12-12T10:35:19.008Z"
+		} else if state == "unknown" {
+			want = "unavailable"
+		}
+		if w.Code != 204 || w.Body.Len() != 0 || w.Header().Get("X-Aku-Dispatch-State") != want || w.Header().Get("X-Aku-Dispatch-Not-Before") != until {
+			t.Fatalf("decision %s: %d %v", state, w.Code, w.Header())
+		}
 	}
 }
 

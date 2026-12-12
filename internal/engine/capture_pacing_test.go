@@ -60,7 +60,7 @@ func TestCapturePacingEngineClaimPayloadAndStatus(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer e.CancelSession(ctx, next.ID)
-			command, err = e.ClaimCommand(ctx, next.Runs[0].ID, "fixture")
+			command, decision, err := e.ClaimBridgeCommandWithDecision(ctx, next.Runs[0].ID, "fixture")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -76,6 +76,9 @@ func TestCapturePacingEngineClaimPayloadAndStatus(t *testing.T) {
 			}
 			if command != nil || len(status.CaptureBehavior) != 1 || status.CaptureBehavior[0].Reason != "capture_spacing" {
 				t.Fatalf("defer %v %+v", command, status.CaptureBehavior)
+			}
+			if decision.Reason != "capture_spacing" || decision.NotBefore.UTC().Format(time.RFC3339Nano) != status.CaptureBehavior[0].NotBefore {
+				t.Fatalf("claim decision %+v differs from status %+v", decision, status.CaptureBehavior)
 			}
 			clock.now, err = time.Parse(time.RFC3339Nano, status.CaptureBehavior[0].NotBefore)
 			if err != nil {

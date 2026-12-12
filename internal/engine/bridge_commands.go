@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/batchbehavior"
 	"github.com/abangkis/AkuSidecar/internal/collection"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
@@ -24,62 +25,71 @@ func (e *Engine) claimCommandForDriver(ctx context.Context, runID, bridgeID, dri
 }
 
 func (e *Engine) claimCommandForCollector(ctx context.Context, runID, bridgeID, driver, collector string) (*domain.BridgeCommand, error) {
+	command, _, err := e.claimCommandDecision(ctx, runID, bridgeID, driver, collector)
+	return command, err
+}
+
+func (e *Engine) ClaimBridgeCommandWithDecision(ctx context.Context, runID, bridgeID string) (*domain.BridgeCommand, batchbehavior.Decision, error) {
+	return e.claimCommandDecision(ctx, runID, bridgeID, "browser", collection.BackendBridge)
+}
+
+func (e *Engine) claimCommandDecision(ctx context.Context, runID, bridgeID, driver, collector string) (*domain.BridgeCommand, batchbehavior.Decision, error) {
 	if e.developmentSources != nil && (driver != "headless" || collector != collection.BackendHeadless) {
-		return nil, errors.New("development session collector unavailable")
+		return nil, batchbehavior.Decision{}, errors.New("development session collector unavailable")
 	}
 	if !e.fixtureAdmissionAllowed() {
-		return nil, nil
+		return nil, batchbehavior.Decision{}, nil
 	}
 	defer e.releaseTerminalCaptureSessions(context.Background())
 	if err := e.recoverExpiredBridgeCommands(ctx, time.Now()); err != nil {
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
 	run, err := e.store.GetRun(ctx, runID)
 	if err != nil {
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
 	if e.developmentSources != nil && !e.developmentSources[run.Source] {
-		return nil, errors.New("development session source unsupported")
+		return nil, batchbehavior.Decision{}, errors.New("development session source unsupported")
 	}
 	releaseRoute, allowed := e.ordinarySourceRoute(run.Source)
 	if !allowed {
-		return nil, nil
+		return nil, batchbehavior.Decision{}, nil
 	}
 	defer releaseRoute()
 	session, err := e.store.GetSession(ctx, run.SessionID)
 	if err != nil {
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
 	if hybridCollectionSession(session) {
 		plannedDriver, ok := hybridDriverForRun(session, run.Source)
 		if !ok || plannedDriver != driver {
-			return nil, fmt.Errorf("%w: requested driver conflicts with the frozen hybrid source plan", errStaleCaptureRuntime)
+			return nil, batchbehavior.Decision{}, fmt.Errorf("%w: requested driver conflicts with the frozen hybrid source plan", errStaleCaptureRuntime)
 		}
 		if err := e.ensureHybridSessionLease(run.SessionID, plannedDriver); err != nil {
-			return nil, err
+			return nil, batchbehavior.Decision{}, err
 		}
 	} else if err := e.ensureCaptureSession(run.SessionID); err != nil {
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
 	e.captureMu.Lock()
 	lease := e.captureSessions[run.SessionID]
 	wrongDriver := lease != nil && lease.Driver() != driver
 	e.captureMu.Unlock()
 	if wrongDriver {
-		return nil, fmt.Errorf("%w: command belongs to another collection driver", errStaleCaptureRuntime)
+		return nil, batchbehavior.Decision{}, fmt.Errorf("%w: command belongs to another collection driver", errStaleCaptureRuntime)
 	}
-	command, err := e.store.ClaimCommandWithBehavior(ctx, runID, bridgeID, collector, e.capturePacingPolicy())
+	command, decision, err := e.store.ClaimCommandWithDecision(ctx, runID, bridgeID, collector, e.capturePacingPolicy())
 	if err != nil || command == nil {
-		return command, err
+		return command, decision, err
 	}
 	if err := e.validateCaptureOwner(run.SessionID, command.Payload); err != nil {
 		failure := domain.Failure{Code: "capture_runtime_changed", Stage: "capture", Message: "Capture owner changed; stale command was not dispatched.", Retryable: true}
 		if _, failErr := e.FailCommand(ctx, command.ID, runID, failure); failErr != nil {
-			return nil, failErr
+			return nil, batchbehavior.Decision{}, failErr
 		}
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
-	return command, nil
+	return command, decision, nil
 }
 
 func (e *Engine) PendingBridgeRunID(ctx context.Context) (string, error) {

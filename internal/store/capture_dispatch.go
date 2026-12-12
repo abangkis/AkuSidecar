@@ -101,90 +101,101 @@ func (s *Store) claimCommand(ctx context.Context, runID, bridgeID, collector str
 }
 
 func (s *Store) claimCommandWithBehavior(ctx context.Context, runID, bridgeID, collector string, policy batchbehavior.Policy) (*domain.BridgeCommand, error) {
+	command, _, err := s.ClaimCommandWithDecision(ctx, runID, bridgeID, collector, policy)
+	return command, err
+}
+
+// ClaimCommandWithDecision reports the outcome of the same transaction that
+// reserves a command. Only an eligible queued command can carry a retry time.
+func (s *Store) ClaimCommandWithDecision(ctx context.Context, runID, bridgeID, collector string, policy batchbehavior.Policy) (*domain.BridgeCommand, batchbehavior.Decision, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
 	defer tx.Rollback()
 	var captureSource domain.Source
 	if err := tx.QueryRowContext(ctx, `SELECT source FROM runs WHERE id=?`, runID).Scan(&captureSource); err != nil {
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
 	if err := requireSourceCaptureAllowed(ctx, tx, captureSource); err != nil {
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
 	gate, err := s.captureCommandClaimGate(ctx, tx, runID)
 	if err != nil || gate.paused || gate.protected && !gate.allowed {
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
 	if err := rejectManualPilotRun(ctx, tx, runID); err != nil {
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
-	if allowed, err := s.captureBehaviorAllowed(ctx, tx, captureSource, policy); err != nil || !allowed {
-		return nil, err
-	}
-	var claimed int
+	var claimed, sameRun int
 	if err = tx.QueryRowContext(ctx, `
-		SELECT COUNT(*)
+		SELECT COUNT(*), COALESCE(MAX(CASE WHEN claimed.run_id=requested_run.id THEN 1 ELSE 0 END), 0)
 		FROM bridge_commands claimed
 		JOIN runs claimed_run ON claimed_run.id=claimed.run_id
 		JOIN runs requested_run ON requested_run.id=?
 		WHERE claimed.status='claimed' AND claimed_run.session_id=requested_run.session_id
-	`, runID).Scan(&claimed); err != nil {
-		return nil, err
+	`, runID).Scan(&claimed, &sameRun); err != nil {
+		return nil, batchbehavior.Decision{}, err
 	}
-	if claimed > 0 {
-		return nil, nil
+	if sameRun != 0 {
+		return nil, batchbehavior.Decision{Reason: "already_claimed"}, nil
 	}
 	var command domain.BridgeCommand
 	var raw string
 	err = tx.QueryRowContext(ctx, `SELECT id,run_id,type,status,payload_json,created_at FROM bridge_commands WHERE run_id=? AND status='queued' ORDER BY created_at LIMIT 1`, runID).Scan(&command.ID, &command.RunID, &command.Type, &command.Status, &raw, &command.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
+		return nil, batchbehavior.Decision{Reason: "empty"}, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
 	command.Payload, err = decodeCapturePayload(raw)
 	if err != nil {
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
 	if gate.protected {
 		var source string
 		if err := tx.QueryRowContext(ctx, `SELECT source FROM runs WHERE id=?`, command.RunID).Scan(&source); err != nil {
-			return nil, errors.New("capture checkpoint route lookup failed")
+			return nil, batchbehavior.Decision{}, errors.New("capture checkpoint route lookup failed")
 		}
 		if !accountCheckpointCommandEligible(gate.snapshot, domain.Source(source), command.Payload) {
-			return nil, nil
+			return nil, batchbehavior.Decision{}, nil
 		}
 	}
 	if collector != "" {
 		route, err := CaptureCollector(command.Payload)
 		if err != nil {
-			return nil, err
+			return nil, batchbehavior.Decision{}, err
 		}
 		if route != collector {
-			return nil, nil
+			return nil, batchbehavior.Decision{}, nil
 		}
 	}
 	if expiredQueuedBridgeCommand(command, s.Now()) {
-		return nil, nil
+		return nil, batchbehavior.Decision{}, nil
+	}
+	if claimed > 0 {
+		return nil, batchbehavior.Decision{Reason: "capture_active"}, nil
+	}
+	decision, err := s.captureBehaviorDecision(ctx, tx, captureSource, policy)
+	if err != nil || !decision.Allowed {
+		return nil, decision, err
 	}
 	now := domain.Now()
 	result, err := tx.ExecContext(ctx, `UPDATE bridge_commands SET status='claimed',claimed_by=?,claimed_at=? WHERE id=? AND status='queued'`, bridgeID, now, command.ID)
 	if err != nil {
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
 	count, _ := result.RowsAffected()
 	if count != 1 {
-		return nil, nil
+		return nil, batchbehavior.Decision{}, nil
 	}
 	if err = tx.Commit(); err != nil {
-		return nil, err
+		return nil, batchbehavior.Decision{}, err
 	}
 	command.Status = "claimed"
 	command.ClaimedAt = &now
-	return &command, nil
+	return &command, decision, nil
 }
 
 // CaptureCollector preserves legacy routing while rejecting unknown stamped

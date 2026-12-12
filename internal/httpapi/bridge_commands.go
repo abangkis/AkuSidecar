@@ -4,7 +4,9 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/batchbehavior"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -18,16 +20,35 @@ func (s *Server) nextBridgeCommand(w http.ResponseWriter, r *http.Request) error
 		return badRequest("runId is required")
 	}
 	bridgeID := r.Header.Get("X-Aku-Bridge-Id")
-	command, err := s.engine.ClaimCommand(ctx, runID, bridgeID)
+	command, decision, err := s.engine.ClaimBridgeCommandWithDecision(ctx, runID, bridgeID)
 	if err != nil {
 		return err
 	}
 	if command == nil {
-		w.WriteHeader(http.StatusNoContent)
+		writeDispatchDecision(w, decision)
 		return nil
 	}
 	s.startNativeCaptureTrace(command)
 	return writeJSON(w, http.StatusOK, map[string]any{"command": command})
+}
+
+// Keep the bodyless 204 contract for older extensions. Never round a pacing
+// deadline down to an earlier JavaScript millisecond.
+func writeDispatchDecision(w http.ResponseWriter, decision batchbehavior.Decision) {
+	state := decision.Reason
+	switch state {
+	case "capture_spacing", "temporary_backoff":
+		if !decision.NotBefore.IsZero() {
+			until := decision.NotBefore.UTC().Add(time.Millisecond - 1).Truncate(time.Millisecond)
+			w.Header().Set("X-Aku-Dispatch-Not-Before", until.Format(time.RFC3339Nano))
+		}
+	case "empty", "already_claimed", "capture_active":
+	default:
+		state = "unavailable"
+	}
+	w.Header().Set("X-Aku-Dispatch-State", state)
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) pendingBridgeCommand(w http.ResponseWriter, r *http.Request) error {
