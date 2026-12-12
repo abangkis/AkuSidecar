@@ -45,6 +45,20 @@ func requiresDatabaseDecision(deployment config.DeploymentConfig) bool {
 	return deployment.Mode == "production-installed-app"
 }
 
+// Recover only the global preference before resuming work. A manual development
+// database deliberately uses its own driver. Never rewrite frozen session plans.
+func loadStartupSettings(ctx context.Context, state *store.Store, manual bool) (domain.Settings, bool, error) {
+	settings, err := state.GetSettings(ctx)
+	if err != nil || manual || legacyHeadlessEnabled || settings.CollectionMode != collection.BackendHeadless {
+		return settings, false, err
+	}
+	settings.CollectionMode = "browser"
+	if err := state.SaveSettings(ctx, settings); err != nil {
+		return domain.Settings{}, false, fmt.Errorf("restore Browser collection preference: %w", err)
+	}
+	return settings, true, nil
+}
+
 func main() {
 	logger := log.New(os.Stdout, "AkuSidecar ", log.LstdFlags|log.LUTC|log.Lmsgprefix)
 	options := config.ParseFlags()
@@ -147,8 +161,11 @@ func main() {
 			operational.Problem(logger, "app_shutdown", "release_manual_database", "deferred", err, "")
 		}
 	}()
-	persistedSettings, err := state.GetSettings(context.Background())
+	persistedSettings, recovered, err := loadStartupSettings(context.Background(), state, manual != nil)
 	fatal(logger, "read_settings", err)
+	if recovered {
+		operational.Report(logger, "app_startup", "restore_browser_collection", "completed", nil)
+	}
 	selected := cfg.Reasoning.ActiveProvider
 	if !cfg.Reasoning.ProviderOverride && persistedSettings.ReasoningProvider != "" {
 		selected = persistedSettings.ReasoningProvider

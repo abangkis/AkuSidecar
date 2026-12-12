@@ -1,3 +1,5 @@
+//go:build legacy_headless && !without_legacy_headless
+
 package engine
 
 import (

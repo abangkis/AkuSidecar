@@ -46,7 +46,7 @@ func TestWithoutLegacyHeadlessSkipsWindowIdentity(t *testing.T) {
 	sample(context.Background())
 }
 
-func TestSavedHeadlessRequestPreservesBrowserOwner(t *testing.T) {
+func TestDirectHeadlessRequestPreservesBrowserOwner(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		owner, err := captureruntime.New(&diagnosticOperatorProcess{done: make(chan error), driver: "browser"})
 		if err != nil {
@@ -56,7 +56,7 @@ func TestSavedHeadlessRequestPreservesBrowserOwner(t *testing.T) {
 		launcher := newLegacyHeadlessLauncher(workerassets.Paths{}, "", "", "", nil)
 		coordinator := collection.NewCoordinator(owner, nil, launcher.validate)
 		before := coordinator.Status()
-		// Startup restores the saved mode directly, without ValidateSelection.
+		// A direct request bypasses startup recovery and ValidateSelection.
 		coordinator.Request(collection.BackendHeadless)
 		ctx, cancel := context.WithCancel(context.Background())
 		done := coordinator.StartWithDone(ctx)

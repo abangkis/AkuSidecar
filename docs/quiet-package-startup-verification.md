@@ -29,7 +29,9 @@ go list -deps -tags auth_session_dev ./cmd/akusidecar | Select-String '/internal
 go list -deps -tags legacy_headless ./cmd/akusidecar | Select-String '/internal/collection/headless$'
 ```
 
-Only the explicit `legacy_headless` dependency list should match. By default the coordinator rejects a new Headless selection. Restoring a saved Headless request reports the failure and keeps the current Browser owner. Quiet and screenshots still require the shared Node assets. These checks do not exercise a packaged browser.
+Only the explicit `legacy_headless` dependency list should match. By default the coordinator rejects a new Headless selection. At normal startup a build without the legacy collector saves Browser in place of an old global Headless preference before resuming work. Manual development databases and explicit legacy builds retain their original settings. Existing session drivers, Timeline items and per-source Daily routes are independent of this preference. Rolling back the binary retains the new Browser preference. Quiet and screenshots still require the shared Node assets. These checks do not exercise a packaged browser.
+
+Run `go test -count=1 ./cmd/akusidecar -run TestStartupCollectionPreference` to reopen a database with an archived hybrid session and verify that a new Update reaches Browser after a compatible Bridge heartbeat. The fixture uses temporary data. Legacy launcher tests require `-tags legacy_headless`.
 
 ## Shared Node and worker layout
 

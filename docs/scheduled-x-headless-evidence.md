@@ -39,7 +39,7 @@ Run these from the AkuSidecar checkout with Node on PATH. The first two
 commands check the synthetic capture, negative controls and outcome readback.
 
 ```powershell
-go test -count=1 -run 'TestScheduledHeadless|TestCaptureLifecycleIgnoresMissingStaleAndLateEvidence|TestIdleReleaseDiagnosticOnlyAcceptsOwnedBrowserLifecycle|TestWorkerDiagnosticsCapsOutputPerWindow|TestInboxRunOutcome' ./internal/engine ./internal/collection/headless ./internal/httpapi
+go test -count=1 -tags legacy_headless -run 'TestScheduledHeadless|TestCaptureLifecycleIgnoresMissingStaleAndLateEvidence|TestIdleReleaseDiagnosticOnlyAcceptsOwnedBrowserLifecycle|TestWorkerDiagnosticsCapsOutputPerWindow|TestInboxRunOutcome' ./internal/engine ./internal/collection/headless ./internal/httpapi
 node --test internal/collection/headless/worker/test/worker-idle-lifecycle.test.mjs
 ```
 

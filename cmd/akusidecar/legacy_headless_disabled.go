@@ -13,6 +13,8 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/engine"
 )
 
+const legacyHeadlessEnabled = false
+
 var errLegacyHeadlessDisabled = errors.New("legacy Headless collection is unavailable in this build")
 
 func configureLegacyHeadlessFailures(*engine.Engine) {}

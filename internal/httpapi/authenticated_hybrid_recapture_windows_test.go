@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows && legacy_headless && !without_legacy_headless
 
 package httpapi
 

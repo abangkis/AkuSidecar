@@ -135,7 +135,7 @@ async function main() {
     try {
       const testName=args.facebookRecapture?'TestAuthenticatedHybridFacebookRecaptureWindowsSmoke':args.mixedUpdate?'TestAuthenticatedHybridUpdateWindowsSmoke':'TestAuthenticatedSourceHeadlessHandoffWindowsSmoke';
       const testTimeout=args.facebookRecapture?500:args.mixedUpdate?390:180;
-      const result=await exec('go.exe',['test','./internal/httpapi','-run',`^${testName}$`,'-count=1',`-timeout=${testTimeout}s`,'-v'],
+      const result=await exec('go.exe',['test', '-tags', 'legacy_headless', './internal/httpapi','-run',`^${testName}$`,'-count=1',`-timeout=${testTimeout}s`,'-v'],
         {cwd:sidecar,env,windowsHide:true,timeout:(testTimeout+15)*1000,maxBuffer:1024*1024});
       await writeFile(join(receiptRoot,'test-output.txt'),result.stdout+result.stderr);
       if(!result.stdout.includes(`--- PASS: ${testName} `)) fail('fixture_did_not_run');

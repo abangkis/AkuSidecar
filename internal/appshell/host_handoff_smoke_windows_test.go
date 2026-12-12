@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows && legacy_headless && !without_legacy_headless
 
 package appshell_test
 
@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"sync/atomic"
 	"syscall"
 	"testing"
@@ -212,35 +211,6 @@ func TestHostOnlyHandoffRetainsPopupWindowsSmoke(t *testing.T) {
 		t.Fatalf("old Chrome root still alive after headless reuse: event=%d error=%v", event, err)
 	}
 	t.Log("final popup closed separately; old root exited naturally and verified Job release allowed automatic headless generation 2 on the same profile")
-}
-
-func smokeDevToolsEndpoint(t *testing.T, ctx context.Context, profile string) string {
-	t.Helper()
-	var endpoint string
-	smokeWait(t, ctx, func() bool {
-		raw, err := os.ReadFile(filepath.Join(profile, "DevToolsActivePort"))
-		if err != nil {
-			return false
-		}
-		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-		if len(lines) != 2 {
-			return false
-		}
-		endpoint = "ws://127.0.0.1:" + strings.TrimSpace(lines[0]) + strings.TrimSpace(lines[1])
-		return true
-	})
-	return endpoint
-}
-
-func smokeWait(t *testing.T, ctx context.Context, check func() bool) {
-	t.Helper()
-	for !check() {
-		select {
-		case <-ctx.Done():
-			t.Fatal("isolated host handoff smoke timed out:", ctx.Err())
-		case <-time.After(50 * time.Millisecond):
-		}
-	}
 }
 
 func smokeProcessAliveInJob(t *testing.T, process windows.Handle) bool {

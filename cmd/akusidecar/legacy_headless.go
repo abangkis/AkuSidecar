@@ -17,6 +17,8 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/engine"
 )
 
+const legacyHeadlessEnabled = true
+
 func configureLegacyHeadlessFailures(runtime *engine.Engine) {
 	runtime.SetHeadlessFailureEnricher(headless.EnrichCaptureFailure)
 }
