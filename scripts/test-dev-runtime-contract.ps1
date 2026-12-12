@@ -113,7 +113,7 @@ New-Item -ItemType Directory -Path $DestinationDirectory -Force | Out-Null
 foreach ($name in @('node.exe', 'node.pin.json', 'LICENSE', 'LICENSE-AkuSidecar')) {
     Copy-Item -LiteralPath (Join-Path $source $name) -Destination (Join-Path $DestinationDirectory $name) -Force
 }
-foreach ($entry in @('workerassets/shared/quiet-worker.mjs','workerassets/shared/worker-runtime.mjs','headless/worker/worker.mjs')) {
+foreach ($entry in @('workerassets/shared/quiet-worker.mjs','workerassets/shared/worker-runtime.mjs')) {
     $file = Join-Path $DestinationDirectory $entry
     New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force | Out-Null
     [IO.File]::WriteAllText($file, 'export const syntheticWorker = true;')

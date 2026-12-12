@@ -1,4 +1,4 @@
-//go:build without_legacy_headless
+//go:build !legacy_headless || without_legacy_headless
 
 package main
 

@@ -244,12 +244,12 @@ AkuSupervisor to start it again.
 Every development build writes an adjacent
 `aku-sidecar.exe.runtime-state.json` provenance receipt containing the
 application version, source commit, dirty state, build time, and binary
-SHA-256. Candidate provenance is promoted atomically with the executable, and
-the pinned headless/Quiet worker is staged alongside it. Restart builds stage
-worker assets under `headless-worker.next` and promote them only after the old
-runtime stops; a previous worker directory is retained for diagnosis/rollback.
-the restart succeeds only after the new health endpoint reports the recorded
-version.
+SHA-256. The candidate executable, provenance, and shared Node runtime are promoted
+together. Development builds exclude the legacy Headless collector. Quiet
+and screenshot rendering use the pinned Node runtime. Restart builds stage
+worker assets under `capture-worker.next` and promote them after the old
+runtime stops. The previous worker directory is retained for rollback.
+Restart succeeds only after the health endpoint reports the recorded version.
 Use `build-dev.ps1` alone when only a stopped binary needs to be built.
 Restarting the service directly through AkuSupervisor never rebuilds embedded
 UI or Go source and must not be used while an update is active.

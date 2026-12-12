@@ -10,7 +10,7 @@ Push-Location -LiteralPath $project
 try {
     $env:TEMP=$root; $env:TMP=$root; $env:GOTMPDIR=$root
     $env:GOCACHE=Join-Path $project '.go-build\x-development-entry'
-    $env:GOMODCACHE=Join-Path $project '.go-build\mod'
+    if (-not $env:GOMODCACHE) { $env:GOMODCACHE=Join-Path $project '.go-build\mod' }
     $env:GOWORK='off'; $env:GOPROXY='off'; $env:GOSUMDB='off'; $env:GOTOOLCHAIN='local'; $env:CGO_ENABLED='0'; $env:GOFLAGS=''
     $env:AKU_DEV_RUNTIME_TEST_IMAGES=$root
     $log=Join-Path $root 'offline.log.txt'
@@ -18,6 +18,12 @@ try {
         $tags = switch ($mode) { 'dev' {'auth_session_dev'} 'fixture' {'auth_session_fixture'} 'dual' {'auth_session_dev auth_session_fixture'} }
         $arguments=@('build','-o',(Join-Path $root ($mode + '-diagnostic.exe')))
         if ($tags) { $arguments+=@('-tags',$tags) }
+        $listFlags = @()
+        if ($tags) { $listFlags += @('-tags', $tags) }
+        $dependencies = & go list -deps @listFlags ./cmd/akusidecar
+        if ($LASTEXITCODE -ne 0 -or $dependencies -match '/internal/collection/headless$') {
+            throw "Expected a build without the legacy Headless backend: $mode"
+        }
         & go @arguments ./cmd/akusidecar 2>&1 | Tee-Object -FilePath $log -Append
         if ($LASTEXITCODE -ne 0) { throw "Development diagnostic build failed: $mode" }
     }

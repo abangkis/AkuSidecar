@@ -98,6 +98,12 @@ try {
     $workerProvenanceText = & $workerStager -DestinationDirectory $workerStage
     $workerProvenance = ($workerProvenanceText | Out-String) | ConvertFrom-Json
     if ($workerProvenance.status -ne 'ok') { throw 'Capture worker staging failed.' }
+    foreach ($required in @('node.exe', 'node.pin.json', 'workerassets/shared/quiet-worker.mjs', 'workerassets/shared/worker-runtime.mjs')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $workerStage $required) -PathType Leaf)) { throw "Missing capture runtime file: $required" }
+    }
+    foreach ($excluded in @('headless', 'workerassets/owned', 'workerassets/native-pilot')) {
+        if (Test-Path -LiteralPath (Join-Path $workerStage $excluded)) { throw "Unexpected development worker payload: $excluded" }
+    }
     $priorWorkerStage = Join-Path $runtimeDir ($workerBackupPrefix + [Guid]::NewGuid().ToString('n'))
     $workerStageBackedUp = $false
     try {

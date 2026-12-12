@@ -15,7 +15,7 @@ The local startup receipt is `AkuBrowser/build/quiet-capture-a9f38a7-17969985046
 
 ## Verifying the Go executable independently
 
-The `without_legacy_headless` build tag excludes the legacy Go backend from `cmd/akusidecar`. The standard build keeps it. The Windows builder's `-QuietVerification` option now sets this tag and omits the legacy JavaScript tree. The earlier Windows startup receipt covers the original executable.
+Plain Go and development builds exclude the legacy Go backend. Both Windows builders explicitly set `without_legacy_headless`, which wins even if `legacy_headless` is also supplied. The earlier Windows startup receipt covers the original executable.
 
 Run these checks from the AkuSidecar module root with a project-local build directory.
 
@@ -25,14 +25,15 @@ go test -count=1 -tags without_legacy_headless ./cmd/akusidecar ./internal/colle
 go build -o build/AkuSidecar-standard.exe ./cmd/akusidecar
 go build -tags without_legacy_headless -o build/AkuSidecar-without-legacy.exe ./cmd/akusidecar
 go list -deps ./cmd/akusidecar | Select-String '/internal/collection/headless$'
-go list -deps -tags without_legacy_headless ./cmd/akusidecar | Select-String '/internal/collection/headless$'
+go list -deps -tags auth_session_dev ./cmd/akusidecar | Select-String '/internal/collection/headless$'
+go list -deps -tags legacy_headless ./cmd/akusidecar | Select-String '/internal/collection/headless$'
 ```
 
-Only the standard dependency list should match. In the tagged build the coordinator rejects a new Headless selection. Restoring a saved Headless request reports the failure and keeps the current Browser owner. Quiet and screenshots still require the shared Node assets. These checks do not exercise a packaged browser.
+Only the explicit `legacy_headless` dependency list should match. By default the coordinator rejects a new Headless selection. Restoring a saved Headless request reports the failure and keeps the current Browser owner. Quiet and screenshots still require the shared Node assets. These checks do not exercise a packaged browser.
 
 ## Shared Node and worker layout
 
-The shared source directory is `internal/collection/workerassets/shared`. The Windows stager in `AkuBrowser/scripts/stage-capture-worker.ps1` takes the collection directory as its source root. It reads the shared subtree for both variants. Only a standard build reads `headless/worker`. Both trees keep their relative module paths in the package.
+The shared source directory is `internal/collection/workerassets/shared`. The Windows stager in `AkuBrowser/scripts/stage-capture-worker.ps1` takes the collection directory as its source root. The default stages only shared assets. Use `-IncludeLegacyHeadless` with the stager only for a legacy test fixture. This adds `headless/worker` and `workerassets/owned` with their relative module paths intact.
 
 - `capture-worker/node.exe` and `capture-worker/node.pin.json` sit beside the worker subtrees. Quiet and screenshot rendering validate Node via `workerassets.ValidateNode`. Screenshot rendering does not require either capture entry point.
 - `capture-worker/workerassets/shared/quiet-worker.mjs` borrows the existing browser.
