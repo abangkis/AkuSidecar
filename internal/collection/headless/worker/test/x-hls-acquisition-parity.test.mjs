@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { windowedMediaFixture } from '../../../../../../AkuBridge/test/windowed-media-fixture.mjs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -14,7 +15,7 @@ const bridge = new URL('../../../../../../AkuBridge/', import.meta.url);
 const bridgePath = fileURLToPath(bridge);
 const scripts = Object.fromEntries(await Promise.all([
   'capture-primitives.js', 'bounded-capture-policy.js', 'source-adapter-runtime.js',
-  'adapters/x-adapter.js', 'content-script.js',
+  'adapters/x-adapter.js',
 ].map(async name => [name, await readFile(new URL(name, bridge), 'utf8')])));
 const extractor = await readFile(new URL('../vendor/x-extract.js', import.meta.url), 'utf8');
 const quoteIdentity = await readFile(new URL('../vendor/x-quote-identity.js', import.meta.url), 'utf8');
@@ -95,22 +96,11 @@ function fixture({ ownVideos = [video(poster)], quoteVideos = [], resources = []
   };
   const adapters = { get: source => source === 'x' ? adapter : null };
   context.AkuSourceAdapters = adapters;
-  context.sourceAdapters = adapters;
-  context.capturePolicy = context.AkuBoundedCapturePolicy;
-  context.normalizeHttpUrl = value => {
-    try { const url = new URL(value); return /^https?:$/.test(url.protocol) ? url.href : null; }
-    catch { return null; }
-  };
-  context.renderedBackgroundUrl = () => null;
-  context.readImageCandidate = image => ({ url: image.currentSrc || image.src, source: 'current_src' });
-  const start = scripts['content-script.js'].indexOf('  function findMedia(');
-  const end = scripts['content-script.js'].indexOf('\n  function findPermalink(', start);
-  assert.ok(start > 0 && end > start, 'actual Windowed findMedia boundary must exist');
-  vm.runInContext(scripts['content-script.js'].slice(start, end), context);
+  const findMedia = windowedMediaFixture(context);
   vm.runInContext(quoteIdentity, context);
   vm.runInContext(extractor, context);
   return { context, adapter, container, quote, location,
-    windowed: () => plain(context.findMedia(container, 'x', { excludeRoot: quote })),
+    windowed: (root = container) => plain(findMedia(root, 'x', { excludeRoot: root === container ? quote : null })),
     snapshot: async () => plain(await context.XHeadlessPoC.collect()),
   };
 }
@@ -198,7 +188,7 @@ test('retained quote media uses its own poster/stream pair and cannot inherit pr
   const f = fixture({ quoteVideos: [video(quotePoster)], retainQuote: true,
     resources: [entry(master), entry(quoteMaster)] });
   const block = observation(await f.snapshot(), f.context.AkuBoundedCapturePolicy).snapshots[0].blocks[0];
-  const windowedQuote = plain(f.context.findMedia(f.quote, 'x'));
+  const windowedQuote = f.windowed(f.quote);
   assert.equal(block.media[0].playbackUrl, master);
   assert.equal(block.quotedPost.media[0].playbackUrl, quoteMaster);
   assert.deepEqual(mediaURLs(block.quotedPost.media), mediaURLs(windowedQuote));

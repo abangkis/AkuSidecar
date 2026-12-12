@@ -5,6 +5,7 @@
   const compactText = value => String(typeof value === 'object' && value !== null
     ? value.innerText ?? value.textContent ?? '' : value ?? '').replace(/\s+/g, ' ').trim();
   const normalizeHttpUrl = value => {
+    if (typeof value !== 'string' || !value.trim()) return null;
     try { const u = new URL(value, location.href); return /^https?:$/.test(u.protocol) ? u.href : null; }
     catch { return null; }
   };
@@ -181,7 +182,7 @@
           presentation.primaryIdentity = sharedIdentity;
           presentation.permalinkSource = sharedIdentity.source;
         }
-        const avatar = adapter.findAvatar(container, helpers);
+        const avatar = adapter.findAvatar(container, { ...helpers, quotedRoot: quote });
         const media = findMedia(adapter, container, quote);
         const mediaExpected = adapter.mediaAcquisition.detectExpectedKinds(container, { ...helpers, excludeRoot: quote });
         const quotedPost = adapter.extractQuotedPost(container, { ...helpers, capturedAt, findMedia: root => findMedia(adapter, root) });
@@ -219,7 +220,7 @@
           directContext: Array.isArray(directContext) ? directContext.slice(0, 8) : [],
           ...(replyDOM ? { replyDOM } : {}),
           avatarEvidenceKeys: [`x:status:${id}`,
-            globalThis.AkuXMediaEvidence?.avatarKeyFromContainer?.(container)].filter(Boolean).slice(0, 2),
+            globalThis.AkuXMediaEvidence?.avatarKeyFromContainer?.(container, quote)].filter(Boolean).slice(0, 2),
           quotedPostObserved: Boolean(quote),
           quotedPost, textCollapsed,
           identityComparison: { legacyDecision: legacyIdentity.status, sharedDecision: identity.status,

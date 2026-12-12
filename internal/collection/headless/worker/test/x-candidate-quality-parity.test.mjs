@@ -137,8 +137,15 @@ function qualityBrowserFixture(spec) {
   const emptyPhoto='<div data-testid="tweetPhoto"></div>';
   const quote=`<div role="link" data-href="/quote/status/1234500000000000023"><article class="group/post">
     <div class="x-middot-group"><a href="https://x.com/quote">Quoted author</a></div>${text('Quoted caption')}${ownPhoto}</article></div>`;
+  const label='<button aria-label="Made with AI">Details</button>';
+  const labelledPhoto=ownPhoto.replace('</div>',label+'</div>');
+  const quotedAvatar='<div data-testid="UserAvatar-Container-quote"><img src="https://pbs.twimg.com/profile_images/12345/quote.jpg"></div>';
   const cases=[
     ['ready',wrap(text('Ready authored evidence with a stable native identity.'))],
+    ['primary_label',wrap(text('Primary photo'),labelledPhoto)],
+    ['quote_label',wrap(text('Quoted photo'),quote.replace(ownPhoto,quotedAvatar+labelledPhoto))],
+    ['foreign_label',wrap(text('Foreign photo'),'<a href="https://x.com/other/status/1234500000000000024/photo/1">'+labelledPhoto+'</a>')],
+    ['hidden_label',wrap(text('Hidden disclosure'),ownPhoto.replace('</div>','<div style="opacity:0">'+label+'</div></div>'))],
     ['media_only',wrap(ownPhoto)],
     ['missing_owned_media',wrap(text('Ready authored evidence with a stable native identity.'),emptyPhoto)],
     ['unresolved_video',wrap(text('Ready authored evidence with a stable native identity.'),
@@ -215,6 +222,13 @@ test('actual X DOM observer preserves ownership and matches actual Windowed medi
       }
       const post=row.snapshot.posts[0];
       assert.ok(post,row.name);
+      if(row.name==='primary_label')assert.equal(post.presentation.originSignals[0]?.label,'Made with AI');
+      if(['quote_label','foreign_label','hidden_label'].includes(row.name))
+        assert.equal(post.presentation.originSignals?.length??0,0,row.name);
+      if(row.name==='quote_label'){
+        assert.equal(post.avatar,null);
+        assert.equal(post.quotedPost.avatarUrl,'https://pbs.twimg.com/profile_images/12345/quote.jpg');
+      }
       const {schema,...facts}=post.qualityFacts;
       assert.equal(schema,'aku.x.candidate-quality-facts.v1');
       assert.deepEqual(facts,row.facts,row.name+' normalized facts');

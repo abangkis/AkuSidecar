@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
+import { windowedMediaFixture } from '../../../../../../AkuBridge/test/windowed-media-fixture.mjs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -11,7 +12,7 @@ import { toObservation } from '../observation.mjs';
 const bridge = new URL('../../../../../../AkuBridge/', import.meta.url);
 const scripts = Object.fromEntries(await Promise.all([
   'capture-primitives.js', 'bounded-capture-policy.js', 'source-adapter-runtime.js',
-  'adapters/x-adapter.js', 'content-script.js',
+  'adapters/x-adapter.js',
 ].map(async name => [name, await readFile(new URL(name, bridge), 'utf8')])));
 const extractor = await readFile(new URL('../vendor/x-extract.js', import.meta.url), 'utf8');
 const quoteIdentity = await readFile(new URL('../vendor/x-quote-identity.js', import.meta.url), 'utf8');
@@ -134,12 +135,7 @@ function fixture({ own = [], quoted = [], resources = [], retainQuote = false, s
   };
   const adapters = { get: source => source === 'x' ? adapter : null };
   context.AkuSourceAdapters = adapters;
-  context.sourceAdapters = adapters;
-  context.capturePolicy = context.AkuBoundedCapturePolicy;
-  const start = scripts['content-script.js'].indexOf('  function findMedia(');
-  const end = scripts['content-script.js'].indexOf('\n  function findPermalink(', start);
-  assert.ok(start > 0 && end > start, 'actual Windowed function boundaries must remain identifiable');
-  vm.runInContext(scripts['content-script.js'].slice(start, end), context);
+  const findMedia = windowedMediaFixture(context);
   vm.runInContext(quoteIdentity, context);
   vm.runInContext(extractor, context);
   // Time identity is outside media acquisition and does not require a full DOM.
@@ -148,7 +144,7 @@ function fixture({ own = [], quoted = [], resources = [], retainQuote = false, s
     ? [{ dateTime: capturedAt, closest: () => ({ href: native }) }] : query(selector);
   return {
     context, adapter, container, quote,
-    windowed: root => plain(context.findMedia(root || container, 'x', { excludeRoot: root ? null : quote })),
+    windowed: root => plain(findMedia(root || container, 'x', { excludeRoot: root ? null : quote })),
     async capture() {
       const snapshot = plain(await context.XHeadlessPoC.collect());
       const observation = plain(toObservation({ source: 'x', requestedUrl: location.href,
@@ -347,8 +343,8 @@ test('actual Windowed and Headless collectors invoke the same shared policy entr
   let calls = 0;
   const wrapped = { ...shared, extractXDOMMedia(...args) { calls++; return shared.extractXDOMMedia(...args); } };
   f.context.AkuBoundedCapturePolicy = wrapped;
-  f.context.capturePolicy = wrapped;
-  f.windowed();
+  const windowed = windowedMediaFixture(f.context);
+  windowed(f.container, 'x');
   const afterWindowed = calls;
   await f.capture();
   assert.ok(afterWindowed > 0);
@@ -357,7 +353,7 @@ test('actual Windowed and Headless collectors invoke the same shared policy entr
   f.context.AkuBoundedCapturePolicy = { ...shared, extractXDOMMedia: () => ({ media: [], observations: [] }) };
   const control = await f.capture();
   assert.equal(control.block.media.length, 0);
-  assert.throws(() => assert.deepEqual(mediaContract(control.block.media), mediaContract(f.windowed())),
+  assert.throws(() => assert.deepEqual(mediaContract(control.block.media), mediaContract(windowed(f.container, 'x'))),
     { code: 'ERR_ASSERTION' }, 'equivalent-input comparison detects a missing shared Headless acquisition result');
   assert.ok(calls > before);
 });

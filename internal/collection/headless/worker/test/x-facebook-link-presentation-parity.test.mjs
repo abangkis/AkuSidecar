@@ -96,8 +96,13 @@ function xFixture({ quoteId = '2222222222222222', ambiguous = false } = {}) {
     contains(node) { return node === this || quoteNodes.includes(node) || quoteText.contains(node); },
   };
   const primaryTextRoot = textElement({ testId: 'tweetText', text: 'Primary authored post body', anchors: authoredLinks });
-  const aiLabel = { innerText: 'AI-generated', textContent: 'AI-generated', getAttribute: () => null };
-  const articleNodes = [primaryTextRoot, quote, ...quoteNodes, primaryAnchor, primaryTime, ...authoredLinks, aiLabel];
+  const photo = {};
+  const aiLabel = {
+    innerText: 'AI-generated', textContent: 'AI-generated', getAttribute: () => null,
+    closest: selector => selector.includes('tweetPhoto') ? photo : null,
+    getClientRects: () => [{}],
+  };
+  const articleNodes = [primaryTextRoot, quote, ...quoteNodes, primaryAnchor, primaryTime, ...authoredLinks, photo, aiLabel];
   const article = {
     getBoundingClientRect() { return { top: 10, bottom: 240, height: 230, left: 0, right: 500, width: 500 }; },
     contains(node) { return node === this || articleNodes.includes(node) || primaryTextRoot.contains(node) || quote.contains(node); },

@@ -19,6 +19,7 @@ const url = id => `https://x.com/owner/status/${id}`;
 const plain = value => JSON.parse(JSON.stringify(value));
 const textNode = (text, testId = 'tweetText') => ({nodeType: 1, tagName: 'DIV', innerText: text,
   childNodes: [{nodeType: 3, nodeValue: text}], getAttribute: name => name === 'data-testid' ? testId : null, closest: () => null,
+  contains(node) { return node === this || this.childNodes.includes(node); },
   querySelector: () => null, querySelectorAll: () => []});
 
 function marker(links = [], label = 'Replying to @parent') {
@@ -32,7 +33,7 @@ function image(src) {
 }
 function article(id, body, {markers = [], quote = null, media = [], surfaceText} = {}) {
   const text = body === null ? null : textNode(body), author = textNode('Owner', 'User-Name');
-  const time = {dateTime: '2026-10-12T00:00:00Z', closest: () => ({href: url(id)}),
+  const time = {dateTime: '2026-10-12T00:00:00Z', closest: selector => selector === 'a[href]' ? {href: url(id)} : null,
     getAttribute: () => '2026-10-12T00:00:00Z'};
   const root = {
     innerText: surfaceText ?? [body, '12 likes', 'Reply'].filter(Boolean).join('\n'),
@@ -148,6 +149,7 @@ test('quote and reply remain separate captured relations for the existing Relate
   const quote = article('2106867448746021281', 'Quoted body');
   const {post, block} = await collect({markers: [marker([url(parentID)])], quote});
   assert.equal(post.relationshipType, 'quote');
+  assert.equal(post.avatar, null);
   assert.deepEqual(block.directContext.map(value => value.kind), ['quotes', 'replies_to']);
   assert.notEqual(block.directContext[0].target.id, block.directContext[1].target.id);
   assert.equal(block.quotedPost.text, 'Quoted body');
@@ -160,6 +162,7 @@ test('headless uses the real X adapter for image-only posts, captions and quoted
   const quotedImage = image('https://pbs.twimg.com/media/quoted-photo.jpg');
   const imageOnly = await collect({body: null, media: [ownImage], surfaceText: 'Owner\n12 likes\nReply\n1 repost'});
   assert.equal(imageOnly.post.text, '');
+  assert.equal(imageOnly.post.avatar, null);
   assert.equal(imageOnly.block.text, '');
   assert.deepEqual(imageOnly.post.media.map(value => value.url), [ownImage.src]);
 
@@ -182,13 +185,19 @@ test('headless uses the real X adapter for image-only posts, captions and quoted
   assert.equal(ownAndQuoted.block.text, caption);
 });
 
-test('X relation forwarding is bounded and cloned while unsupported sources remain excluded', () => {
+test('Observation clones post replies and enforces the X and generic relation limits', () => {
   const relation = {kind: 'replies_to', provenance: 'observed_dom', target: {kind: 'post', id: parentID, availability: 'reference_only'}};
   const post = {id: ownID, permalink: url(ownID), author: 'Owner', text: 'Reply body', directContext: Array.from({length: 12}, () => structuredClone(relation))};
   const block = toObservation({source: 'x', snapshots: [{posts: [post]}], provenance: {}, capturedAt: '2026-10-12T00:00:00Z'}).snapshots[0].blocks[0];
   assert.equal(block.directContext.length, 8);
   post.directContext[0].target.id = ownID;
   assert.equal(block.directContext[0].target.id, parentID);
-  const facebook = {...post, id: 'facebook:post:12345', permalink: 'https://www.facebook.com/owner/posts/12345'};
-  assert.equal(toObservation({source: 'facebook', snapshots: [{posts: [facebook]}], provenance: {}, capturedAt: '2026-10-12T00:00:00Z'}).snapshots[0].blocks[0].directContext, undefined);
+  const facebook = {...post, id: 'facebook:post:12345', permalink: 'https://www.facebook.com/owner/posts/12345',
+    directContext: Array.from({length: 13}, (_, index) => ({...relation,
+      target: {...relation.target, id: 'facebook:post:' + (20000 + index)}}))};
+  const forwarded = toObservation({source: 'facebook', snapshots: [{posts: [facebook]}],
+    provenance: {}, capturedAt: '2026-10-12T00:00:00Z'}).snapshots[0].blocks[0].directContext;
+  assert.deepEqual(forwarded, facebook.directContext.slice(0, 12));
+  facebook.directContext[0].target.id = facebook.id;
+  assert.equal(forwarded[0].target.id, 'facebook:post:20000');
 });
