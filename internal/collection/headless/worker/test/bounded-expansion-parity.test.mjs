@@ -20,6 +20,8 @@ async function fixture(source, { allow = true, policyPresent = true, deadlineAt 
   const comment = { contains: node => node?.commentControl === true };
   const contentRoot = {
     nodeType: 1, tagName: 'DIV', parentElement: null,
+    matches: selector => source === 'linkedin' && selector.includes('expandable-text-box'),
+    closest: () => null,
     get innerText() { return expanded ? longText : 'Short caption'; },
     get textContent() { return this.innerText; },
     get childNodes() { return [{ nodeType: 3, get nodeValue() { return expanded ? longText : 'Short caption'; } }]; },
@@ -190,8 +192,8 @@ test('expansion skips detect-only, expired, comment, foreign identity, and chang
   const foreignSnapshot = await foreign.collect();
   assert.equal(foreignSnapshot.posts.length, 0);
   assert.equal(foreignSnapshot.rejectionReasons.identity_mismatch, 1);
-  assert.equal(foreign.clicks(), 2, 'expanded text is restored after the identity recheck fails');
-  assert.equal(foreign.expanded(), false);
+  assert.equal(foreign.clicks(), 1, 'a reused control cannot prove ownership after the identity changes');
+  assert.equal(foreign.expanded(), true);
 
   const replacedForeignControl = await fixture('linkedin', { mutateIdentity: true, replaceControl: true });
   const replacedForeignSnapshot = await replacedForeignControl.collect();

@@ -44,7 +44,7 @@ function fixture(mode='placeholder') {
   const body=new Element('BODY'),main=new Element('MAIN');main.parentElement=body;
   const post=new Element('ARTICLE',persisted.block.author+'\n'+persisted.block.text,
     {'data-urn':id.replace('linkedin:ugcpost:','urn:li:ugcPost:')});post.parentElement=main;
-  post.matches=s=>s.includes('feed-full-update')||s.includes('feed-shared-update-v2');
+  post.matches=s=>s.includes('feed-full-update')||s.split(',').some(part=>part.trim()==='.feed-shared-update-v2');
   const text=new Element('DIV',persisted.block.text);
   const author=new Element('BUTTON','',{'aria-label':'Open control menu for post by '+persisted.block.author});
   const link=new Element('A','',{href:permalink});
@@ -108,7 +108,8 @@ test(`LinkedIn equal-fixture terminal assessment and truthful recovery: ${mode}`
 test('LinkedIn recovery reassesses final owned media through the same policy; retry and scope guards stay bounded',async()=>{
   for(const scenario of ['hydrated','unresolved','foreign','player','deadline']){
     const f=fixture(),snapshot=await f.context.XHeadlessPoC.collect();let calls=0,waits=0;
-    if(scenario==='foreign')f.player.closest=()=>({getAttribute:n=>n==='data-urn'?'urn:li:ugcPost:7525912124464857999':null,querySelectorAll:()=>[]});
+    if(scenario==='foreign')f.player.closest=selector=>selector.includes('feed-full-update')
+      ? {getAttribute:n=>n==='data-urn'?'urn:li:ugcPost:7525912124464857999':null,querySelectorAll:()=>[]} : null;
     if(scenario==='player')f.player.id='foreign-player';
     const recovered=await resolveAdditionalSourceMedia({source:'linkedin',posts:snapshot.posts,resolver:assets.structuredMediaResolver,
       deadlineAt:Date.now()+(scenario==='deadline'?80:5000),page:{evaluate:async expression=>{
@@ -117,7 +118,7 @@ test('LinkedIn recovery reassesses final owned media through the same policy; re
       }}});
     const block=project({...snapshot,posts:recovered.posts});
     const windowed=f.context.evaluateBlockQuality(f.post,'linkedin',block,null,0,0,null);
-    assert.equal(block.captureQuality.assessment.verdict,windowed.verdict);
+    assert.equal(block.captureQuality.assessment.verdict,windowed.verdict,scenario);
     assert.equal(block.captureQuality.assessment.verdict,scenario==='hydrated'?'complete':'usable_degraded');
     assert.equal(block.mediaRecovery.outcome,scenario==='hydrated'?'owned_playback_url_observed':'unresolved');
     assert.equal(block.media.some(m=>m.playbackUrl),scenario==='hydrated');

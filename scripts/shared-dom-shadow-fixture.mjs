@@ -147,6 +147,12 @@ export async function runDOMShadowParity({chrome,output,source,canonicalUrl,prob
       for(const [key,count]of Object.entries(spec.rejections??{}))assert.equal(w.diagnostic?.rejections[key],count,spec.name+" rejection "+key);
       for(const [key,count]of Object.entries(spec.counts??{}))assert.equal(w.diagnostic?.counts[key],count,spec.name+" count "+key);
       const blocks=w.baseline.observation?.snapshots.flatMap(snapshot=>snapshot.blocks)??[];
+      if(spec.captureRejection){
+        assert.equal(blocks.length,0,spec.name+' Windowed must not use stable text');
+        assert.equal(h.baseline.posts.length,0,spec.name+' Headless must reject the card');
+        assert.equal(h.baseline.rejectionReasons[spec.captureRejection],1,spec.name+' Headless rejection');
+        assert.equal(w.recoveryClicks+h.recoveryClicks,0,spec.name+' no recovery on unsafe identity');
+      }
       if(spec.captureIdentity){
         const {id,url,headlessRejection,mediaKind,linkUrl,noRecovery,sources}=spec.captureIdentity;
         assert.equal(blocks.length,1,spec.name+' Windowed block count');

@@ -34,7 +34,7 @@
   }
   function chooseScrollRoot(adapter,candidates=[]) {
     if(scrollState.root?.isConnected && scrollable(scrollState.root)) return scrollState.root;
-    for(const candidate of candidates.filter(isVisible)) {
+    for(const candidate of candidates.filter(node => candidateVisible(adapter, node))) {
       for(let root=candidate.parentElement;root && root!==document.body;root=root.parentElement) {
         if(scrollable(root)) {scrollState.root=root;return root;}
       }
@@ -145,9 +145,14 @@
       && rect.right > 0 && rect.left < innerWidth;
   }
 
-  function authorAmbiguous(container, source) {
+  function candidateVisible(adapter, node) {
+    return adapter?.isCandidateVisible?.(node, isVisible) ?? isVisible(node);
+  }
+
+  function authorAmbiguous(container, source, adapter) {
     if (source !== 'linkedin') return false;
     const authors = new Set([...(container.querySelectorAll?.('button[aria-label^="Open control menu for post by "]') || [])]
+      .filter(button => adapter.ownsPostNode?.(container, button) !== false)
       .map(button => compactText(button.getAttribute?.('aria-label')).replace(/^Open control menu for post by\s+/i, '').slice(0, 300))
       .filter(Boolean));
     return authors.size > 1;
@@ -319,6 +324,7 @@
     try { quoted = adapter?.findQuotedRoot?.(container) ?? null; } catch { quoted = null; }
     return { contains(node) {
       if (!node || !container.contains?.(node)) return true;
+      if (adapter?.ownsPostNode?.(container, node) === false) return true;
       if (quoted?.contains?.(node)) return true;
       if (node.closest?.(COMMENT_SELECTOR)) return true;
       return otherCandidates.some(other => other !== container && container.contains?.(other) && other.contains?.(node));
@@ -382,7 +388,9 @@
     let clickedControl = null;
     // The shared source hook already selected this root. The outer container,
     // exact identity, route, mutation authority and deadline remain pinned below.
-    const scopedAdapter = { contentExpansion: {...adapter.contentExpansion, resolveRoot:undefined, ownerIdentity:undefined} };
+    const scopedAdapter = { contentExpansion: {...adapter.contentExpansion, resolveRoot:undefined, ownerIdentity:undefined,
+      createRestoreGuard: () => () => identityStillMatches(source, adapter, container, identity, explicitIdentity)
+        && !excluded.contains(root) } };
     const readText = root => structuredText(adapter.extractText?.(root || container, helpers) ?? '');
     try {
       expansion = await capturePrimitives.expandContent({
@@ -451,12 +459,7 @@
         try {
           const sameRoute = String(location.href || '') === route;
           const sameIdentity = identityStillMatches(source, adapter, container, identity, explicitIdentity);
-          const exactControl = expansion.button === clickedControl && root.contains?.(clickedControl)
-            && !excluded.contains(clickedControl);
-          const firstRestoreControl = [...(root.querySelectorAll?.(adapter.contentExpansion.buttonSelector) || [])]
-            .find(button => capturePrimitives.expansionLabel(compactText(button), 'less'));
-          const canRestore = sameRoute && (sameIdentity || exactControl)
-            && (sameIdentity || firstRestoreControl === clickedControl);
+          const canRestore = sameRoute && sameIdentity && container.contains(root) && !excluded.contains(root);
           if (canRestore) await capturePrimitives.restoreContent(expansion, { route: () => location.href, deadlineAt });
         } catch { /* Preserve the visible state if ownership or the route is no longer corroborated. */ }
       }
@@ -528,10 +531,10 @@
   function boundedObject(value) { return value && typeof value === 'object' && !Array.isArray(value) ? value : {}; }
 
   async function extractPost(source, adapter, container, allCandidates, explicitIdentity = null) {
-    if (!isVisible(container)) return { rejection: 'not_visible' };
+    if (!candidateVisible(adapter, container)) return { rejection: 'not_visible' };
     const result = postIdentity(source, adapter, container, explicitIdentity);
     if (!result.identity) return { rejection: result.reason };
-    if (authorAmbiguous(container, source)) return { rejection: 'ambiguous_author' };
+    if (authorAmbiguous(container, source, adapter)) return { rejection: 'ambiguous_author' };
     const author = compactText(adapter.findAuthor(container, helpers)).slice(0, 300);
     if (!author) return { rejection: 'missing_author' };
     const excluded = makeExcluded(container, allCandidates, adapter);
@@ -628,7 +631,7 @@
     const scrollRoot=chooseScrollRoot(adapter,bounded);
     base.scroll=scrollInfo(scrollRoot);
     if(source==='linkedin' && typeof adapter.recoverPermalinks==='function') {
-      const missing=bounded.filter(root=>isVisible(root) && !authorAmbiguous(root,source)
+      const missing=bounded.filter(root=>candidateVisible(adapter, root) && !authorAmbiguous(root,source,adapter)
         && compactText(adapter.findAuthor(root,helpers)) && postIdentity(source,adapter,root).reason==='missing_identity');
       if(missing.length) {
         const deadline=Date.now()+5000;
@@ -683,8 +686,9 @@
       || Boolean(document.querySelector('iframe[src*="captcha" i], [data-test-id*="challenge" i], #challenge-running, form[action*="checkpoint" i]'))
       || (posts.length === 0 && /^(?:verify you are human|unusual activity detected|security check required|robot check|captcha)$/im.test(challengeText.trim()));
     const structural = discovery.readinessCandidates ?? candidates;
-    const visibleCandidateCount = candidates.filter(isVisible).length;
-    const visibleStructuralCandidateCount = structural.filter(isVisible).length;
+    const visibleCard = node => candidateVisible(adapter, node);
+    const visibleCandidateCount = candidates.filter(visibleCard).length;
+    const visibleStructuralCandidateCount = structural.filter(visibleCard).length;
     const loading = Boolean(document.querySelector('[aria-busy="true"], .artdeco-loader, [data-test-id*="loading" i]'));
     const feedRootPresent = adapter.feedRootPresent?.() === true;
     const baseReadiness = capturePrimitives.sourceReadinessState({
