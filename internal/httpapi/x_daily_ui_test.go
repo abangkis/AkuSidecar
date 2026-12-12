@@ -1,21 +1,15 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/abangkis/AkuSidecar/internal/appshell"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/engine"
 	"github.com/abangkis/AkuSidecar/internal/reasoning"
@@ -25,43 +19,7 @@ func TestXDailyUIOfflineChrome(t *testing.T) {
 	if os.Getenv("AKU_X_DAILY_UI_CHROME") == "" {
 		t.Skip("opt-in accountless UI fixture requires AKU_X_DAILY_UI_CHROME")
 	}
-	_, source, _, _ := runtime.Caller(0)
-	project := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
-	node, err := screenshotNode(project, true)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
-	defer cancel()
-	chrome, err := appshell.Discover(ctx, os.Getenv("AKU_X_DAILY_UI_CHROME"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	artifacts := os.Getenv("AKU_X_DAILY_UI_ARTIFACTS")
-	if artifacts == "" {
-		artifacts = t.TempDir()
-	}
-	command := exec.Command(node, filepath.Join(project, "scripts", "x-daily-ui-fixture.mjs"), chrome.Executable, t.TempDir(), artifacts)
-	var output bytes.Buffer
-	command.Stdout, command.Stderr = &output, &output
-	owner, err := appshell.StartOwnedCommand(command)
-	if err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case err = <-owner.Done():
-	case <-ctx.Done():
-		cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
-		defer stop()
-		if cleanupErr := owner.CloseForRetry(cleanup); cleanupErr != nil {
-			t.Fatalf("synthetic UI cleanup: %v", cleanupErr)
-		}
-		err = ctx.Err()
-	}
-	if err != nil {
-		t.Fatalf("synthetic UI fixture: %v\n%s", err, output.String())
-	}
-	t.Log(output.String())
+	runOfflineUIFixture(t, os.Getenv("AKU_X_DAILY_UI_CHROME"), "x-daily-ui-fixture.mjs", os.Getenv("AKU_X_DAILY_UI_ARTIFACTS"))
 }
 
 func TestXDailyUIBootstrapStatusDoesNotGrantConsentOrChangeSettings(t *testing.T) {

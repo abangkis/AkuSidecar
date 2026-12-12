@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve, join } from "node:path";
-import { launchChrome } from "../internal/collection/headless/worker/chrome.mjs";
+import { launchChrome } from "../internal/collection/workerassets/owned/chrome.mjs";
 import { readFrontendAppSource } from "../test/fixtures/frontend-source.mjs";
 
 const [chromePath, root, artifacts, sourcePath] = process.argv.slice(2);

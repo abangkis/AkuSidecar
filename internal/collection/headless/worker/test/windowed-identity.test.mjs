@@ -13,6 +13,12 @@ const metadata = {
 const windowed = {product: 'Chrome/157.0.1.2', userAgent: 'Mozilla/5.0 Chrome/157.0.0.0', userAgentMetadata: metadata};
 const init = {chrome: 'C:/chrome.exe', profile: 'C:/profile', bridgePath: 'C:/bridge'};
 
+test('legacy owned init accepts an absolute profile without identity overrides', () => {
+  assert.deepEqual(validateInit({ type: 'init', chrome: 'C:\\Chrome\\chrome.exe', profile: 'C:\\Profile', bridgePath: 'C:\\AkuBridge' }), {
+    chromePath: 'C:\\Chrome\\chrome.exe', profilePath: 'C:\\Profile', bridgePath: 'C:\\AkuBridge', profileDirectory: undefined,
+  });
+});
+
 test('accepts Windowed identity only for the selected sources and matching Chrome version', () => {
   const options = validateInit({...init, windowedIdentity: windowed, windowedIdentitySources: ['x', 'linkedin']});
   const forSource = (source, version) => windowedIdentityForSource(source, version, options.windowedIdentitySources, options.windowedIdentity);

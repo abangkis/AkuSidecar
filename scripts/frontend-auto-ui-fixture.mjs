@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { launchChrome } from "../internal/collection/headless/worker/chrome.mjs";
+import { launchChrome } from "../internal/collection/workerassets/owned/chrome.mjs";
 const [chromePath, root, artifacts, origin] = process.argv.slice(2);
 assert.ok(chromePath && root && artifacts && /^http:\/\/127\.0\.0\.1:\d+$/.test(origin));
 let browser;

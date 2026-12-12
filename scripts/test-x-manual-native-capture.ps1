@@ -32,7 +32,7 @@ try {
     Write-Output ('Offline native X capture -> Engine -> Store run: ' + $runId) | Tee-Object -FilePath $log
     & $node --test --test-timeout=15000 scripts/auth-session-fixture/x-capture-traffic-diagnostics.test.mjs scripts/auth-session-fixture/x-native-manual-capture.test.mjs scripts/auth-session-fixture/x-native-manual-owner-port.test.mjs 2>&1 | Tee-Object -FilePath $log -Append
     if ($LASTEXITCODE -ne 0) { throw 'Native capture Node offline regressions failed.' }
-    & $node --test --test-timeout=15000 scripts/auth-session-fixture/x-native-metadata-probe-driver.test.mjs scripts/auth-session-fixture/x-qa-feasibility-collector.test.mjs internal/collection/headless/worker/test/worker.test.mjs internal/collection/headless/worker/test/x-capture-parity.test.mjs 2>&1 | Tee-Object -FilePath $log -Append
+    & $node --test --test-timeout=15000 scripts/auth-session-fixture/x-native-metadata-probe-driver.test.mjs scripts/auth-session-fixture/x-qa-feasibility-collector.test.mjs internal/collection/workerassets/shared/test/worker.test.mjs internal/collection/workerassets/shared/test/x-capture-parity.test.mjs 2>&1 | Tee-Object -FilePath $log -Append
     if ($LASTEXITCODE -ne 0) { throw 'Existing worker/parser and private startup transport regressions failed.' }
     $production=@(& go list -tags 'auth_session_dev auth_session_fixture' -f '{{range .GoFiles}}{{println .}}{{end}}' ./internal/engine)
     if ($LASTEXITCODE -ne 0 -or $production.Count -eq 0) { throw 'Engine production source inventory unavailable.' }

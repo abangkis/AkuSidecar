@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { launchChrome, workspace } from './chrome.mjs';
 import { capture, collect, inject, loadScripts, parseOptions } from './capture.mjs';
 import { summarizeCapture } from './result-contract.mjs';
-import { sourceAssets } from '../../internal/collection/headless/worker/worker.mjs';
+import { sourceAssets } from '../../internal/collection/workerassets/shared/test/source-assets.mjs';
 import { READER_HOME_SURFACE_EXPRESSION } from '../../internal/collection/workerassets/native-pilot/daily-reader-home-probe.mjs';
 import { READER_HOME_SAMPLE_EXPRESSION } from '../../internal/collection/workerassets/native-pilot/shared/x-native-observation-policy.mjs';
 

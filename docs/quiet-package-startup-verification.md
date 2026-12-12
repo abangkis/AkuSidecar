@@ -13,6 +13,46 @@ The capture fixture now uses the explicit host navigation used by Windows startu
 
 The local startup receipt is `AkuBrowser/build/quiet-capture-a9f38a7-1796998504626/full-startup-1796999386327/startup-result.json` (SHA-256 `bd986b57fe5b82d49c53b4af740e72af1d2120146afb36b397cf84e20315891c`). The same candidate evidence directory contains `package-verification.json`, `capture.log` and `capture-repeat.log`.
 
+## Offline checks without the legacy collector
+
+Use a disposable copy of AkuSidecar that omits `internal/collection/headless` entirely.
+Place the matching AkuBridge checkout beside it. Provide only the pinned Node executable
+and its `node.pin.json` in `runtime/dev/capture-worker`. Run from the copy's root with
+project-local temporary directories. The UI tests use disposable profiles, loopback
+servers and synthetic data. They do not require an authenticated session.
+
+```powershell
+if (Test-Path -LiteralPath 'internal/collection/headless') { throw 'Use the isolated source copy' }
+$env:AKU_OFFLINE_CHROME = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+$env:AKU_TEST_CHROME_PATH = $env:AKU_OFFLINE_CHROME
+$env:AKU_WORKER_DIAGNOSTICS_SMOKE_RUNTIME = (Resolve-Path -LiteralPath 'runtime/dev/capture-worker').Path
+$env:AKU_X_DAILY_UI_CHROME = $env:AKU_OFFLINE_CHROME
+$env:AKU_POST_SCREENSHOT_SMOKE = '1'
+$env:AKU_POST_SCREENSHOT_CHROME = $env:AKU_OFFLINE_CHROME
+$node = Join-Path $env:AKU_WORKER_DIAGNOSTICS_SMOKE_RUNTIME 'node.exe'
+& $node --test --test-concurrency=2 'internal/collection/workerassets/shared/test/*.test.mjs' 'internal/collection/workerassets/owned/test/*.test.mjs'
+& $node scripts/shared-dom-x-baseline.mjs $env:AKU_OFFLINE_CHROME
+go test -count=1 -v ./internal/collection/quiet -run '^TestWorkerDiagnosticsThroughLaunchers$'
+go test -count=1 -v ./internal/httpapi -run '^Test(RetainedUIOfflineChrome|PostScreenshotChromeOfflineSmoke|XDailyUIOfflineChrome)$'
+```
+
+Check every exit code and verify the selected Chrome and diagnostic tests actually run.
+The adapter fixtures use the shared asset loader with Quiet's entry module.
+Historical `headless` labels in DOM comparisons identify the in-page execution path.
+The owned Chrome launcher remains necessary for disposable UI, playback and screenshot tests.
+
+### Legacy test inventory
+
+- Keep the collector's Go process tests and its Node machine, idle, window identity
+  and concurrent adapter fixtures under `internal/collection/headless` until removal.
+- Seven Go test files outside that directory require the `legacy_headless` build tag.
+  They cover the app shell host handoff, the legacy diagnostics launcher, engine
+  navigation and scheduled browser lifecycle, and three HTTP handoff/recapture suites.
+  Find them with `git grep -l 'legacy_headless && !without_legacy_headless' -- '*_test.go'`.
+- Keep the shared diagnostics fixture in `internal/collection/quiet/testdata` and
+  the Quiet tests when retiring the legacy launcher. The authenticated parity script
+  also has a distinct `--quiet-probe` path. Offline checks do not run authenticated probes.
+
 ## Verifying the Go executable independently
 
 Plain Go and development builds exclude the legacy Go backend. Both Windows builders explicitly set `without_legacy_headless`, which wins even if `legacy_headless` is also supplied. The earlier Windows startup receipt covers the original executable.

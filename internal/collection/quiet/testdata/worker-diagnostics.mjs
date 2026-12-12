@@ -1,7 +1,9 @@
-import { runWorker } from '../../headless/worker/worker.mjs';
+import { runWorkerProtocol } from '../../workerassets/shared/worker-runtime.mjs';
 
 // Run the real worker protocol and diagnostic emitter without a live browser.
-await runWorker({
+await runWorkerProtocol({
+  // The legacy Go launcher supplies an owned init. Quiet uses the real borrowed validator.
+  validateOwnedInit: ({ bridgePath }) => ({ bridgePath }),
   sourceAssetsImpl: async () => [],
   launchChromeImpl: async () => ({ close: async () => {} }),
   captureImpl: async (_browser, _assets, source, payload) => {
