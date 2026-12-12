@@ -312,7 +312,7 @@ func TestNativePilotXCaptureWorkerToStore(t *testing.T) {
 				t.Fatal("observation missing")
 			}
 			block := obs[0].Snapshots[0].Blocks[0]
-			if block.Text != "Synthetic native worker parser evidence." || block.PlatformID != "x:status:1908123456789012346" || obs[0].Snapshots[0].AdapterVersion != "x-dom-v23" {
+			if block.Text != "Synthetic native worker parser evidence." || block.PlatformID != "x:status:1908123456789012346" || obs[0].Snapshots[0].AdapterVersion != "x-dom-v25" {
 				t.Fatal("production parser evidence mismatch")
 			}
 			run, err := x.s.GetRun(context.Background(), x.command.RunID)

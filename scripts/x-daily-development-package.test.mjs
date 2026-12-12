@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,readFile,writeFile,rm,copyFile} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {buildMainBrowserTransportPackage} from './build-x-native-owner.mjs';
+import {buildMainBrowserTransportPackage,buildNativeDailyOwnerPackage} from './build-x-native-owner.mjs';
 import {digest,fileRecord,inventory,requiredRuntimeSchemas} from './x-development-pilot-package.mjs';
 import {dailyPackageSchema,dailyPreparationArguments,dailyReaderContract,dailyReaderSelection,dailyPrerequisites,
   argumentValue,dailyLayout,dailyConfigProposal,dailyMainRollbackProposal,dailyServiceProposal,dailyRollbackProvenance,verifyDailyPackage} from './x-daily-development-package.mjs';
@@ -46,7 +46,7 @@ async function fixture(t,readerSource='dedicated',capture={},packaged=false){
   baseline.push({...await fileRecord(provenance.path),backup:provenance.backup});
   const layout=dailyLayout(service,config,readerSource),configSHA256=(await fileRecord(layout.config)).sha256;
   for(const rel of ['bin/aku-sidecar.exe','bin/aku-reader-broker.exe','bin/ui-reader-broker/manifest.json',
-    'bin/ui-reader-broker/content.js','bin/ui-reader-broker/service-worker.js','bin/capture-worker/workerassets/shared/quiet-worker.mjs','bin/capture-worker/workerassets/shared/worker-runtime.mjs','bin/capture-worker/headless/worker/worker.mjs',
+    'bin/ui-reader-broker/content.js','bin/ui-reader-broker/service-worker.js','bin/capture-worker/workerassets/shared/quiet-worker.mjs','bin/capture-worker/workerassets/shared/worker-runtime.mjs',
     'bin/capture-worker/LICENSE-AkuSidecar','ACTIVATION.md','preflight.ps1','tools/verify-x-daily-development.mjs',
     'tools/x-daily-development-package.mjs','tools/x-development-pilot-package.mjs'])await write(join(root,rel),'synthetic');
   await write(join(root,'bin/capture-worker/node.exe'),'synthetic node');await write(join(root,'bin/capture-worker/LICENSE'),'synthetic license');
@@ -69,7 +69,7 @@ async function fixture(t,readerSource='dedicated',capture={},packaged=false){
   }
   const externalAssets=[];
   for(const path of [layout.chrome,layout.uiChrome,join(dirname(dirname(layout.uiChrome)),'pin.json')]){await write(path,'synthetic code');externalAssets.push(await fileRecord(path));}
-  const manifest={schema:reader.schema,...(readerSource==='main'?{readerSource}:{}),packageId:'synthetic',sourceCommit:'synthetic',preparationOnly:true,executionApproved:false,
+  const manifest={schema:reader.schema,buildTags:['auth_session_dev','without_legacy_headless'],...(readerSource==='main'?{readerSource}:{}),packageId:'synthetic',sourceCommit:'synthetic',preparationOnly:true,executionApproved:false,
     activationReady:false,processConsentGranted:false,defaultOff:true,authorization:{scope:'sidecar-process',maxBatchMS:60000,retryFailedBatch:false,cookieNames:['auth_token','ct0']},
     ordinary:layout,configSHA256,configProbe:{status:'ok',databaseSchemaVersion:30},reader:dailyReaderSelection(readerSource),prerequisites:dailyPrerequisites(readerSource),
     baseline,sourceInputs,externalAssets,preparationInputs,files:await inventory(root)};
@@ -249,7 +249,7 @@ test('provenance drift, missing metadata and an unsealed executable fail closed'
 });
 test('main verifier rejects wrong entry, lifecycle, driver pin and missing transport even after inventory refresh',async t=>{
   for(const [label,mutate,reason] of [
-    ['entry',owner=>{owner.entry='internal/collection/headless/worker/native-pilot/daily-owner.mjs';},/owner_pin_rejected/],
+    ['entry',owner=>{owner.entry='internal/collection/workerassets/native-pilot/daily-owner.mjs';},/owner_pin_rejected/],
     ['lifecycle',owner=>{delete owner.mainLifecycle;owner.dailyLifecycle=true;},/owner_pin_rejected/],
     ['mixed',owner=>{owner.dailyLifecycle=true;},/owner_pin_rejected/],
     ['pin',owner=>{owner.driver.sha256=digest('wrong');},/owner_pin_rejected/],
@@ -298,4 +298,26 @@ test('main verifier accepts the actual sealed transport builder without launchin
   await f.refresh();assert.equal((await verifyDailyPackage(f.path)).readerSource,'main');
   await writeFile(bundle.driver,'tampered sealed transport');await f.refresh();
   await assert.rejects(verifyDailyPackage(f.path),/owner_pin_rejected/);
+});
+
+test('Daily package requires the isolated build and rejects legacy payloads even after rehash',async t=>{
+  for(const source of ['main','dedicated']){
+    const f=await fixture(t,source);
+    const tags=f.manifest.buildTags;
+    f.manifest.buildTags=['auth_session_dev'];
+    await f.save();
+    await assert.rejects(verifyDailyPackage(f.path),/daily_build_tags_rejected/);
+    f.manifest.buildTags=tags;
+    await f.write(join(f.root,'bin/capture-worker/headless/worker/worker.mjs'),'legacy');
+    await f.refresh();
+    await assert.rejects(verifyDailyPackage(f.path),/daily_legacy_worker_rejected/);
+  }
+});
+
+test('dedicated verifier accepts the isolated Daily owner without launching it',async t=>{
+  const f=await fixture(t,'dedicated');
+  const bundle=await buildNativeDailyOwnerPackage(join(f.root,'bin/x-daily-owner'));
+  assert.ok(bundle.moduleCount>0 && bundle.assetCount>0);
+  await f.refresh();
+  assert.equal((await verifyDailyPackage(f.path)).readerSource,'dedicated');
 });

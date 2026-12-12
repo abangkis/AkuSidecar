@@ -15,7 +15,7 @@ try {
  if($LASTEXITCODE -ne 0){throw 'Main transport packaging failed'}
  $bundle=$bundleText | ConvertFrom-Json;$env:AKU_MAIN_TRANSPORT_DRIVER=$bundle.driver
  $log=Join-Path $root 'offline.log.txt'
- & $env:AKU_CHROME_FIXTURE_NODE --test internal/collection/headless/worker/native-pilot/main-browser-transport.test.mjs internal/collection/headless/worker/native-pilot/daily-owner-protocol.test.mjs scripts/auth-session-fixture/x-application-reader-post.test.mjs scripts/auth-session-fixture/x-application-seed-grant.test.mjs scripts/build-x-daily-owner.test.mjs 2>&1 | Tee-Object -FilePath $log
+ & $env:AKU_CHROME_FIXTURE_NODE --test internal/collection/workerassets/native-pilot/main-browser-transport.test.mjs internal/collection/workerassets/native-pilot/daily-owner-protocol.test.mjs scripts/auth-session-fixture/x-application-reader-post.test.mjs scripts/auth-session-fixture/x-application-seed-grant.test.mjs scripts/build-x-daily-owner.test.mjs 2>&1 | Tee-Object -FilePath $log
  if($LASTEXITCODE -ne 0){throw 'Main/dedicated Node regressions failed'}
  foreach($mode in @('default','auth_session_dev')) {
   $args=@('test');if($mode -ne 'default'){$args+=@('-tags',$mode)}

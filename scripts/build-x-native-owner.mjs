@@ -4,12 +4,12 @@ import {readFile,writeFile,mkdir,lstat,realpath} from 'node:fs/promises';
 import {resolve,dirname,relative,sep,isAbsolute} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
-import {sourceAssets} from '../internal/collection/headless/worker/worker.mjs';
+import {loadSourceAssets} from '../internal/collection/workerassets/shared/worker-runtime.mjs';
 
 const project=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const hash=value=>createHash('sha256').update(value).digest('hex');
-const manualEntry='internal/collection/headless/worker/native-pilot/application-owner.mjs';
-const generatedAssets='internal/collection/headless/worker/native-pilot/packaged-assets.mjs';
+const manualEntry='internal/collection/workerassets/native-pilot/application-owner.mjs';
+const generatedAssets='internal/collection/workerassets/native-pilot/packaged-assets.mjs';
 const slash=value=>value.split(sep).join('/');
 const imports=/\b(?:import\s+(?:[^'";]*?\s+from\s*)?|export\s+[^'";]*?\s+from\s*)['"]([^'"\n]+)['"]/gu;
 
@@ -30,12 +30,12 @@ export async function verifySharedDiagnosticCore(read=readFile){
   return hash(source);
 }
 async function buildOwnerPackage(outputDirectory,daily,main=false){
-  const entry=main?'internal/collection/headless/worker/native-pilot/main-browser-transport.mjs':daily?'internal/collection/headless/worker/native-pilot/daily-owner.mjs':manualEntry;
+  const entry=main?'internal/collection/workerassets/native-pilot/main-browser-transport.mjs':daily?'internal/collection/workerassets/native-pilot/daily-owner.mjs':manualEntry;
   const output=resolve(outputDirectory),rel=relative(project,output);
   if(!rel||isAbsolute(rel)||rel==='..'||rel.startsWith('..'+sep))throw new Error('package_output_must_be_project_local');
   await verifySharedDiagnosticCore();
   const sourceNames=main?['x','instagram']:['x'];
-  const bundles=await Promise.all(sourceNames.map(source=>sourceAssets(resolve(project,'..','AkuBridge'),source)));
+  const bundles=await Promise.all(sourceNames.map(source=>loadSourceAssets(resolve(project,'..','AkuBridge'),source)));
   const catalog=Object.fromEntries(sourceNames.map((source,index)=>[source,{
     rows:bundles[index].map(({relative:asset,content,execute,newDocument,sha256})=>({relative:asset,content,execute,...(newDocument?{newDocument:true}:{}),sha256})),
     resolver:bundles[index].structuredMediaResolver,
@@ -56,7 +56,7 @@ async function buildOwnerPackage(outputDirectory,daily,main=false){
     const info=await lstat(path);
     if(!info.isFile()||info.isSymbolicLink()||await realpath(path)!==path)throw new Error('package_import_not_ordinary');
     let source=key===generatedAssets?assetSource:await readFile(path,'utf8');
-    if(key==='internal/collection/headless/worker/native-pilot/shared/x-manual-timing-policy.mjs'){
+    if(key==='internal/collection/workerassets/native-pilot/shared/x-manual-timing-policy.mjs'){
       const expected="readFileSync(POLICY_PATH, 'utf8')";
       if(source.split(expected).length!==2)throw new Error('package_timing_recipe_changed');
       source=source.replace(expected,JSON.stringify(timingSource));

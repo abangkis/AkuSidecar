@@ -144,10 +144,10 @@ func TestXApplicationSeedNodeDiagnosticLength(t *testing.T) {
 		}
 		project = filepath.Clean(filepath.Join(filepath.Dir(file), "..", ".."))
 	}
-	const source = `import {STARTUP_TRACE,STARTUP_AGES,startupFailure} from './internal/collection/headless/worker/native-pilot/shared/x-manual-startup-diagnostic.mjs';
-import {CDP_METHODS,startupCDPFailureCategory} from './internal/collection/headless/worker/native-pilot/shared/x-native-cdp-command-policy.mjs';
-import {cdpCommandFailure} from './internal/collection/headless/worker/native-pilot/cdp-command-failure.mjs';
-import {manualSeedFailure,manualSeedDiagnosticCode,MANUAL_SEED_CODE_MAX_BYTES,recordManualSeedCDPFailure,recordManualSeedEnrollmentCleanup} from './internal/collection/headless/worker/native-pilot/shared/x-manual-retained-setup.mjs';
+	const source = `import {STARTUP_TRACE,STARTUP_AGES,startupFailure} from './internal/collection/workerassets/native-pilot/shared/x-manual-startup-diagnostic.mjs';
+import {CDP_METHODS,startupCDPFailureCategory} from './internal/collection/workerassets/native-pilot/shared/x-native-cdp-command-policy.mjs';
+import {cdpCommandFailure} from './internal/collection/workerassets/native-pilot/cdp-command-failure.mjs';
+import {manualSeedFailure,manualSeedDiagnosticCode,MANUAL_SEED_CODE_MAX_BYTES,recordManualSeedCDPFailure,recordManualSeedEnrollmentCleanup} from './internal/collection/workerassets/native-pilot/shared/x-manual-retained-setup.mjs';
 const cdpCodes=Object.keys(CDP_METHODS).flatMap(method=>{
   const categories=['command_rejected','request_rejected','reply_invalid','transport_closed','timeout','private'].map(kind=>
     startupCDPFailureCategory('borrowed_reader_command_failed',cdpCommandFailure(kind)));

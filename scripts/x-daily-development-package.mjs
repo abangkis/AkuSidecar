@@ -8,14 +8,15 @@ const schema='aku.x.daily-development-package.v1';
 const mainSchema='aku.x.daily-development-package.v2';
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export const dailyPackageSchema=schema;
+export const dailyBuildTags=Object.freeze(['auth_session_dev','without_legacy_headless']);
 // Retain verification of historical X-only schema-30 packages. New source-bound
 // authority uses schema 31; neither value grants runtime compatibility itself.
 export const dailyDatabaseSchemas=Object.freeze([30,31]);
 export function dailyReaderContract(source='dedicated'){
   if(source==='dedicated')return{source,schema,directory:'x-daily-owner',driver:'x-daily-owner.cjs',
-    entry:'internal/collection/headless/worker/native-pilot/daily-owner.mjs',lifecycle:'dailyLifecycle'};
+    entry:'internal/collection/workerassets/native-pilot/daily-owner.mjs',lifecycle:'dailyLifecycle'};
   if(source==='main')return{source,schema:mainSchema,directory:'main-browser-transport',driver:'main-browser-transport.cjs',
-    entry:'internal/collection/headless/worker/native-pilot/main-browser-transport.mjs',lifecycle:'mainLifecycle'};
+    entry:'internal/collection/workerassets/native-pilot/main-browser-transport.mjs',lifecycle:'mainLifecycle'};
   throw new Error('daily_reader_source_rejected');
 }
 export function dailyPreparationArguments(args){
@@ -137,7 +138,7 @@ export async function dailyRollbackProvenance(service,{allowPackaged=false}={}){
   const previous=JSON.parse(await readFile(path,'utf8'));
   reject(previous.schema===mainSchema&&previous.readerSource==='main'&&previous.packageId===basename(root)&&
     /^[a-f0-9]{40}$/u.test(previous.sourceCommit)&&previous.preparationOnly===true&&
-    equal(previous.buildTags,['auth_session_dev'])&&Array.isArray(previous.files),'daily_previous_package_contract_rejected');
+    (equal(previous.buildTags,['auth_session_dev'])||equal(previous.buildTags,dailyBuildTags))&&Array.isArray(previous.files),'daily_previous_package_contract_rejected');
   for(const file of ['bin/aku-sidecar.exe','bin/aku-reader-broker.exe','bin/com.akubrowser.reader_activation.json']){
     const rows=previous.files.filter(row=>row.file===file);
     reject(rows.length===1&&/^[a-f0-9]{64}$/u.test(rows[0].sha256),'daily_previous_package_inventory_rejected');
@@ -156,6 +157,8 @@ export async function verifyDailyPackage(path){
     manifest.activationReady===false&&manifest.processConsentGranted===false&&manifest.defaultOff===true&&
     manifest.authorization?.scope==='sidecar-process'&&manifest.authorization.maxBatchMS===60000&&
     manifest.authorization.retryFailedBatch===false&&equal(manifest.authorization.cookieNames,['auth_token','ct0']), 'daily_package_contract_rejected');
+  reject(equal(manifest.buildTags,dailyBuildTags),'daily_build_tags_rejected');
+  reject(await absent(join(root,'bin','capture-worker','headless')),'daily_legacy_worker_rejected');
   const seen=new Set();
   reject(Array.isArray(manifest.files)&&manifest.files.length>0,'daily_inventory_required');
   for(const row of manifest.files){
@@ -167,7 +170,7 @@ export async function verifyDailyPackage(path){
   const required=['bin/aku-sidecar.exe','bin/aku-reader-broker.exe','bin/ui-reader-broker/manifest.json',
     'bin/ui-reader-broker/content.js','bin/ui-reader-broker/service-worker.js',
     'bin/capture-worker/node.exe','bin/capture-worker/node.pin.json','bin/capture-worker/LICENSE','bin/capture-worker/LICENSE-AkuSidecar',
-    'bin/capture-worker/workerassets/shared/quiet-worker.mjs','bin/capture-worker/workerassets/shared/worker-runtime.mjs','bin/capture-worker/headless/worker/worker.mjs',`bin/${reader.directory}/manifest.json`,`bin/${reader.directory}/${reader.driver}`,
+    'bin/capture-worker/workerassets/shared/quiet-worker.mjs','bin/capture-worker/workerassets/shared/worker-runtime.mjs',`bin/${reader.directory}/manifest.json`,`bin/${reader.directory}/${reader.driver}`,
     'bin/com.akubrowser.reader_activation.json','config-proposal.json','service-proposal.json',
     'rollback/service.json','rollback/sidecar.json','rollback/native-hosts.json','ACTIVATION.md',
     'preflight.ps1','tools/verify-x-daily-development.mjs','tools/x-daily-development-package.mjs','tools/x-development-pilot-package.mjs'];

@@ -6,8 +6,8 @@ import { launchChrome, workspace } from './chrome.mjs';
 import { capture, collect, inject, loadScripts, parseOptions } from './capture.mjs';
 import { summarizeCapture } from './result-contract.mjs';
 import { sourceAssets } from '../../internal/collection/headless/worker/worker.mjs';
-import { READER_HOME_SURFACE_EXPRESSION } from '../../internal/collection/headless/worker/native-pilot/daily-reader-home-probe.mjs';
-import { READER_HOME_SAMPLE_EXPRESSION } from '../../internal/collection/headless/worker/native-pilot/shared/x-native-observation-policy.mjs';
+import { READER_HOME_SURFACE_EXPRESSION } from '../../internal/collection/workerassets/native-pilot/daily-reader-home-probe.mjs';
+import { READER_HOME_SAMPLE_EXPRESSION } from '../../internal/collection/workerassets/native-pilot/shared/x-native-observation-policy.mjs';
 
 const fixture = await readFile(new URL('fixtures/home-list.html', import.meta.url));
 const server = createServer((req, res) => {

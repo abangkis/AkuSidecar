@@ -5,8 +5,8 @@ import {readFileSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import vm from 'node:vm';
-import {createDiagnosticTrace} from '../internal/collection/headless/worker/native-pilot/diagnostic-trace.mjs';
-import {validateIGTrace} from '../internal/collection/headless/worker/native-pilot/instagram-diagnostic-trace.mjs';
+import {createDiagnosticTrace} from '../internal/collection/workerassets/native-pilot/diagnostic-trace.mjs';
+import {validateIGTrace} from '../internal/collection/workerassets/native-pilot/instagram-diagnostic-trace.mjs';
 import {verifySharedDiagnosticCore} from './build-x-native-owner.mjs';
 
 const bridge=new URL('../../AkuBridge/diagnostics/',import.meta.url);

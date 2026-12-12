@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { root, workspace, profile, launchChrome } from './chrome.mjs';
 import { probeQuoteNavigation, applyQuoteRecovery } from './quote-navigation.mjs';
 import { navigationResult } from './result-contract.mjs';
-import { READER_HOME_SAMPLE_EXPRESSION } from '../../internal/collection/headless/worker/native-pilot/shared/x-native-observation-policy.mjs';
+import { READER_HOME_SAMPLE_EXPRESSION } from '../../internal/collection/workerassets/native-pilot/shared/x-native-observation-policy.mjs';
 
 export function parseOptions(args) {
   const options = { source: 'x', url: 'https://x.com/home', maxPosts: 20, maxScrolls: 6, waitMs: 30000, login: false, screenshot: false };

@@ -132,7 +132,7 @@ test('observation and workflow policy keep state per instance and consumed deadl
 });
 
 test('directory identity and Chrome argument policy remain independent of runtime state', async () => {
-  const root = fileURLToPath(new URL('../../../../../build/cl5-characterization/', import.meta.url));
+  const root = fileURLToPath(new URL('../../../../build/cl5-characterization/', import.meta.url));
   await mkdir(root, {recursive: true}); const directory = await mkdtemp(join(root, 'scope-'));
   try {
     const identity = await d.ordinaryDirectoryIdentity(directory);

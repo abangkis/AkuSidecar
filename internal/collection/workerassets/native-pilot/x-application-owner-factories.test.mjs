@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import {mkdir,mkdtemp,readFile,realpath,rename,rm} from 'node:fs/promises';
 import {dirname,join,relative,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {buildNativeOwnerPackage,buildNativeDailyOwnerPackage,buildMainBrowserTransportPackage} from '../../../../../scripts/build-x-native-owner.mjs';
+import {buildNativeOwnerPackage,buildNativeDailyOwnerPackage,buildMainBrowserTransportPackage} from '../../../../scripts/build-x-native-owner.mjs';
 
-const project=resolve(dirname(fileURLToPath(import.meta.url)),'../../../../..');
+const project=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..');
 const scratchRoot=join(project,'runtime','qa','native-owner-factory-tests');
 async function withProfiles(run){
   await mkdir(scratchRoot,{recursive:true});
@@ -74,17 +74,17 @@ test('every sealed production graph contains native factories and excludes the Q
       const result=await build(join(scratch,name));
       const manifest=JSON.parse(await readFile(result.manifest,'utf8'));
       const paths=manifest.modules.map(row=>row.path);
-      assert(paths.includes('internal/collection/headless/worker/native-pilot/x-application-owner-factories.mjs'));
-      assert(paths.includes('internal/collection/headless/worker/native-pilot/x-native-owner-runtime.mjs'));
-      assert(paths.includes('internal/collection/headless/worker/native-pilot/shared/x-native-cdp-result-projection.mjs'));
+      assert(paths.includes('internal/collection/workerassets/native-pilot/x-application-owner-factories.mjs'));
+      assert(paths.includes('internal/collection/workerassets/native-pilot/x-native-owner-runtime.mjs'));
+      assert(paths.includes('internal/collection/workerassets/native-pilot/shared/x-native-cdp-result-projection.mjs'));
       for (const feature of ['x-native-value-validation', 'x-native-cdp-framing', 'x-native-network-metadata',
         'x-native-cdp-event-projection', 'x-native-observation-policy', 'x-native-owner-workflow', 'x-native-cdp-command-policy']) {
-        assert(paths.includes(`internal/collection/headless/worker/native-pilot/shared/${feature}.mjs`), `${name}: missing ${feature}`);
+        assert(paths.includes(`internal/collection/workerassets/native-pilot/shared/${feature}.mjs`), `${name}: missing ${feature}`);
       }
       assert(!paths.some(path=>path.endsWith('x-native-metadata-probe-driver.mjs')));
       assert(!paths.some(path=>path.startsWith('scripts/auth-session-fixture/')),`${name}: production imports a fixture module`);
-      assert(paths.includes('internal/collection/headless/worker/native-pilot/shared/x-standard-chrome-args.mjs'));
-      assert(paths.includes('internal/collection/headless/worker/native-pilot/shared/x-evidence-ingress.mjs'));
+      assert(paths.includes('internal/collection/workerassets/native-pilot/shared/x-standard-chrome-args.mjs'));
+      assert(paths.includes('internal/collection/workerassets/native-pilot/shared/x-evidence-ingress.mjs'));
       const bytes=await readFile(result.driver,'utf8');
       for(const marker of ['runNativeMetadataProbe','handleControlLine','qualify_synchronized_short_concurrency'])assert(!bytes.includes(marker),`${name}: QA dispatcher marker ${marker}`);
     }

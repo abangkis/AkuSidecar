@@ -8,9 +8,9 @@ import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {buildNativeDailyOwnerPackage,buildMainBrowserTransportPackage} from './build-x-native-owner.mjs';
 import {ordinary,digest,fileRecord,copyTree,inventory} from './x-development-pilot-package.mjs';
-import {dailyDatabaseSchemas,dailyPreparationArguments,dailyReaderContract,dailyReaderSelection,dailyPrerequisites,
+import {dailyBuildTags,dailyDatabaseSchemas,dailyPreparationArguments,dailyReaderContract,dailyReaderSelection,dailyPrerequisites,
   dailyLayout,dailyConfigProposal,dailyMainRollbackProposal,dailyServiceProposal,dailyRollbackProvenance,verifyDailyPackage} from './x-daily-development-package.mjs';
-import {sourceAssets} from '../internal/collection/headless/worker/worker.mjs';
+import {loadSourceAssets} from '../internal/collection/workerassets/shared/worker-runtime.mjs';
 
 const project=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const retentionOperation=beginDevelopmentPreparation(project);
@@ -44,7 +44,7 @@ function command(file,values,cwd=project){
 const sourceCommit=command('git',['rev-parse','HEAD']);
 const inputs=['cmd','internal','ui-reader-broker','schemas','go.mod','go.sum','scripts/auth-session-fixture','scripts/build-x-native-owner.mjs'];
 if(command('git',['status','--porcelain','--untracked-files=all','--',...inputs]))throw new Error('daily_runtime_source_must_match_commit');
-const captureAssets=await sourceAssets(layout.bridge,'x');
+const captureAssets=await loadSourceAssets(layout.bridge,'x');
 const captureBridgeFiles=captureAssets.filter(row=>row.relative.startsWith('AkuBridge/')).map(row=>row.relative.slice('AkuBridge/'.length));
 // The unchanged ordinary extension path is used by non-X too. Pin its complete
 // tracked distribution, not only the subset embedded in the sealed X driver.
@@ -66,14 +66,12 @@ await backup(provenance.path,provenance.backup.slice('rollback/'.length));
 await backup(join(dirname(service.command),'com.akubrowser.reader_activation.json'),'com.akubrowser.reader_activation.json',true);
 await writeFile(join(rollback,'service.json'),JSON.stringify(service,null,2)+'\n',{flag:'wx'});
 const image=join(bin,'aku-sidecar.exe');
-command('go',['build','-trimpath','-tags','auth_session_dev','-o',image,'./cmd/akusidecar']);
+command('go',['build','-trimpath','-tags',dailyBuildTags.join(','),'-o',image,'./cmd/akusidecar']);
 command('go',['build','-trimpath','-ldflags','-H=windowsgui','-o',join(bin,'aku-reader-broker.exe'),'./cmd/aku-reader-broker']);
 // Stage the non-X worker from reviewed source plus the already-pinned official
 // Node distribution. No downloader, build-dev hook or registration helper runs.
 const worker=join(bin,'capture-worker');
-for (const relative of ['workerassets/shared','headless/worker']) {
-  await copyTree(join(project,'internal','collection',relative),join(worker,relative));
-}
+await copyTree(join(project,'internal','collection','workerassets','shared'),join(worker,'workerassets','shared'));
 for(const name of ['node.exe','node.pin.json','LICENSE'])await copyFile(await ordinary(join(project,'runtime','dev','capture-worker',name)),join(worker,name));
 await copyFile(join(project,'LICENSE'),join(worker,'LICENSE-AkuSidecar'));
 const node=join(worker,'node.exe'),nodePin=JSON.parse(await readFile(join(worker,'node.pin.json'),'utf8'));
@@ -109,7 +107,7 @@ const preparationInputs=await Promise.all(['scripts/prepare-x-daily-development.
   'scripts/x-daily-preflight.ps1','scripts/verify-x-daily-development.mjs','scripts/x-development-pilot-package.mjs',
   'docs/x-daily-development-activation.md'].map(file=>fileRecord(join(project,file))));
 const files=await inventory(root);for(const row of files)delete row.path;
-const manifest={schema:reader.schema,...(reader.source==='main'?{readerSource:'main'}:{}),packageId:id,sourceCommit,bridgeCommit,buildTags:['auth_session_dev'],
+const manifest={schema:reader.schema,...(reader.source==='main'?{readerSource:'main'}:{}),packageId:id,sourceCommit,bridgeCommit,buildTags:dailyBuildTags,
   preparationOnly:true,executionApproved:false,activationReady:false,defaultOff:true,processConsentGranted:false,
   authorization:{scope:'sidecar-process',maxBatchMS:60000,cookieNames:['auth_token','ct0'],retryFailedBatch:false},
   ordinary:layout,configSHA256:digest(originalBytes),configProbe,baseline,baselineScope:'files-on-disk-only',runningProcessInspected:false,

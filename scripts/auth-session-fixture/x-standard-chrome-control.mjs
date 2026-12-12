@@ -1,10 +1,10 @@
-import {standardChromeArgs} from '../../internal/collection/headless/worker/native-pilot/shared/x-standard-chrome-args.mjs';
+import {standardChromeArgs} from '../../internal/collection/workerassets/native-pilot/shared/x-standard-chrome-args.mjs';
 // Launch-only control. No browser connection, page reads or credential access.
 import { spawn } from 'node:child_process';
 import { lstat, mkdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { parseStrictJSON } from '../../internal/collection/headless/worker/native-pilot/shared/x-evidence-ingress.mjs';
+import { parseStrictJSON } from '../../internal/collection/workerassets/native-pilot/shared/x-evidence-ingress.mjs';
 
 
 export function decodeControl(bytes) {

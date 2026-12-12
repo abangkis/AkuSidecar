@@ -3,7 +3,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { sourceAssets } from '../../internal/collection/headless/worker/worker.mjs';
+import { loadSourceAssets } from '../../internal/collection/workerassets/shared/worker-runtime.mjs';
 
 // Startup-only modes use a fixed allowlist. Capture mode compiles actual Engine
 // production sources but excludes package TestMain and unrelated browser tests.
@@ -55,18 +55,18 @@ if(mode!==undefined){
     const source='scripts/auth-session-fixture/'+file;
     return {source,sha256:hash(fs.readFileSync(path.join(project,source)))};
   });
-  for(const source of ['internal/collection/headless/worker/native-pilot/x-native-owner-runtime.mjs',
-    'internal/collection/headless/worker/native-pilot/x-application-owner-factories.mjs']){
+  for(const source of ['internal/collection/workerassets/native-pilot/x-native-owner-runtime.mjs',
+    'internal/collection/workerassets/native-pilot/x-application-owner-factories.mjs']){
     manifest.nodeSources.push({source,sha256:hash(fs.readFileSync(path.join(project,source)))});
   }
-  const shared='internal/collection/headless/worker/native-pilot/shared';
+  const shared='internal/collection/workerassets/native-pilot/shared';
   for(const file of fs.readdirSync(path.join(project,shared)).filter(file=>file.endsWith('.mjs')).sort()){
     const source=shared+'/'+file;
     manifest.nodeSources.push({source,sha256:hash(fs.readFileSync(path.join(project,source)))});
   }
   // These are code assets only. No browser, profile or native driver executes.
   // Pin both the shared worker and sibling AkuBridge parser files used by X.
-  manifest.captureSourceAssets=(await sourceAssets(path.resolve(project,'..','AkuBridge'),'x')).map(asset=>({
+  manifest.captureSourceAssets=(await loadSourceAssets(path.resolve(project,'..','AkuBridge'),'x')).map(asset=>({
     source:path.relative(project,asset.path).replaceAll('\\','/'),sha256:asset.sha256,
   }));
 }

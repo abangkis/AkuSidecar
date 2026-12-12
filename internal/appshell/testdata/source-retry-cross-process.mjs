@@ -2,8 +2,8 @@
 // request; synthetic owners and CDP streams grant no browser or account access.
 import assert from 'node:assert/strict';
 import {PassThrough} from 'node:stream';
-import {serveMainBrowserTransport} from '../../collection/headless/worker/native-pilot/main-browser-transport-protocol.mjs';
-import {nativeRecord, nativeSourceFailure} from '../../collection/headless/worker/native-pilot/native-source-kernel.mjs';
+import {serveMainBrowserTransport} from '../../collection/workerassets/native-pilot/main-browser-transport-protocol.mjs';
+import {nativeRecord, nativeSourceFailure} from '../../collection/workerassets/native-pilot/native-source-kernel.mjs';
 
 const rawInput = new PassThrough(), rawOutput = new PassThrough();
 let bytes = Buffer.alloc(0), sourceClosed = false, xClosed = false;

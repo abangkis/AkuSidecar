@@ -6,8 +6,8 @@ import {mkdir,mkdtemp,readFile,copyFile,rm,realpath} from 'node:fs/promises';
 import {resolve,dirname,join,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
-import {serveOwnerPipe,ownerBootstrap,ownerOperation,ownerErrorReply,OWNER_SCHEMA} from '../internal/collection/headless/worker/native-pilot/owner-protocol.mjs';
-import {manualCaptureFailure} from '../internal/collection/headless/worker/native-pilot/shared/x-native-manual-capture.mjs';
+import {serveOwnerPipe,ownerBootstrap,ownerOperation,ownerErrorReply,OWNER_SCHEMA} from '../internal/collection/workerassets/native-pilot/owner-protocol.mjs';
+import {manualCaptureFailure} from '../internal/collection/workerassets/native-pilot/shared/x-native-manual-capture.mjs';
 import {buildNativeOwnerPackage} from './build-x-native-owner.mjs';
 
 const project=resolve(dirname(fileURLToPath(import.meta.url)),'..');

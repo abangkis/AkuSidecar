@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createTemporaryPage} from '../chrome.mjs';
-import {createChromeCommandSender,settleChromeCommandReply} from '../../../workerassets/shared/chrome-command-queue.mjs';
-import {createOwnedInstagramBootstrapScope} from '../native-pilot/main-bootstrap-corroboration-scope.mjs';
-import {createIGTrace} from '../native-pilot/instagram-diagnostic-trace.mjs';
+import {createTemporaryPage} from '../owned/chrome.mjs';
+import {createChromeCommandSender,settleChromeCommandReply} from '../shared/chrome-command-queue.mjs';
+import {createOwnedInstagramBootstrapScope} from './main-bootstrap-corroboration-scope.mjs';
+import {createIGTrace} from './instagram-diagnostic-trace.mjs';
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 async function waitFor(predicate){for(let i=0;i<100;i++){if(predicate())return;await tick();}assert.fail('synthetic collector did not settle');}

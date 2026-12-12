@@ -259,7 +259,7 @@ test('borrowed measured startup RPC progress stays correlated, capped and privat
 });
 
 test('actual borrowed factory initializes process ownership without creating Home or closing main Chrome',async t=>{
-  const project=resolve(dirname(fileURLToPath(import.meta.url)),'../../../../..');
+  const project=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..');
   const parent=join(project,'build');await mkdir(parent,{recursive:true});
   const root=await mkdtemp(join(parent,'test-main-borrowed-'));
   t.after(async()=>{assert.equal(dirname(root),parent);await rm(root,{recursive:true,force:true});});

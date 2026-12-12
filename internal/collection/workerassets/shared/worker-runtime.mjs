@@ -37,7 +37,7 @@ export function requestError(code, message) {
   return error;
 }
 
-export async function loadSourceAssets(bridgePath, source, entryModules, entryRoot = root) {
+export async function loadSourceAssets(bridgePath, source, entryModules = [], entryRoot = root, dependencies = []) {
   if (!['x','facebook','instagram','linkedin'].includes(source)) throw requestError('unsupported_source','no headless source assets');
   const bridge = await realpath(bridgePath);
   const bridgeStat = await stat(bridge);
@@ -111,7 +111,7 @@ export async function loadSourceAssets(bridgePath, source, entryModules, entryRo
       if (error?.code !== 'ENOENT') throw error;
     }
   }
-  for (const asset of [...shared, ...selected, ...workerModules]) {
+  for (const asset of [...shared, ...selected, ...workerModules, ...dependencies]) {
     const info = await stat(asset.path);
     if (!info.isFile() || info.size > 1024 * 1024) throw requestError('invalid_init', `required source asset is unavailable: ${asset.relative}`);
     const content = await readFile(asset.path, 'utf8');

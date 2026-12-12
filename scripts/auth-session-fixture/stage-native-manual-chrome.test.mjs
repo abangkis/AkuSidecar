@@ -20,7 +20,7 @@ for(const mode of [undefined,'x-owner-port','x-retained-manual']){
       const manifest=JSON.parse(await readFile(join(task,'staging-provenance.json'),'utf8'));
       if(mode){
         for(const file of ['x-evidence-ingress.mjs','x-manual-timing-policy.mjs','x-standard-chrome-args.mjs','x-qa-feasibility-collector.mjs']){
-          const source='internal/collection/headless/worker/native-pilot/shared/'+file;
+          const source='internal/collection/workerassets/native-pilot/shared/'+file;
           assert.deepEqual(manifest.nodeSources.filter(row=>row.source===source),[{source,sha256:hash(await readFile(join(project,source)))}]);
           assert(!manifest.nodeSources.some(row=>row.source==='scripts/auth-session-fixture/'+file));
         }

@@ -1,3 +1,4 @@
+import {fileURLToPath} from 'node:url';
 import { launchChrome } from './chrome.mjs';
 import { parseWindowedIdentity, validateIdentitySources } from './windowed-identity.mjs';
 import { isAbsolutePath, loadSourceAssets, requestError, runWorkerProtocol, runWorkerWhenMain } from '../../workerassets/shared/worker-runtime.mjs';
@@ -6,7 +7,9 @@ export { createSourceConcurrentAdapter } from './source-concurrent-adapter.mjs';
 export { GLOBAL_RPC_IDLE_TIMEOUT_MS, PROTOCOL_VERSION, WORKER_VERSION, responseFor, validateBorrowedInit, validateRequest } from '../../workerassets/shared/worker-runtime.mjs';
 
 export function sourceAssets(bridgePath, source) {
-  return loadSourceAssets(bridgePath, source, ['worker.mjs', 'chrome.mjs', 'windowed-identity.mjs', 'source-concurrent-adapter.mjs'], import.meta.dirname);
+  return loadSourceAssets(bridgePath, source, ['worker.mjs', 'chrome.mjs', 'windowed-identity.mjs', 'source-concurrent-adapter.mjs'], import.meta.dirname, [
+    {relative: 'worker/owned-chrome.mjs', path: fileURLToPath(new URL('../../workerassets/owned/chrome.mjs', import.meta.url)), execute: false},
+  ]);
 }
 
 export function runWorker({launchChromeImpl = launchChrome, sourceAssetsImpl = sourceAssets, ...options} = {}) {

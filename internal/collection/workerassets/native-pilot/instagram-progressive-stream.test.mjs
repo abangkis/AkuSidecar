@@ -9,8 +9,8 @@ import {fixture as bootstrapFixture} from './instagram-bootstrap-fixture.mjs';
 import {acquireOwnedInstagramIdentity} from './instagram-bootstrap-corroboration.mjs';
 import {createNativeOwnedPage,createNativeSourceAttempt,nativeSourceDiagnostic} from './native-source-kernel.mjs';
 import {readInstagramEvidence} from './instagram-native-session.mjs';
-import {createTemporaryPage} from '../chrome.mjs';
-import {createChromeCommandSender,settleChromeCommandReply} from '../../../workerassets/shared/chrome-command-queue.mjs';
+import {createTemporaryPage} from '../owned/chrome.mjs';
+import {createChromeCommandSender,settleChromeCommandReply} from '../shared/chrome-command-queue.mjs';
 
 const HOME='https://www.instagram.com/';
 const SESSION='synthetic-session';

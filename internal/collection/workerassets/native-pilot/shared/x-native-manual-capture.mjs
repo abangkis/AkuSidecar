@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
-import {captureIsolated,validateCapture,NATIVE_CAPTURE_CAPABILITIES} from '../../../../workerassets/shared/capture.mjs';
-import {sourceAssets} from '../../worker.mjs';
-import {withoutXReplyDiagnostics} from '../../../../workerassets/shared/x-passive-evidence.mjs';
+import {captureIsolated,validateCapture,NATIVE_CAPTURE_CAPABILITIES} from '../../shared/capture.mjs';
+import {loadSourceAssets} from '../../shared/worker-runtime.mjs';
+import {withoutXReplyDiagnostics} from '../../shared/x-passive-evidence.mjs';
 import {HeaderSafetyGuard} from './x-manual-header-safety.mjs';
 import {MANUAL_TIMING} from './x-manual-timing-policy.mjs';
 import {CaptureTrafficDiagnostics} from './x-capture-traffic-diagnostics.mjs';
@@ -78,7 +78,7 @@ export function validateManualCaptureRequest(request,now=Date.now()) {
 
 // A private capability on the existing owned collector pipe. No launcher, cookie
 // operation, startup navigation, or raw RPC URL/script reaches this boundary.
-export async function captureNativeXTarget({request,bridgePath,loadAssets=()=>sourceAssets(bridgePath,'x'),command,subscribe,browserContextId,proofSession,signal,onUnsafe=()=>{},onTrafficDiagnostic=()=>{}}) {
+export async function captureNativeXTarget({request,bridgePath,loadAssets=()=>loadSourceAssets(bridgePath,'x'),command,subscribe,browserContextId,proofSession,signal,onUnsafe=()=>{},onTrafficDiagnostic=()=>{}}) {
   const payload=validateManualCaptureRequest(request);
   if(typeof command!=='function'||typeof subscribe!=='function'||!ref(browserContextId))throw manualCaptureFailure(null,'admission','invalid_request');
   let target,session,unsubscribe,guard,unsafe=false,closed=false,first=null,stage='assets',wire,workerStartedAt;

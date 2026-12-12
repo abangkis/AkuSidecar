@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import {resolve} from 'node:path';
 import {runInNewContext} from 'node:vm';
 import {fileURLToPath} from 'node:url';
-import {sourceAssets} from '../worker.mjs';
-import {captureIsolated} from '../../../workerassets/shared/capture.mjs';
-import {createInstagramVideoRecovery} from '../../../workerassets/shared/additional-source-media.mjs';
-import {resolveInstagramStructuredMediaInMainWorld} from '../../../../../../AkuBridge/instagram-main-world-media-resolver.js';
-import {resolveInstagramStructuredFeedInMainWorld} from '../../../../../../AkuBridge/instagram-main-world-feed-resolver.js';
+import {loadSourceAssets} from '../shared/worker-runtime.mjs';
+import {captureIsolated} from '../shared/capture.mjs';
+import {createInstagramVideoRecovery} from '../shared/additional-source-media.mjs';
+import {resolveInstagramStructuredMediaInMainWorld} from '../../../../../AkuBridge/instagram-main-world-media-resolver.js';
+import {resolveInstagramStructuredFeedInMainWorld} from '../../../../../AkuBridge/instagram-main-world-feed-resolver.js';
 import {createInstagramDailyOwner, INSTAGRAM_NATIVE_RECIPE} from './instagram-native-provider.mjs';
 import {createNativeSourceAttempt, createNativeOwnedPage, nativeSourceDiagnostic, nativeSourceFailure} from './native-source-kernel.mjs';
 import {projectInstagramCookies, instagramAccountExpression, verifyInstagramPair} from './instagram-native-session.mjs';
@@ -316,7 +316,7 @@ test('two-phase native provider reads no session until seed; fresh bound proof a
 
 test('native provider uses real IG sourceAssets and captureIsolated over offline CDP fixtures', async () => {
   const f = await start({fullPipeline: true, runCapture: captureIsolated,
-    loadAssets: source => sourceAssets(fileURLToPath(new URL('../../../../../../AkuBridge/', import.meta.url)), source)});
+    loadAssets: source => loadSourceAssets(fileURLToPath(new URL('../../../../../AkuBridge/', import.meta.url)), source)});
   await f.owner.execute('source_seed', binding);
   const result = await f.owner.execute('source_capture', {...binding, payload: {scrolls: 0, sourceHydrationTimeoutMs: 1000, captureTimeoutMs: 5000}});
   assert.equal(result.source, 'instagram');

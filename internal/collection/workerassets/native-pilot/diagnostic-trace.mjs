@@ -1,5 +1,5 @@
 // Value recorder only. Callers own catalogs, clocks, resource and retry policy.
-import '../../../workerassets/shared/vendor/diagnostic-state-core.js';
+import '../shared/vendor/diagnostic-state-core.js';
 export function createDiagnosticTrace({schema,now,onProgress=()=>{},validate,sequenceLimit=Number.MAX_SAFE_INTEGER,elapsedLimitMS=Number.MAX_SAFE_INTEGER}) {
  if(!Number.isSafeInteger(sequenceLimit)||sequenceLimit<3||!Number.isSafeInteger(elapsedLimitMS)||elapsedLimitMS<0)throw new Error('diagnostic_policy_invalid');
  const start=now();let sequence=0,saturationReported=false,finalProgressReported=false;

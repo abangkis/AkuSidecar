@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
-import { launchChrome } from '../internal/collection/headless/worker/chrome.mjs';
+import { launchChrome } from '../internal/collection/workerassets/owned/chrome.mjs';
 
 const [chromePath, root, artifacts] = process.argv.slice(2);
 assert.ok(chromePath && root && artifacts);

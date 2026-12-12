@@ -15,7 +15,7 @@ try {
  $log=Join-Path $root 'offline.log.txt'
  & go test ./internal/config -count=1 -timeout=60s -v 2>&1 | Tee-Object -FilePath $log
  if($LASTEXITCODE -ne 0){throw 'Configuration regression failed'}
- & $env:AKU_CHROME_FIXTURE_NODE --test internal/collection/headless/worker/native-pilot/daily-owner-protocol.test.mjs scripts/auth-session-fixture/x-application-reader-post.test.mjs scripts/auth-session-fixture/x-application-seed-grant.test.mjs scripts/build-x-daily-owner.test.mjs 2>&1 | Tee-Object -FilePath $log -Append
+ & $env:AKU_CHROME_FIXTURE_NODE --test internal/collection/workerassets/native-pilot/daily-owner-protocol.test.mjs scripts/auth-session-fixture/x-application-reader-post.test.mjs scripts/auth-session-fixture/x-application-seed-grant.test.mjs scripts/build-x-daily-owner.test.mjs 2>&1 | Tee-Object -FilePath $log -Append
  if($LASTEXITCODE -ne 0){throw 'Daily owner protocol regression failed'}
  & go test -tags auth_session_dev ./internal/store -run '^(TestDailyPilot|TestManualPilot)' -count=1 -timeout=90s -v 2>&1 | Tee-Object -FilePath $log -Append
  if($LASTEXITCODE -ne 0){throw 'Daily/legacy Store authority regression failed'}

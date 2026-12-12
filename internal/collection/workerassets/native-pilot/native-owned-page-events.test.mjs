@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createNativeOwnedPage} from './native-source-kernel.mjs';
-import {createTemporaryPage} from '../chrome.mjs';
+import {createTemporaryPage} from '../owned/chrome.mjs';
 
 async function fixture(kind,failClose=false){
  const listeners=new Set(),callbacks=[],unsubscribed=[];

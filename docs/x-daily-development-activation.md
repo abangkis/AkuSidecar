@@ -29,7 +29,7 @@ an operational restart or session derivation.
   transports from reviewed source, without enabling either mode or granting
   consent. Release compilation is unchanged.
 - A `.next` build stages its own Sidecar, broker helper, UI broker assets, native
-  host manifest, headless worker and X transports. Provenance pins the complete
+  host manifest, capture worker and X transports. Provenance pins the complete
   target-layout file inventory; no active helper/transport is replaced.
 - `restart-dev.ps1 -PlanOnly` resolves the actual service definition read-only.
   A sealed-experiment target is rejected before a build or registration change;
@@ -101,8 +101,9 @@ Existing prepared artifacts remain immutable. Do not relabel a v1 package as v2.
 
 This package targets ordinary AkuBrowser development on port 11122, its existing
 database, effective persisted provider/settings, Timeline and Auto Update. It is
-not the isolated one-transfer QA package. Preparation builds `auth_session_dev`
-main, the reader helper, pinned Node, ordinary non-X worker, sealed reader transport
+not the isolated one-transfer QA package. Preparation builds the Sidecar with
+`auth_session_dev,without_legacy_headless`, the reader helper, pinned Node,
+the shared Quiet worker, sealed reader transport
 and UI broker into `build/x-daily-development-prepared/<id>/bin/`. It does not
 overwrite runtime/dev, launch Chrome, open a database/profile, connect to the
 reader pipe, invoke inference, write registry/service configuration or change
@@ -112,7 +113,7 @@ before Store, provider, HTTP, browser or daily factory startup.
 From the checkout, using the actual Supervisor configuration path:
 
 ```powershell
-.\runtime\dev\headless-worker\node.exe scripts/prepare-x-daily-development.mjs --supervisor-config=C:\Users\Force\AppData\Local\AkuSupervisor\services.json --reader-source=main
+.\runtime\dev\capture-worker\node.exe scripts/prepare-x-daily-development.mjs --supervisor-config=C:\Users\Force\AppData\Local\AkuSupervisor\services.json --reader-source=main
 ```
 
 The manifest records `executionApproved:false`, `activationReady:false`, absent
@@ -158,7 +159,7 @@ dirty files are excluded. No temporary QA port/database is substituted.
 ## Read-only verification and reader selection
 
 ```powershell
-<package>\bin\headless-worker\node.exe <package>\tools\verify-x-daily-development.mjs <package>\daily-package.json
+<package>\bin\capture-worker\node.exe <package>\tools\verify-x-daily-development.mjs <package>\daily-package.json
 pwsh -NoProfile -File <package>\preflight.ps1
 ```
 
@@ -289,7 +290,7 @@ The daily/package regression command passed 56 tests (30 daily and 26 isolated
 package checks):
 
 ```powershell
-.\runtime\dev\headless-worker\node.exe --test scripts/x-daily-development-package.test.mjs scripts/x-development-pilot-package.test.mjs
+.\runtime\dev\capture-worker\node.exe --test scripts/x-daily-development-package.test.mjs scripts/x-development-pilot-package.test.mjs
 ```
 
 Coverage includes legacy v1 compatibility, explicit main selection, actual sealed
@@ -301,3 +302,16 @@ launched. Evidence:
 `build/x-main-package-offline-f6c6d07b2dd84028be475c8afd9d289c/tests.log.txt`.
 These are preparation-contract checks, not an executed runtime rollback or
 signed-in main-profile acceptance.
+
+## Daily package isolation
+
+The dedicated Daily preparation script uses `auth_session_dev,without_legacy_headless`.
+It stages the shared Quiet worker and pinned Node runtime. X Daily and the main
+browser transport load capture assets directly from `workerassets/shared`.
+The main transport embeds the owned Chrome module for Instagram. Neither
+transport needs the old collector entry point. A per-source Daily driver can
+still be recorded as `headless` in a stored session.
+
+Run `node --test scripts/build-x-daily-owner.test.mjs scripts/x-daily-development-package.test.mjs`
+from AkuSidecar to check isolated staging and package verification. Existing
+development bundle promotion and rollback use their own inventory contracts.

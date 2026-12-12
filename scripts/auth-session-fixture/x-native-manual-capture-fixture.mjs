@@ -3,9 +3,9 @@ import vm from 'node:vm';
 import readline from 'node:readline';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {captureNativeXTarget,manualCaptureRPCCode,manualCaptureRPCDiagnostic} from '../../internal/collection/headless/worker/native-pilot/shared/x-native-manual-capture.mjs';
-import {createXManualOwnerPort} from '../../internal/collection/headless/worker/native-pilot/shared/x-native-manual-owner-port.mjs';
-import {MANUAL_TIMING} from '../../internal/collection/headless/worker/native-pilot/shared/x-manual-timing-policy.mjs';
+import {captureNativeXTarget,manualCaptureRPCCode,manualCaptureRPCDiagnostic} from '../../internal/collection/workerassets/native-pilot/shared/x-native-manual-capture.mjs';
+import {createXManualOwnerPort} from '../../internal/collection/workerassets/native-pilot/shared/x-native-manual-owner-port.mjs';
+import {MANUAL_TIMING} from '../../internal/collection/workerassets/native-pilot/shared/x-manual-timing-policy.mjs';
 
 export function syntheticXDOM() {
   const permalink='https://x.com/synthetic/status/1908123456789012346';
@@ -17,7 +17,7 @@ export function syntheticXDOM() {
   const anchor={...base,tagName:'A',href:permalink,getAttribute:k=>k==='href'?permalink:null};
   const time={...base,tagName:'TIME',dateTime:'2026-10-25T00:00:00Z',closest:()=>anchor};
   const article={...base,tagName:'ARTICLE',innerText:text.innerText,childNodes:[text],matches:s=>s.includes('article'),
-    querySelectorAll:s=>s==='time'?[time]:s.includes('tweetText')?[text]:s==='a[href]'||s.includes('a[href*="/status/"]')?[anchor]:[],
+    querySelectorAll:s=>s==='[data-testid="User-Name"]'?[author]:s==='time'?[time]:s.includes('tweetText')?[text]:s==='a[href]'||s.includes('a[href*="/status/"]')?[anchor]:[],
     querySelector:s=>s.includes('tweetText')?text:s==='[data-testid="User-Name"]'?author:null};
   const document={title:'Synthetic X DOM',readyState:'complete',visibilityState:'visible',body:{innerText:text.innerText},scrollingElement:{scrollHeight:900},
     querySelectorAll:s=>s==='article[data-testid="tweet"]'||s==='main article'?[article]:[],

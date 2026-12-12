@@ -7,9 +7,9 @@ import {mkdir,mkdtemp,readFile,copyFile,rm,realpath} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {buildNativeOwnerPackage,buildNativeDailyOwnerPackage,buildMainBrowserTransportPackage} from './build-x-native-owner.mjs';
-import {OWNER_SCHEMA} from '../internal/collection/headless/worker/native-pilot/owner-protocol.mjs';
-import {DAILY_OWNER_SCHEMA} from '../internal/collection/headless/worker/native-pilot/daily-owner-protocol.mjs';
-import {MAIN_TRANSPORT_SCHEMA} from '../internal/collection/headless/worker/native-pilot/main-browser-transport-protocol.mjs';
+import {OWNER_SCHEMA} from '../internal/collection/workerassets/native-pilot/owner-protocol.mjs';
+import {DAILY_OWNER_SCHEMA} from '../internal/collection/workerassets/native-pilot/daily-owner-protocol.mjs';
+import {MAIN_TRANSPORT_SCHEMA} from '../internal/collection/workerassets/native-pilot/main-browser-transport-protocol.mjs';
 
 const project=resolve(dirname(fileURLToPath(import.meta.url)),'..');
 const catalog='internal/collection/workerassets/shared/navigation-catalog.json';

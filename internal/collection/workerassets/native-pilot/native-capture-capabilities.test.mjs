@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {captureIsolated,captureCapabilities,NATIVE_CAPTURE_CAPABILITIES,emptyCaptureDiagnostics} from '../../../workerassets/shared/capture.mjs';
-import {toObservation} from '../../../workerassets/shared/observation.mjs';
-import {projectCaptureWorkerDiagnostic} from '../native-pilot/shared/x-capture-worker-diagnostic.mjs';
-import {validateManualCaptureRequest} from '../native-pilot/shared/x-native-manual-capture.mjs';
+import {captureIsolated,captureCapabilities,NATIVE_CAPTURE_CAPABILITIES,emptyCaptureDiagnostics} from '../shared/capture.mjs';
+import {toObservation} from '../shared/observation.mjs';
+import {projectCaptureWorkerDiagnostic} from './shared/x-capture-worker-diagnostic.mjs';
+import {validateManualCaptureRequest} from './shared/x-native-manual-capture.mjs';
 
 test('native capability declarations require both owner support and an actual temporary page primitive',()=>{
   const createTemporaryPage=()=>{};
