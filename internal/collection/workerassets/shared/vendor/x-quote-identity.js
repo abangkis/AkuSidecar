@@ -10,7 +10,7 @@
     : typeof value === 'number' && Number.isSafeInteger(value) && /^\d{5,30}$/.test(String(value)) ? String(value) : null;
   const id = value => numeric(data(value, 'rest_id')) || numeric(data(value, 'id_str'))
     || numeric(data(value, 'tweet_id')) || numeric(data(value, 'tweetId'));
-  globalThis.XHeadlessQuoteIdentity = {
+  globalThis.AkuXWorkerQuoteIdentity = {
     resolve(container, primaryId, domPermalink) {
       const roots = names(container).filter(key => /^__(?:reactProps|reactFiber|reactContainer)\$/.test(key))
         .map(key => data(container, key)).filter(object);

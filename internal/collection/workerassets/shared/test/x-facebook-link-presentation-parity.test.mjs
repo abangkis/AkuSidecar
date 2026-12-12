@@ -134,7 +134,7 @@ function xFixture({ quoteId = '2222222222222222', ambiguous = false } = {}) {
   const context = executeAssets(xAssets, {
     URL, setTimeout, clearTimeout, Date, location, window: { location }, document,
     innerHeight: 900, innerWidth: 1280, scrollY: 0,
-    AkuHeadlessCapturePolicy: { allowContentExpansion: false, deadlineAt: Date.now() + 2000 },
+    AkuWorkerCapturePolicy: { allowContentExpansion: false, deadlineAt: Date.now() + 2000 },
   });
   context.AkuXMediaEvidence = { avatarKeyFromContainer: () => 'avatar:evidence:key' };
   const real = context.AkuSourceAdapters.get('x');
@@ -254,7 +254,7 @@ function facebookFixture() {
     URL, setTimeout, clearTimeout, Date, location, window: { location }, document,
     innerHeight: 900, innerWidth: 1280, scrollY: 0,
     getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
-    AkuHeadlessCapturePolicy: { allowContentExpansion: false, deadlineAt: Date.now() + 2000 },
+    AkuWorkerCapturePolicy: { allowContentExpansion: false, deadlineAt: Date.now() + 2000 },
   });
   const real = context.AkuSourceAdapters.get('facebook');
   const adapter = {
@@ -286,7 +286,7 @@ function plain(value) { return JSON.parse(JSON.stringify(value)); }
 
 test('X forwards bounded primary authored links and adapter presentation through observation', async () => {
   const fixture = xFixture();
-  const snapshot = await fixture.context.XHeadlessPoC.collect();
+  const snapshot = await fixture.context.AkuWorkerExtractor.collect();
   assert.equal(snapshot.posts.length, 1);
   const post = snapshot.posts[0];
   assert.equal(post.text, 'Primary authored post body', 'a quote text root appearing first must not replace the primary text root');
@@ -309,20 +309,20 @@ test('X forwards bounded primary authored links and adapter presentation through
 
 test('X excludes a self-referential quote and rejects ambiguous primary identities', async () => {
   const self = xFixture({ quoteId: '1111111111111111' });
-  const selfPost = (await self.context.XHeadlessPoC.collect()).posts[0];
+  const selfPost = (await self.context.AkuWorkerExtractor.collect()).posts[0];
   assert.equal(selfPost.quotedPost.identityStatus, 'conflicting_identity');
   assert.equal(selfPost.quotedPost.identityEvidence.conflictReason, 'primary_self_reference');
   assert.equal(selfPost.links.some(value => value.href.includes('quoted.example')), false);
 
   const ambiguous = xFixture({ ambiguous: true });
-  const ambiguousSnapshot = await ambiguous.context.XHeadlessPoC.collect();
+  const ambiguousSnapshot = await ambiguous.context.AkuWorkerExtractor.collect();
   assert.equal(ambiguousSnapshot.posts.length, 0);
   assert.equal(ambiguousSnapshot.rejectionReasons.ambiguous_identity, 1);
 });
 
 test('Facebook forwards only safe primary authored links, excluding nested posts and comments', async () => {
   const fixture = facebookFixture();
-  const snapshot = await fixture.context.XHeadlessPoC.collect();
+  const snapshot = await fixture.context.AkuWorkerExtractor.collect();
   assert.equal(snapshot.posts.length, 1, JSON.stringify(snapshot.rejectionReasons));
   const post = snapshot.posts[0];
   assert.deepEqual(Array.from(post.links, value => value.href), ['https://news.example/facebook?ref=own']);

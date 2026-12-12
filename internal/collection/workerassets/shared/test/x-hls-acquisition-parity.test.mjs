@@ -101,7 +101,7 @@ function fixture({ ownVideos = [video(poster)], quoteVideos = [], resources = []
   vm.runInContext(extractor, context);
   return { context, adapter, container, quote, location,
     windowed: (root = container) => plain(findMedia(root, 'x', { excludeRoot: root === container ? quote : null })),
-    snapshot: async () => plain(await context.XHeadlessPoC.collect()),
+    snapshot: async () => plain(await context.AkuWorkerExtractor.collect()),
   };
 }
 
@@ -290,7 +290,7 @@ test('native-capability capture composition consumes the real staged policy with
       return vm.runInContext(expression, f.context);
     },
   };
-  const browser = { backend: 'headless_worker', captureCapabilities: NATIVE_CAPTURE_CAPABILITIES.x,
+  const browser = { backend: 'native_pilot', captureCapabilities: NATIVE_CAPTURE_CAPABILITIES.x,
     forSource: async source => { assert.equal(source, 'x'); return page; } };
   const result = plain(await captureIsolated(browser, { x: assets }, 'x', {
     acquisitionRound: 1, scrolls: 0, captureTimeoutMs: 1500, sourceHydrationTimeoutMs: 1000,
@@ -298,7 +298,7 @@ test('native-capability capture composition consumes the real staged policy with
   }));
   assert.ok(staged.includes('AkuBridge/bounded-capture-policy.js'));
   assert.equal(result.snapshots[0].blocks[0].media[0].playbackUrl, master);
-  assert.equal(f.context.AkuHeadlessCapturePolicy.allowContentExpansion, false);
+  assert.equal(f.context.AkuWorkerCapturePolicy.allowContentExpansion, false);
   assert.equal(browser.createTemporaryPage, undefined);
   assert.equal(result.snapshots[0].blocks[0].mediaRecovery.outcome, 'owned_playback_url_observed');
 });

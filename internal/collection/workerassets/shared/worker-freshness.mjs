@@ -1,3 +1,4 @@
+import { captureSchemas } from './capture-diagnostics.mjs';
 import { captureError } from './observation.mjs';
 
 const MAX_PHASE_MS = 5000;
@@ -20,7 +21,7 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
  * window. Source route and primary identity rules come from the adapter.
  */
 export async function recoverWorkerFreshness({
-  page, snapshot, options, deadlineAt, collectSnapshot, backend, source, contract,
+  page, snapshot, options, deadlineAt, collectSnapshot, capabilities, source, contract,
 }) {
   const startedAt = Date.now();
   const sourceName = boundedString(source, 128);
@@ -28,7 +29,7 @@ export async function recoverWorkerFreshness({
   const requestedPolicy = enumValue(options?.sourceFreshnessPolicy,
     ['wake_and_reveal', 'preserve_frontier', 'preserve_target']);
   const base = (status, extra = {}) => ({
-    schema: 'aku.headless-source-freshness.v1',
+    schema: captureSchemas.freshness,
     source: sourceName,
     adapterFreshnessVersion,
     requestedPolicy,
@@ -55,7 +56,7 @@ export async function recoverWorkerFreshness({
     return unchanged(base('not_verified', { limitation: 'source_contract_unsupported' }));
   }
 
-  if (backend !== 'headless_worker') return unchanged(base('not_applicable', { limitation: 'backend_unsupported' }));
+  if (capabilities?.freshnessProbe !== true) return unchanged(base('not_applicable', { limitation: 'freshness_probe_unsupported' }));
   if (options?.acquisitionRound !== 1) return unchanged(base('preserved', { limitation: 'round_not_initial' }));
   if (options?.explicitPageUrl === true) return unchanged(base('not_applicable', { limitation: 'explicit_target' }));
 
@@ -128,12 +129,12 @@ export async function recoverWorkerFreshness({
     return unchanged(base('checked_no_pending', { ...probeFields, limitation: null }));
   }
 
-  const mayReveal = options?.pendingContentPolicy === 'reveal_if_present'
+  const mayReveal = capabilities.freshnessMutation === true && options?.pendingContentPolicy === 'reveal_if_present'
     && options?.sourceFreshnessPolicy === 'wake_and_reveal'
     && options?.sameTabMutationAllowed === true;
   if (!mayReveal) {
     const status = options?.pendingContentPolicy === 'detect_only' ? 'pending_not_revealed' : 'preserved';
-    return unchanged(base(status, { ...probeFields, limitation: policyLimitation(options) }));
+    return unchanged(base(status, { ...probeFields, limitation: capabilities.freshnessMutation ? policyLimitation(options) : 'mutation_unsupported' }));
   }
   if (typeof collectSnapshot !== 'function') {
     return unchanged(base('reveal_failed', { ...probeFields, limitation: 'snapshot_collection_unavailable' }));

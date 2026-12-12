@@ -164,10 +164,10 @@ function qualityBrowserFixture(spec) {
     const rows=[];
     for(const [name,html]of cases){
       main.innerHTML=html;
-      globalThis.AkuHeadlessCapturePolicy={allowContentExpansion:false};
+      globalThis.AkuWorkerCapturePolicy={allowContentExpansion:false};
       const article=main.querySelector('article');
       const identity=adapter.resolveIdentity(article);
-      const snapshot=await globalThis.XHeadlessPoC.collect();
+      const snapshot=await globalThis.AkuWorkerExtractor.collect();
       if(identity.status!=='identified'){
         rows.push({name,identity:identity.status,snapshot,windowedRejected:extractBlock(article,'x',4000,null)===null});continue;
       }
@@ -253,13 +253,13 @@ test('actual X DOM observer preserves ownership and matches actual Windowed medi
     const collapsed=result.rows.find(row=>row.name==='collapsed').snapshot;
     let temporaryPages=0,quoteClicks=0,mutationGrants=0;
     const page={navigate:async()=>({}),send:async()=>({}),evaluate:async expression=>{
-      if(expression.startsWith('globalThis.XHeadlessPoC.clickQuote(')){quoteClicks++;throw Error('native quote action attempted');}
-      if(expression.startsWith('globalThis.AkuHeadlessCapturePolicy=')&&expression.includes('allowContentExpansion:true'))mutationGrants++;
-      if(expression.includes('XHeadlessPoC.collect()'))return JSON.stringify(collapsed);
+      if(expression.startsWith('globalThis.AkuWorkerExtractor.clickQuote(')){quoteClicks++;throw Error('native quote action attempted');}
+      if(expression.startsWith('globalThis.AkuWorkerCapturePolicy=')&&expression.includes('allowContentExpansion:true'))mutationGrants++;
+      if(expression.includes('AkuWorkerExtractor.collect()'))return JSON.stringify(collapsed);
       if(expression==='location.href')return 'https://x.com/home';
       return undefined;
     }};
-    const native=await captureIsolated({backend:'headless_worker',captureCapabilities:NATIVE_CAPTURE_CAPABILITIES.x,
+    const native=await captureIsolated({backend:'native_pilot',captureCapabilities:NATIVE_CAPTURE_CAPABILITIES.x,
       forSource:async()=>page,createTemporaryPage:async()=>{temporaryPages++;throw Error('native detail page attempted');}},
       {x:assets},'x',{scrolls:0,captureTimeoutMs:3000,sourceHydrationTimeoutMs:1000,
         sameTabMutationAllowed:true,pendingContentPolicy:'reveal_if_present',sourceFreshnessPolicy:'wake_and_reveal'});

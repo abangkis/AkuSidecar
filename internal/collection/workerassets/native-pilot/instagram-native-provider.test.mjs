@@ -85,7 +85,7 @@ function fixture(options = {}) {
               if (expression === 'location.href') return page.url;
               if (expression === '({url:location.href,ready:document.readyState})') return {url: page.url, ready: 'complete'};
               if (expression.includes('prepareEvidenceTargets')) return [];
-              if (expression.includes('XHeadlessPoC.collect()')) return JSON.stringify({posts: [{id: 'instagram:p:Fixture', permalink: 'https://www.instagram.com/p/Fixture/',
+              if (expression.includes('AkuWorkerExtractor.collect()')) return JSON.stringify({posts: [{id: 'instagram:p:Fixture', permalink: 'https://www.instagram.com/p/Fixture/',
                 author: 'fixture.author', text: 'Offline native transport IG post', media: []}], documentReady: true, authenticatedUiObserved: true,
                 scroll: {y: 0, height: 1000, viewportHeight: 900}});
               if (expression.startsWith("location.origin==='https://www.instagram.com'")) return true;

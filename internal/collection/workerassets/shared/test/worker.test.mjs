@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
@@ -109,8 +110,8 @@ test('round 2 resumes its per-source page frontier after another source is captu
       if (to) { this.y = Number(to[1]); return; }
       const by = /window\.scrollBy\(0,Math\.round\(innerHeight\*([0-9.]+)\)\)/.exec(expression);
       if (by) { this.y += Math.round(900 * Number(by[1])); return; }
-      if (expression === 'globalThis.XHeadlessPoC?.prepareEvidenceTargets?.() || []') return [];
-      if (expression.includes('XHeadlessPoC.collect()')) {
+      if (expression === 'globalThis.AkuWorkerExtractor?.prepareEvidenceTargets?.() || []') return [];
+      if (expression.includes('AkuWorkerExtractor.collect()')) {
         const isX = this.source === 'x';
         const id = isX ? '1890000000000000000' : 'facebook:post:12345';
         return JSON.stringify({ posts: [{ id, permalink: isX
@@ -121,7 +122,7 @@ test('round 2 resumes its per-source page frontier after another source is captu
     }
   }
   const pages = new Map();
-  const browser = { backend: 'headless_worker', async forSource(source) {
+  const browser = { backend: 'owned_worker', captureCapabilities: OWNED_CAPTURE_CAPABILITIES, async forSource(source) {
     if (!pages.has(source)) pages.set(source, new FakePage(source));
     return pages.get(source);
   } };
@@ -139,11 +140,11 @@ test('round 2 resumes its per-source page frontier after another source is captu
   const x = await capture(browser, assets, 'x', { acquisitionRound: 1, scrolls: 3, scrollSettleMs: 100,
     sourceHydrationTimeoutMs: 1000, captureTimeoutMs: 3000 });
   assert.equal(x.source, 'x');
-  assert.deepEqual(x.coverage.headlessNavigation, {
+  assert.deepEqual(x.coverage.workerNavigation, {
     state: 'matched', httpStatus: 200, httpStatusSource: 'response_received',
     userAgentHeadless: true, clientHintsHeadless: false, requestMetadataSource: 'request_will_be_sent',
   });
-  assert.equal(first.coverage.headlessNavigation, undefined);
+  assert.equal(first.coverage.workerNavigation, undefined);
   assert.equal(pages.get('x').navigationListener, undefined);
   assert.equal(x.snapshots.length, 4, 'maxBlocksPerSnapshot must not be treated as a total post limit');
   assert.equal(x.coverage.performedScrolls, 3);
@@ -169,13 +170,14 @@ test('round 2 resumes its per-source page frontier after another source is captu
 
 test('capture counts only observed scroll movement and records no_movement', async () => {
   const page = {
+    captureCapabilities: OWNED_CAPTURE_CAPABILITIES,
     url: 'about:blank',
     async navigate(url) { this.url = url; return {}; },
     async send() { return {}; },
     async evaluate(expression) {
       if (expression === 'location.href') return this.url;
-      if (expression === 'globalThis.XHeadlessPoC?.prepareEvidenceTargets?.() || []') return [];
-      if (expression.includes('XHeadlessPoC.collect()')) return JSON.stringify({
+      if (expression === 'globalThis.AkuWorkerExtractor?.prepareEvidenceTargets?.() || []') return [];
+      if (expression.includes('AkuWorkerExtractor.collect()')) return JSON.stringify({
         posts: [{ id: '1890000000000000000', permalink: 'https://x.com/example/status/1890000000000000000', author: 'Example', text: 'Fixture post' }],
         scroll: { y: 0, viewportHeight: 900, height: 1800 }, documentReady: true,
       });
@@ -192,6 +194,7 @@ test('capture counts only observed scroll movement and records no_movement', asy
 test('round 2 challenge stops before restoring scroll and keeps only a safe category', async () => {
   let challenge = false, scrollActions = 0;
   const page = {
+    captureCapabilities: OWNED_CAPTURE_CAPABILITIES,
     url: 'about:blank',
     async navigate(url) { this.url = url; return {}; },
     async send() { return {}; },
@@ -201,7 +204,7 @@ test('round 2 challenge stops before restoring scroll and keeps only a safe cate
         return challenge ? { code: 'challenge_required', category: 'cloudflare', message: 'untrusted text' } : null;
       }
       if (expression.includes('window.scrollTo') || expression.includes('window.scrollBy')) { scrollActions++; return; }
-      if (expression.includes('XHeadlessPoC.collect()')) return JSON.stringify({
+      if (expression.includes('AkuWorkerExtractor.collect()')) return JSON.stringify({
         posts: [{ id: '1890000000000000000', permalink: 'https://x.com/example/status/1890000000000000000', author: 'Example', text: 'Fixture post' }],
         scroll: { y: 0, viewportHeight: 900, height: 1800 }, documentReady: true,
       });
@@ -221,13 +224,14 @@ test('round 2 challenge stops before restoring scroll and keeps only a safe cate
 test('capture leaves scroll count and continuation unknown when the post-scroll position is unavailable', async () => {
   let collectCount = 0;
   const page = {
+    captureCapabilities: OWNED_CAPTURE_CAPABILITIES,
     url: 'about:blank',
     async navigate(url) { this.url = url; return {}; },
     async send() { return {}; },
     async evaluate(expression) {
       if (expression === 'location.href') return this.url;
-      if (expression === 'globalThis.XHeadlessPoC?.prepareEvidenceTargets?.() || []') return [];
-      if (expression.includes('XHeadlessPoC.collect()')) {
+      if (expression === 'globalThis.AkuWorkerExtractor?.prepareEvidenceTargets?.() || []') return [];
+      if (expression.includes('AkuWorkerExtractor.collect()')) {
         collectCount++;
         return JSON.stringify({
           posts: [{ id: '1890000000000000000', permalink: 'https://x.com/example/status/1890000000000000000', author: 'Example', text: 'Fixture post' }],
@@ -276,7 +280,7 @@ test('maps X evidence to the canonical Observation shape without changing source
   assert.equal(observation.coverage.status, 'partial');
   assert.equal(observation.coverage.provenance.sources[0].sha256, 'a'.repeat(64));
   assert.equal(block.platformId, `x:status:${post.id}`);
-  assert.equal(block.captureQuality.headlessSourceId, post.id);
+  assert.equal(block.captureQuality.workerSourceId, post.id);
   assert.equal(block.permalink, post.permalink);
   assert.equal(block.publishedAt, post.publishedAt);
   assert.equal(block.relationshipType, 'quote');
@@ -293,11 +297,11 @@ test('unavailable Facebook target notice is scoped to the exact requested native
     let noticeCalls=0;
     const page={async navigate(){return {};},async evaluate(expression){
       if(expression==='location.href')return actualUrl;
-      if(expression==='globalThis.XHeadlessPoC?.prepareEvidenceTargets?.() || []')return [];
-      if(expression.includes('XHeadlessPoC.collect()'))return JSON.stringify({posts:[],documentReady:true,scroll:{y:0}});
+      if(expression==='globalThis.AkuWorkerExtractor?.prepareEvidenceTargets?.() || []')return [];
+      if(expression.includes('AkuWorkerExtractor.collect()'))return JSON.stringify({posts:[],documentReady:true,scroll:{y:0}});
       if(expression.includes('function facebookTargetUnavailable')){noticeCalls++;return true;}
     }};
-    await assert.rejects(capture({forSource:async()=>page},assets,'facebook',{pageUrl,scrolls:0,sourceHydrationTimeoutMs:1000,captureTimeoutMs:3000}),{code:want});
+    await assert.rejects(capture({captureCapabilities: OWNED_CAPTURE_CAPABILITIES,forSource:async()=>page},assets,'facebook',{pageUrl,scrolls:0,sourceHydrationTimeoutMs:1000,captureTimeoutMs:3000}),{code:want});
     assert.equal(noticeCalls,want==='target_unavailable'?1:0);
   }
 });

@@ -53,7 +53,7 @@ export function syntheticCaptureTransport({hold,parserThrow=false,cookie=false,p
       }
       if(method==='Runtime.evaluate'){
         if(closed)throw Error('capture_target_closed');
-        if(parserThrow&&params.expression.includes('XHeadlessPoC.collect'))throw Error('synthetic_parser_failure');
+        if(parserThrow&&params.expression.includes('AkuWorkerExtractor.collect'))throw Error('synthetic_parser_failure');
         const value=await vm.runInContext(params.expression,dom.context,{timeout:1000});
         return{result:{value}};
       }

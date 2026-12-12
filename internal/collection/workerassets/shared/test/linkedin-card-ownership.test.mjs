@@ -29,7 +29,7 @@ async function exercise(scripts) {
     const readiness = probeSourceReadiness('linkedin');
     const snapshot = await captureVisibleSnapshot('linkedin', {maxBlocksPerSnapshot: 8, maxBlockCharacters: 4000,
       qualityRetryBudget: 0, qualityRetrySettleMs: 1}, window, Date.now() + 3000, 'quiet', null);
-    const headless = await globalThis.XHeadlessPoC.collect();
+    const headless = await globalThis.AkuWorkerExtractor.collect();
     return {state: readiness.state, visible: snapshot.visibleContainerCount,
       rejected: snapshot.candidateDiagnostics?.rejectedReasons, headless: headless.posts.map(p => p.text),
       blocks: snapshot.blocks.map(b => ({text: b.text, author: b.author, key: b.captureQuality.candidateKey,

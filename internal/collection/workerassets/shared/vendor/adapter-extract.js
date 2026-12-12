@@ -26,7 +26,7 @@
   const uniqueElements = values => [...new Set(values || [])];
   const helpers = { compactText, structuredText, normalizeHttpUrl, normalizeHttpsUrl, uniqueElements };
   const capturePrimitives = globalThis.AkuCapturePrimitives;
-  const scrollState=globalThis.AkuHeadlessAdapterScrollState ||= {root:null};
+  const scrollState=globalThis.AkuWorkerAdapterScrollState ||= {root:null};
   function scrollable(root) {
     if(!root || root===document.scrollingElement || root===document.body) return false;
     const style=typeof getComputedStyle==='function' ? getComputedStyle(root) : null;
@@ -372,7 +372,7 @@
 
   async function capturePostText(source, adapter, container, excluded, identity, explicitIdentity) {
     const originalText = structuredText(adapter.extractText?.(container, helpers) ?? '');
-    const policy = globalThis.AkuHeadlessCapturePolicy;
+    const policy = globalThis.AkuWorkerCapturePolicy;
     const deadlineAt = policy?.deadlineAt;
     const route = String(location.href || '');
     const disabled = { text: originalText, expanded: false, collapsed: false, status: 'visible_text_no_collapse_control', identityValid: true };
@@ -421,7 +421,7 @@
             blockedReason = 'identity_mismatch';
             return false;
           }
-          if (globalThis.AkuHeadlessCapturePolicy?.allowContentExpansion !== true) {
+          if (globalThis.AkuWorkerCapturePolicy?.allowContentExpansion !== true) {
             blockedReason = 'expansion_skipped_detect_only';
             return false;
           }
@@ -438,7 +438,7 @@
         return { ...base, status, identityValid: !['identity_mismatch', 'route_changed'].includes(status) };
       }
       if (Date.now() >= deadlineAt) return { ...base, status: 'deadline_expired' };
-      if (globalThis.AkuHeadlessCapturePolicy?.allowContentExpansion !== true) {
+      if (globalThis.AkuWorkerCapturePolicy?.allowContentExpansion !== true) {
         return { ...base, status: 'expansion_skipped_detect_only' };
       }
       if (String(location.href || '') !== route) return { ...base, status: 'route_changed', identityValid: false };
@@ -596,7 +596,7 @@
     return { post };
   }
 
-  async function collect(diagnosticSnapshotIndex = globalThis.AkuHeadlessCapturePolicy?.diagnosticSnapshotIndex ?? null) {
+  async function collect(diagnosticSnapshotIndex = globalThis.AkuWorkerCapturePolicy?.diagnosticSnapshotIndex ?? null) {
     const selected = sourceAdapter();
     const source = selected.source;
     const adapter = selected.adapter;
@@ -634,7 +634,7 @@
     const bounded = candidates.slice(0, MAX_CANDIDATES);
     const scrollRoot=chooseScrollRoot(adapter,bounded);
     base.scroll=scrollInfo(scrollRoot);
-    if(source==='linkedin' && typeof adapter.recoverPermalinks==='function') {
+    if(source==='linkedin' && globalThis.AkuWorkerCapturePolicy?.allowPermalinkRecovery === true && typeof adapter.recoverPermalinks==='function') {
       const missing=bounded.filter(root=>candidateVisible(adapter, root) && !authorAmbiguous(root,source,adapter)
         && compactText(adapter.findAuthor(root,helpers)) && postIdentity(source,adapter,root).reason==='missing_identity');
       if(missing.length) {
@@ -750,7 +750,7 @@
     return post.text.length + post.media.length * 500 + post.attachments.length * 300 + post.links.length * 10;
   }
 
-  globalThis.XHeadlessPoC = {
+  globalThis.AkuWorkerExtractor = {
     collect,
     scrollSourceTo,
     scrollSourceBy,

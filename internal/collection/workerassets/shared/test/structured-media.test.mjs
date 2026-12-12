@@ -465,7 +465,7 @@ test('aggregate diagnostics distinguish absent candidates, unsafe pairs, and DOM
     snapshots: [{ posts: mismatch.posts, structuredMediaResolution: mismatch.summary }], provenance: {},
     capturedAt: '2026-10-02T00:00:00.000Z', stopReason: 'fixture' });
   const coverage = observation.coverage.structuredMediaResolution;
-  assert.equal(coverage.schema, 'aku.headless-structured-media-diagnostics.v1');
+  assert.equal(coverage.schema, 'aku.capture-structured-media-diagnostics.v1');
   assert.equal(coverage.snapshots[0].resolverDomVideoPosterPathMismatchCount, 1);
   assert.equal(coverage.snapshots[0].resolverTraversedNodeCount, 31);
   assert.equal(JSON.stringify(coverage).includes(id), false);

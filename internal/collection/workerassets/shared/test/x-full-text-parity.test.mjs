@@ -69,10 +69,10 @@ async function browserFixture(spec) {
         article.querySelector('.x-middot-group a').href='https://x.com/other';
       }
     });
-    globalThis.AkuHeadlessCapturePolicy={allowContentExpansion:spec.mode!=='native',deadlineAt:Date.now()+2000};
+    globalThis.AkuWorkerCapturePolicy={allowContentExpansion:spec.mode!=='native',deadlineAt:Date.now()+2000};
     let expansion=null,snapshot=null;
     if(spec.mode==='windowed')expansion=await window.expandSourceContent(article,'x',Date.now()+2000);
-    else snapshot=await globalThis.XHeadlessPoC.collect();
+    else snapshot=await globalThis.AkuWorkerExtractor.collect();
     const authored=adapter.extractText(article,{compactText,structuredText:primitives.structuredText});
     rows.push({name,primaryClicks,quoteClicks,text:authored,expansionState:expansion?.state,
       textCompleteness:expansion?primitives.textCompleteness({expansionState:expansion.state}):snapshot.posts[0]?.textCompleteness,
@@ -145,9 +145,9 @@ test('real X wrapped DOM shares authored reading, owner guards and native detect
   // transport is synthetic; this does not exercise daily owner RPC or live X.
   let pages=0;
   const page={navigate:async()=>({}),send:async()=>({}),evaluate:async expression=>
-    expression.includes('XHeadlessPoC.collect()')?JSON.stringify(results.native.feed.snapshot):
+    expression.includes('AkuWorkerExtractor.collect()')?JSON.stringify(results.native.feed.snapshot):
       expression==='location.href'?'https://x.com/home':undefined};
-  const observation=await captureIsolated({backend:'headless_worker',captureCapabilities:NATIVE_CAPTURE_CAPABILITIES.x,
+  const observation=await captureIsolated({backend:'native_pilot',captureCapabilities:NATIVE_CAPTURE_CAPABILITIES.x,
     forSource:async()=>page,createTemporaryPage:async()=>{pages++;throw Error('native detail page attempted');}},
     {x:assets},'x',{scrolls:0,captureTimeoutMs:3000,sourceHydrationTimeoutMs:1000,
       sameTabMutationAllowed:true,pendingContentPolicy:'reveal_if_present',sourceFreshnessPolicy:'wake_and_reveal'});

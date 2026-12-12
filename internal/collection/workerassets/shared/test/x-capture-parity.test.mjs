@@ -75,7 +75,7 @@ test('X Home requires a visible explicit empty marker on a ready, signed-in feed
     ['rejected structural candidate', { emptyFeed: false, rejectCandidate: true }, false],
   ]) {
     const { context } = fixture({ ...home, ...overrides });
-    const snapshot = await context.XHeadlessPoC.collect();
+    const snapshot = await context.AkuWorkerExtractor.collect();
     assert.equal(snapshot.xHomeFeed?.explicitEmpty, expected, name);
     if (overrides.rejectCandidate) {
       assert.equal(snapshot.posts.length, 0);
@@ -85,24 +85,33 @@ test('X Home requires a visible explicit empty marker on a ready, signed-in feed
   }
 });
 
-test('headless uses shared expansion with replacement DOM and preserves feed click policy', async () => {
+test('X detail requires an explicit grant before expanding text', async () => {
   const detail = fixture();
-  const expanded = (await detail.context.XHeadlessPoC.collect()).posts[0];
+  await detail.context.AkuWorkerExtractor.collect();
+  assert.equal(detail.clicks(), 0);
+});
+
+test('worker uses shared expansion with replacement DOM and preserves feed click policy', async () => {
+  const detail = fixture();
+  detail.context.AkuWorkerCapturePolicy = {allowContentExpansion: true};
+  const expanded = (await detail.context.AkuWorkerExtractor.collect()).posts[0];
   assert.equal(detail.clicks(), 1);
   assert.equal(expanded.textStatus, 'expanded');
   assert.equal(expanded.textCompleteness, 'expanded');
   assert.ok(expanded.text.length > 400);
   assert.equal(expanded.identityComparison.agrees, true);
   const feed = fixture({ detail: false });
-  const partial = (await feed.context.XHeadlessPoC.collect()).posts[0];
+  feed.context.AkuWorkerCapturePolicy = {allowContentExpansion: true};
+  const partial = (await feed.context.AkuWorkerExtractor.collect()).posts[0];
   assert.equal(feed.clicks(), 0);
   assert.equal(partial.textStatus, 'requires_permalink_capture');
   assert.equal(partial.textCompleteness, 'partial');
 });
 
-test('headless route change remains unresolved instead of declaring text recovery verified', async () => {
+test('worker route change remains unresolved instead of declaring text recovery verified', async () => {
   const fixtureValue = fixture({ replaceRoute: true });
-  const post = (await fixtureValue.context.XHeadlessPoC.collect()).posts[0];
+  fixtureValue.context.AkuWorkerCapturePolicy = {allowContentExpansion: true};
+  const post = (await fixtureValue.context.AkuWorkerExtractor.collect()).posts[0];
   assert.equal(post.textStatus, 'navigation_changed');
   assert.notEqual(post.textCompleteness, 'recovery_verified');
 });
@@ -120,7 +129,7 @@ test('headless X collector stops before candidate discovery or expansion on eith
   const xPage = fixture({ pageNodes: [
     { nodeType: 3, nodeValue: "Let's confirm you are a human. Open the X app on your phone to continue." },
   ], loginRequired: true });
-  const xResult = await xPage.context.XHeadlessPoC.collect();
+  const xResult = await xPage.context.AkuWorkerExtractor.collect();
   assert.equal(xResult.challengeDetected, true);
   assert.equal(xResult.challengeCategory, 'x_human_verification');
   assert.equal(xResult.loginRequired, false);
@@ -128,7 +137,7 @@ test('headless X collector stops before candidate discovery or expansion on eith
   assert.equal(xPage.clicks(), 0);
 
   const cloudflare = fixture({ challengeDom: true });
-  const cfResult = await cloudflare.context.XHeadlessPoC.collect();
+  const cfResult = await cloudflare.context.AkuWorkerExtractor.collect();
   assert.equal(cfResult.challengeDetected, true);
   assert.equal(cfResult.challengeCategory, 'cloudflare');
   assert.equal(cloudflare.discoveries(), 0);
@@ -148,7 +157,7 @@ test('quoted tweet challenge phrases do not classify the page as an access chall
     matches: selector => selector === 'article[data-testid="tweet"]',
   };
   const post = fixture({ pageNodes: [quotedPost] });
-  const snapshot = await post.context.XHeadlessPoC.collect();
+  const snapshot = await post.context.AkuWorkerExtractor.collect();
   assert.equal(snapshot.challengeDetected, false);
   assert.equal(snapshot.posts.length, 1);
   assert.ok(post.discoveries() > 0);
@@ -161,7 +170,7 @@ test('login-only X page remains a login state and is not promoted to a challenge
     loginRequired: true,
     emptyFeed: true,
   });
-  const snapshot = await page.context.XHeadlessPoC.collect();
+  const snapshot = await page.context.AkuWorkerExtractor.collect();
   assert.equal(snapshot.challengeDetected, false);
   assert.equal(snapshot.loginRequired, true);
 });

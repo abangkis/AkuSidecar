@@ -1,3 +1,5 @@
+import { QUIET_CAPTURE_CAPABILITIES } from './capture-capabilities.mjs';
+
 // A Quiet worker owns Node only. Chrome target/session IDs and the root CDP
 // connection remain in Go; the worker asks for source-scoped page operations.
 const METHODS = new Set(['Page.navigate', 'Runtime.evaluate', 'Input.dispatchMouseEvent']);
@@ -6,7 +8,7 @@ export function createBorrowedChrome(rpc, version) {
   let closed = false;
   const pages = new Map();
   return {
-    backend: 'browser_quiet_hidden',
+    backend: 'browser_quiet_hidden', captureCapabilities: QUIET_CAPTURE_CAPABILITIES,
     version,
     async forSource(source) {
       if (closed) throw new Error('Quiet worker is closed.');

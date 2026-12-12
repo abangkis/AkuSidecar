@@ -1,3 +1,4 @@
+import { captureCapabilities } from './capture-capabilities.mjs';
 import {createContext, runInContext} from 'node:vm';
 import {capturePrimitivesFor} from './capture-primitives.mjs';
 import {MAX_SINGLE_POST_BYTES} from './observation.mjs';
@@ -38,7 +39,7 @@ function storeFor(assets) {
 // pages retain their own extension and lifecycle; never install new-document
 // hooks or a second evidence bridge on those pages.
 export async function prepareXPassiveEvidence({browser, page, assets, deadlineAt}) {
-  if (browser?.backend !== 'headless_worker' || typeof page?.send !== 'function') return 'not_applicable';
+  if (!captureCapabilities(browser, 'x').passiveEvidence || typeof page?.send !== 'function') return 'not_applicable';
   const scripts = [policyPath, responsePath, runtimePath].map(relative => assets?.find(asset => asset.relative === relative));
   if (scripts.some(asset => typeof asset?.content !== 'string')) return 'unavailable';
   const diagnostic = assets.find(asset => asset.relative === diagnosticPaths.at(-1));
@@ -123,7 +124,7 @@ function readFinalXReplyIdsInPage(ids) {
 }
 
 export async function finalizeXReplyEvidence({browser, page, assets, snapshots, deadlineAt, remainingBytes}) {
-  const registered = browser?.backend === 'headless_worker' && Boolean(installations.get(page)?.identifier);
+  const registered = captureCapabilities(browser, 'x').passiveEvidence && Boolean(installations.get(page)?.identifier);
   let report;
   try { report = storeFor(assets)?.diagnostics?.createReport(); } catch { /* Optional diagnostics. */ }
   if (!registered && !report) return;
@@ -180,7 +181,7 @@ export async function finalizeXReplyEvidence({browser, page, assets, snapshots, 
 }
 
 export async function resolveXPassiveEvidence({browser, page, assets, posts, deadlineAt, onDiagnostics}) {
-  if (browser?.backend !== 'headless_worker' || !Array.isArray(assets) || !installations.get(page)?.identifier) return posts;
+  if (!captureCapabilities(browser, 'x').passiveEvidence || !Array.isArray(assets) || !installations.get(page)?.identifier) return posts;
   let store;
   try { store = storeFor(assets); } catch { return posts; }
   if (!store) return posts;

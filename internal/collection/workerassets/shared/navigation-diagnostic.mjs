@@ -114,22 +114,22 @@ function observeMainDocument(page, url, collectRequestMetadata) {
   };
 }
 
-export async function navigateSourcePage(browser, page, url, timeoutMs, failureMessage, {collectRequestMetadata = false} = {}) {
-  const headless = browser.backend === 'headless_worker';
+export async function navigateSourcePage(capabilities, page, url, timeoutMs, failureMessage, {collectRequestMetadata = false} = {}) {
+  const observeNavigation = capabilities.navigationDiagnostics === true;
   const deadline = Date.now() + timeoutMs;
   let observer;
-  if (headless) {
+  if (observeNavigation) {
     try { observer = observeMainDocument(page, url, collectRequestMetadata); } catch { /* Optional diagnostic. */ }
   }
   const unavailable = () => ({state: observer ? 'not_observed' : 'unavailable'});
   try {
     const navigation = await page.navigate(url, timeoutMs);
     if (!navigation.errorText) {
-      if (headless && collectRequestMetadata) return observer?.documentFor(navigation, false) ?? unavailable();
+      if (observeNavigation && collectRequestMetadata) return observer?.documentFor(navigation, false) ?? unavailable();
       return;
     }
     const error = captureError('navigation_failed', failureMessage);
-    if (headless) {
+    if (observeNavigation) {
       const code = errorCode(navigation.errorText);
       let mainDocument = observer?.documentFor(navigation, true);
       const grace = Math.min(FAILURE_EVENT_GRACE_MS, deadline - Date.now());

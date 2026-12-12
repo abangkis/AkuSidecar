@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES, QUIET_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {capture} from '../capture.mjs';
@@ -8,19 +9,22 @@ const parent={url,nativeId:'facebook:post:pfbidABC',numericPostId:'789',author:'
 const evidence={status:'verified_photo_media',identityKind:'photo',photoId:'123',media,parent};
 const assets={facebook:['runtime','adapter','extractor'].map((relative,index)=>({relative,execute:false,sha256:String(index).repeat(64)}))};
 async function run(patch={},backend,redirect=false){
-  const navigations=[];let current;
+  const navigations=[], grants=[];let current;
   const page={async navigate(u){navigations.push(u);current=u;return {};},async send(){return {};},async evaluate(e){
+    if(e.startsWith('globalThis.AkuWorkerCapturePolicy=') && e.includes('allowContentExpansion:true')) grants.push(current);
     if(e==='location.href')return redirect&&current===url?'https://www.facebook.com/':current;
     if(e.includes('prepareEvidenceTargets'))return [];
-    if(e.includes('XHeadlessPoC.collect()'))return JSON.stringify({documentReady:true,scroll:{y:0,viewportHeight:900},
+    if(e.includes('AkuWorkerExtractor.collect()'))return JSON.stringify({documentReady:true,scroll:{y:0,viewportHeight:900},
       photoEvidence:evidence,posts:current===photoUrl?[]:[{id:parent.nativeId,permalink:url,author:'Fixture',text:'Body',media:[media],...patch}]});
   }};
-  const result=await capture({backend,forSource:async()=>page},assets,'facebook',{
+  const result=await capture({backend, captureCapabilities: backend === 'browser_quiet_hidden' ? QUIET_CAPTURE_CAPABILITIES : OWNED_CAPTURE_CAPABILITIES, forSource:async()=>page},assets,'facebook',{
     pageUrl:photoUrl,scrolls:0,sourceHydrationTimeoutMs:1000,captureTimeoutMs:3500});
-  return {result,navigations};
+  return {result,navigations,grants};
 }
 test('photo follows one explicit parent and returns parent identity with separate provenance',async()=>{
-  const {result,navigations}=await run();assert.deepEqual(navigations,[photoUrl,url]);
+  const {result,navigations,grants}=await run();
+  assert.deepEqual(navigations,[photoUrl,url]);
+  assert.deepEqual(grants,[photoUrl,url]);
   assert.equal(result.snapshots[0].blocks[0].platformId,parent.nativeId);
   assert.deepEqual(result.coverage.photoParentResolution,{status:'verified',photoId:'123',parentPlatformId:parent.nativeId,
     provenance:'structured_photo_parent_and_matching_native_post'});

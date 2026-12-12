@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { capture } from '../capture.mjs';
@@ -12,7 +13,7 @@ function readinessFixture(source, postForSample) {
     ? 'instagram:reel:Fixture123' : '123';
   const page={async navigate(){return {};},async send(){return {};},async evaluate(expression){
     if(expression.includes('prepareEvidenceTargets'))return [];
-    if(expression.includes('XHeadlessPoC.collect()')){
+    if(expression.includes('AkuWorkerExtractor.collect()')){
       samples++;
       return JSON.stringify({documentReady:true,scroll:{y:0,viewportHeight:900},posts:[{
         id,permalink,author:'Fixture',text:'Media readiness',...postForSample(samples),
@@ -29,7 +30,7 @@ test('X retains a hydrated attachment instead of accepting the first empty media
   let samples=0;
   const page={async navigate(){return {};},async send(){return {};},async evaluate(expression){
     if(expression.includes('prepareEvidenceTargets'))return [];
-    if(expression.includes('XHeadlessPoC.collect()')){
+    if(expression.includes('AkuWorkerExtractor.collect()')){
       samples++;
       return JSON.stringify({documentReady:true,scroll:{y:0,viewportHeight:900},posts:[{
         id:'123',permalink:'https://x.com/fixture/status/123',author:'Fixture',text:'Hydrating video',
@@ -40,7 +41,7 @@ test('X retains a hydrated attachment instead of accepting the first empty media
     return undefined;
   }};
   const assets={x:['runtime','adapter','extractor'].map((relative,index)=>({relative,execute:false,sha256:String(index).repeat(64)}))};
-  const result=await capture({async forSource(){return page;}},assets,'x',{
+  const result=await capture({captureCapabilities: OWNED_CAPTURE_CAPABILITIES, async forSource(){return page;}},assets,'x',{
     pageUrl:'https://x.com/fixture/status/123',scrolls:0,sourceHydrationTimeoutMs:1000,captureTimeoutMs:3000});
   assert.equal(samples,2);
   assert.equal(result.snapshots[0].blocks[0].media[0].kind,'video_poster');
@@ -50,13 +51,13 @@ test('X retains a hydrated attachment instead of accepting the first empty media
 test('invalid native post retains bounded structural diagnostics without copying private evidence',async()=>{
   const page={async navigate(){return {};},async send(){return {};},async evaluate(expression){
     if(expression.includes('prepareEvidenceTargets'))return [];
-    if(expression.includes('XHeadlessPoC.collect()'))return JSON.stringify({candidateCount:2,rejected:1,
+    if(expression.includes('AkuWorkerExtractor.collect()'))return JSON.stringify({candidateCount:2,rejected:1,
       authenticatedUiObserved:true,posts:[{id:'facebook:post:123',permalink:'https://www.facebook.com/private-profile',
         author:'Private author',text:'Private body'}]});
     return undefined;
   }};
   const assets={facebook:['runtime','adapter','extractor'].map((relative,index)=>({relative,execute:false,sha256:String(index).repeat(64)}))};
-  await assert.rejects(capture({async forSource(){return page;}},assets,'facebook',{
+  await assert.rejects(capture({captureCapabilities: OWNED_CAPTURE_CAPABILITIES, async forSource(){return page;}},assets,'facebook',{
     scrolls:0,sourceHydrationTimeoutMs:1000,captureTimeoutMs:3000}),error=>{
     assert.equal(error.code,'invalid_observation');
     assert.equal(error.message,'post permalink is outside the native source URL contract');
@@ -75,7 +76,7 @@ test('LinkedIn and Instagram keep a poster-only video pending until playback app
     const playback={...poster,playbackUrl:`${host}/dms/video/clip.mp4`};
     const fixture=readinessFixture(source,samples=>({mediaExpected:['video'],media:[samples===1?poster:playback],
       mediaEvidence:{expectedWithoutUrl:[]}}));
-    const result=await capture({async forSource(){return fixture.page;}},fixture.assets,source,{
+    const result=await capture({captureCapabilities: OWNED_CAPTURE_CAPABILITIES, async forSource(){return fixture.page;}},fixture.assets,source,{
       pageUrl:fixture.permalink,scrolls:0,sourceHydrationTimeoutMs:1500,captureTimeoutMs:3000,
     });
     assert.equal(fixture.samples,2,source);
@@ -89,7 +90,7 @@ test('a persistent LinkedIn poster-only video remains bounded by the 3 second se
   const fixture=readinessFixture('linkedin',()=>({mediaExpected:['video'],media:[poster],
     mediaEvidence:{expectedWithoutUrl:[]}}));
   const startedAt=Date.now();
-  const result=await capture({async forSource(){return fixture.page;}},fixture.assets,'linkedin',{
+  const result=await capture({captureCapabilities: OWNED_CAPTURE_CAPABILITIES, async forSource(){return fixture.page;}},fixture.assets,'linkedin',{
     pageUrl:fixture.permalink,scrolls:0,sourceHydrationTimeoutMs:8000,captureTimeoutMs:10000,
   });
   const elapsed=Date.now()-startedAt;
@@ -108,7 +109,7 @@ test('resolved video and image-only LinkedIn posts skip extra media settling',as
   ];
   for(const item of cases){
     const fixture=readinessFixture('linkedin',()=>item.post);
-    await capture({async forSource(){return fixture.page;}},fixture.assets,'linkedin',{
+    await capture({captureCapabilities: OWNED_CAPTURE_CAPABILITIES, async forSource(){return fixture.page;}},fixture.assets,'linkedin',{
       pageUrl:fixture.permalink,scrolls:0,sourceHydrationTimeoutMs:1500,captureTimeoutMs:3000,
     });
     assert.equal(fixture.samples,1,item.name);
@@ -119,7 +120,7 @@ test('X preserves poster-only readiness behavior',async()=>{
   const poster={kind:'video_poster',url:'https://pbs.twimg.com/fixture.jpg',loaded:true};
   const fixture=readinessFixture('x',()=>({mediaExpected:['video'],media:[poster],
     mediaEvidence:{expectedWithoutUrl:[]}}));
-  await capture({async forSource(){return fixture.page;}},fixture.assets,'x',{
+  await capture({captureCapabilities: OWNED_CAPTURE_CAPABILITIES, async forSource(){return fixture.page;}},fixture.assets,'x',{
     pageUrl:fixture.permalink,scrolls:0,sourceHydrationTimeoutMs:1500,captureTimeoutMs:3000,
   });
   assert.equal(fixture.samples,1);

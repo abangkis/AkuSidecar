@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES, QUIET_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -41,7 +42,7 @@ function fixture({pending=true,routeChange=false,source='x',pendingLabel='Show 2
       querySelectorAll:selector=>selector==='button,[role="button"]'&&pending&&button.isConnected?[button]:[]},
     getComputedStyle:()=>({display:'block',visibility:'visible',opacity:'1'}),
     AkuSourceAdapters:{get:()=>({feedIdentity:contract,matchesPage:()=>state.url.startsWith(source==='linkedin'?'https://www.linkedin.com/':'https://x.com/'),freshness:{version:`${source}-freshness-v1`,verification:contract,revealSupported:true,rejectInsideFeedCandidate:true,pendingContentPattern:source==='linkedin'?/^(?:new posts?|show new posts?)$/i:/^show \d+ posts$/i},discoverCandidates:()=>({candidates:[]})})},
-    XHeadlessPoC:{collect:()=>({url:state.url,posts:(postsAt?.(state)??state.posts).map(id=>({...sourcePost(id),author:'Example',text:'Native post '+id,limitations:[],media:[]})),scroll:{y:state.scrollY,viewportHeight:900,height:2000},documentReady:true})}});
+    AkuWorkerExtractor:{collect:()=>({url:state.url,posts:(postsAt?.(state)??state.posts).map(id=>({...sourcePost(id),author:'Example',text:'Native post '+id,limitations:[],media:[]})),scroll:{y:state.scrollY,viewportHeight:900,height:2000},documentReady:true})}});
   const page={async navigate(url){state.requestedUrl=url;state.url=landedURL??url;state.navigations++;return {};},async evaluate(expression){
     if(/runtime\.(?:probe|activatePending)/.test(expression))state.freshnessEvaluations++;
     if(activationURL&&expression.includes('runtime.activatePending('))state.url=activationURL;
@@ -49,7 +50,7 @@ function fixture({pending=true,routeChange=false,source='x',pendingLabel='Show 2
   },async send(){return {};}};
   const asset={relative:'AkuBridge/source-freshness-runtime.js',execute:true,content:runtime,sha256:createHash('sha256').update(runtime).digest('hex')};
   const assets={[source]:source==='linkedin'?linkedInAssets:[...adapterAssets,asset]};
-  return {state,browser:{backend:'headless_worker',forSource:async()=>page},assets};
+  return {state,browser:{backend: 'owned_worker', captureCapabilities: OWNED_CAPTURE_CAPABILITIES,forSource:async()=>page},assets};
 }
 const payload={scrolls:0,sourceHydrationTimeoutMs:1000,captureTimeoutMs:6000};
 test('capture carries a verified revealed primary and preserves its frontier in round two',async()=>{
@@ -67,7 +68,11 @@ test('capture carries a verified revealed primary and preserves its frontier in 
 });
 test('capture never reveals on an explicit native permalink or Quiet backend',async()=>{
   for(const target of [true,false]){
-    const f=fixture();if(!target)f.browser.backend='browser_quiet_hidden';
+    const f=fixture();
+    if (!target) {
+      f.browser.backend = 'browser_quiet_hidden';
+      f.browser.captureCapabilities = QUIET_CAPTURE_CAPABILITIES;
+    }
     await capture(f.browser,f.assets,'x',{...payload,...(target?{pageUrl:'https://x.com/example/status/'+oldID}:{})});
     assert.equal(f.state.clicks,0);
   }
@@ -100,6 +105,8 @@ test('Instagram observes bounded current content without reveal, and refuses pen
 test('LinkedIn clicks Show new posts on For You and preserves that route in round two',async()=>{
   const f=fixture({source:'linkedin',pendingLabel:'Show new posts',landedURL:linkedInAlias});
   const first=await capture(f.browser,f.assets,'linkedin',payload);
+  assert.equal(first.coverage.retainedFeed, true);
+  assert.equal(first.coverage.captureMode, 'owned_worker');
   assert.equal(f.state.requestedUrl,linkedInFeed);
   assert.equal(f.state.clicks,1);
   assert.ok(first.snapshots[0].blocks.some(b=>b.platformId==='linkedin:activity:'+newID));
@@ -160,6 +167,9 @@ test('all sources stage shared freshness after their adapter with generic contro
     assert.equal(shared.execute,true);assert.equal(shared.sha256,createHash('sha256').update(runtime).digest('hex'));
     assert.ok(assets.indexOf(shared)>assets.findIndex(a=>a.relative===`AkuBridge/adapters/${source}-adapter.js`));
     assert.ok(assets.some(a=>a.relative==='worker/worker-freshness.mjs'&&!a.execute));
+    for (const name of ['capture-capabilities', 'capture-diagnostics', 'navigation-diagnostic']) {
+      assert.ok(assets.some(a => a.relative === 'worker/' + name + '.mjs' && !a.execute));
+    }
     assert.ok(assets.some(a=>a.relative==='worker/source-freshness-contract.mjs'&&!a.execute));
   }
 });

@@ -13,7 +13,7 @@ function run({records=[photo()],url='https://www.facebook.com/photo?fbid=123',sr
     getComputedStyle:()=>({display:'block',visibility:'visible',opacity:'1',...style}),
     document:{querySelectorAll:s=>s==='img'?[image]:[{textContent:text??JSON.stringify(records)}]}});
   vm.runInContext(code,context);
-  return JSON.parse(JSON.stringify(context.FacebookHeadlessPhotoEvidence.collect()));
+  return JSON.parse(JSON.stringify(context.AkuFacebookWorkerPhotoEvidence.collect()));
 }
 test('exact photo metadata plus loaded image admits photo evidence, never a post',()=>{
   const result=run({src:uri.replace('fixture','renewed')});

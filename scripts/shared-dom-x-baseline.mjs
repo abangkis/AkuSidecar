@@ -172,7 +172,7 @@ function browserBaseline({ cases, assets, gate, mode }) {
   const window = { location, innerWidth, innerHeight, scrollX: 0, scrollY: 0, scrollTo() {} };
   let receive;
   const chrome = { runtime: { onMessage: { addListener(fn) { receive = fn; } } } };
-  globalThis.AkuHeadlessCapturePolicy = { allowContentExpansion: false };
+  globalThis.AkuWorkerCapturePolicy = { allowContentExpansion: false };
   for (const code of assets) new Function('window', 'chrome', 'location', code)(window, chrome, location);
   const shadow = globalThis.AkuXDOMShadow;
   let shadowCalls = 0;
@@ -240,7 +240,7 @@ function browserBaseline({ cases, assets, gate, mode }) {
   }
 
   async function sampleHeadless(expansionCase) {
-    const snapshot = await globalThis.XHeadlessPoC.collect();
+    const snapshot = await globalThis.AkuWorkerExtractor.collect();
     return {
       adapter: snapshot.adapterVersion,
       readiness: snapshot.sourceReadiness ?? (snapshot.challengeDetected ? 'challenge_required' : null),
@@ -264,7 +264,7 @@ function browserBaseline({ cases, assets, gate, mode }) {
         };
       } else globalThis.Date = NativeDate;
       location.href = expansionCase?.route ?? 'https://x.com/home';
-      globalThis.AkuHeadlessCapturePolicy = { allowContentExpansion: Boolean(expansionCase && !expansionCase.timestamp) };
+      globalThis.AkuWorkerCapturePolicy = { allowContentExpansion: Boolean(expansionCase && !expansionCase.timestamp) };
       main.innerHTML = body;
       let clicks = 0;
       if (expansionCase) {

@@ -95,8 +95,9 @@ function run(source, adapter, url, useRegistry = false) {
     vm.runInContext(registry, context);
     context.AkuSourceAdapters.register(adapter);
   }
+  context.AkuWorkerCapturePolicy = {allowPermalinkRecovery:true};
   vm.runInContext(extractor, context);
-  return context.XHeadlessPoC;
+  return context.AkuWorkerExtractor;
 }
 
 test('LinkedIn fixture emits a post-reply observation using only the shared adapter hook', async () => {

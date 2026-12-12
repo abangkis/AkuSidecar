@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -30,13 +31,13 @@ function harness({objects=[nativeObject()],actualUrl,flags={},delaySetup=0,close
     async evaluate(expression) {
       if(expression==='location.href') return state.url;
       if(expression==='({url:location.href,ready:document.readyState})') return {url:state.url,ready:'complete'};
-      if(expression.includes('AkuHeadlessCapturePolicy')) {state.policies.push(expression);return;}
+      if(expression.includes('AkuWorkerCapturePolicy')) {state.policies.push(expression);return;}
       const script={textContent:JSON.stringify({require:[{data:objects}]})};
       return vm.runInNewContext(expression,{document:{querySelectorAll:()=>[script]},URL,TextEncoder});
     },
     async close() {state.closed++;if(closeError) throw new Error('target remains');},
   };
-  const browser={backend:'headless_worker',async createTemporaryPage() {
+  const browser={backend: 'owned_worker', captureCapabilities: OWNED_CAPTURE_CAPABILITIES,async createTemporaryPage() {
     state.created++;if(delaySetup) await new Promise(resolve=>setTimeout(resolve,delaySetup));return page;
   }};
   const inspectSnapshot=async()=>({posts:[],...flags});
@@ -139,7 +140,7 @@ test('capture pipeline preserves feed frontier and emits native recovery diagnos
     async evaluate(expression) {
       if(expression==='location.href') return feedState.url;
       if(expression.includes('prepareEvidenceTargets')) return [];
-      if(expression.includes('XHeadlessPoC.collect()')) return JSON.stringify({posts:[feedPost()],documentReady:true,
+      if(expression.includes('AkuWorkerExtractor.collect()')) return JSON.stringify({posts:[feedPost()],documentReady:true,
         scroll:{y:0,height:1800,viewportHeight:900}});
       if(expression.includes('function resolveInstagramStructured')) return {runtimeRevision:expression.includes('FeedInMainWorld')?feedResolver.runtimeRevision:resolver.runtimeRevision,candidates:[]};
       if(expression.includes('setTimeout')) return null;
@@ -149,7 +150,7 @@ test('capture pipeline preserves feed frontier and emits native recovery diagnos
   const originalEvaluate=h.page.evaluate;
   h.page.evaluate=async expression=>{
     if(expression.includes('prepareEvidenceTargets')) return [];
-    if(expression.includes('XHeadlessPoC.collect()')) return JSON.stringify({posts:[],documentReady:true});
+    if(expression.includes('AkuWorkerExtractor.collect()')) return JSON.stringify({posts:[],documentReady:true});
     return originalEvaluate(expression);
   };
   const assets=Array.from({length:3},(_,index)=>({relative:`asset${index}`,sha256:String(index).repeat(64),execute:false}));

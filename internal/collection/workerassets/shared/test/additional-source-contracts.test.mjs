@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {canonicalSourceURL,toObservation} from '../observation.mjs';
@@ -27,8 +28,8 @@ test('additional sources load their own Bridge adapter and media runtime with ha
     const context=vm.createContext({URL,console,setTimeout,clearTimeout,location:new URL(fixtures.find(f=>f.source===source).home),
       document:{body:{innerText:''},querySelector:()=>null,querySelectorAll:()=>[]},innerHeight:800,innerWidth:1200,scrollY:0});
     for (const asset of assets.filter(a=>a.execute)) vm.runInContext(asset.content,context,{filename:asset.relative});
-    assert.equal(typeof context.XHeadlessPoC.collect,'function');
-    const snapshot=await context.XHeadlessPoC.collect();
+    assert.equal(typeof context.AkuWorkerExtractor.collect,'function');
+    const snapshot=await context.AkuWorkerExtractor.collect();
     assert.equal(snapshot.sourceUnavailable,false);
     assert.equal(snapshot.posts.length,0);
   }
@@ -61,9 +62,9 @@ test('each added source flows through capture without Facebook media resolver as
     const page={navigate:async url=>{navigated=url;return {};},send:async()=>({}),evaluate:async expression=>{
       if (expression==='location.href') return navigated;
       if (expression.includes('prepareEvidenceTargets')) return [];
-      if (expression.includes('XHeadlessPoC.collect()')) return JSON.stringify({posts:[{id:f.id,permalink:f.url,author:'Fixture',text:'Body',media:[]}],documentReady:true,authenticatedUiObserved:true,scroll:{y:0,viewportHeight:900}});
+      if (expression.includes('AkuWorkerExtractor.collect()')) return JSON.stringify({posts:[{id:f.id,permalink:f.url,author:'Fixture',text:'Body',media:[]}],documentReady:true,authenticatedUiObserved:true,scroll:{y:0,viewportHeight:900}});
     }};
-    const result=await capture({forSource:async source=>{assert.equal(source,f.source);return page;}},
+    const result=await capture({captureCapabilities:OWNED_CAPTURE_CAPABILITIES,forSource:async source=>{assert.equal(source,f.source);return page;}},
       {[f.source]:[{execute:false},{execute:false},{execute:false}]},f.source,{scrolls:0,sourceHydrationTimeoutMs:1000});
     assert.equal(navigated,f.home);
     assert.equal(result.source,f.source);

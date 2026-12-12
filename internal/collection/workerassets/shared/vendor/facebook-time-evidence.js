@@ -3,7 +3,7 @@
 (() => {
   const object = value => value !== null && typeof value === 'object';
   const data = (value,key) => { try { return Object.getOwnPropertyDescriptor(value,key)?.value; } catch { return undefined; } };
-  globalThis.FacebookHeadlessTimeEvidence = {
+  globalThis.AkuFacebookWorkerTimeEvidence = {
     resolve(candidateId, adapter, capturedAt) {
       const times = new Set();
       const diagnostics = { scannedScripts: 0, relevantScripts: 0, inspectedScripts: 0, inspectedBytes: 0, visited: 0, matchedStories: 0, bounded: false };

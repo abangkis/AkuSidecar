@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES, QUIET_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { recoverWorkerFreshness } from '../worker-freshness.mjs';
@@ -73,11 +74,11 @@ function options(overrides = {}) {
 }
 
 function invoke({ page, initial = snapshot([post('10001', 'Original post')]), fresh,
-  collectSnapshot, captureMs = 1600, opts = options(), backend = 'headless_worker',
+  collectSnapshot, captureMs = 1600, opts = options(), capabilities = OWNED_CAPTURE_CAPABILITIES,
   source = opts.source ?? 'x', contract = xContract }) {
   return recoverWorkerFreshness({ page, snapshot: initial, options: opts,
     deadlineAt: Date.now() + captureMs,
-    collectSnapshot: collectSnapshot || (async () => fresh), backend, source, contract });
+    collectSnapshot: collectSnapshot || (async () => fresh), capabilities, source, contract });
 }
 
 test('accepts one new primary native post and retains the verified feed snapshot', async () => {
@@ -191,27 +192,27 @@ test('a pending control that disappears before activation stays unverified', asy
   assert.equal(state.activationCalls, 1);
 });
 
-test('policy, target, round, and quiet-backend constraints prevent mutation', async t => {
+test('policy, target, round, and quiet-capabilities constraints prevent mutation', async t => {
   const pending = { pendingContentDetected: true, pendingContentLabel: 'Show new posts' };
   const cases = [
-    ['round 2', options({ acquisitionRound: 2 }), 'headless_worker', 'preserved', 0],
-    ['explicit target', options({ explicitPageUrl: true, pageUrl: 'https://x.com/owner/status/10001' }), 'headless_worker', 'not_applicable', 0],
-    ['quiet backend', options(), 'browser_quiet_hidden', 'not_applicable', 0],
-    ['detect only', options({ pendingContentPolicy: 'detect_only' }), 'headless_worker', 'pending_not_revealed', 0],
-    ['preserve frontier', options({ sourceFreshnessPolicy: 'preserve_frontier' }), 'headless_worker', 'preserved', 0],
-    ['preserve target', options({ sourceFreshnessPolicy: 'preserve_target' }), 'headless_worker', 'preserved', 0],
-    ['same-tab mutation denied', options({ sameTabMutationAllowed: false }), 'headless_worker', 'preserved', 0],
+    ['round 2', options({ acquisitionRound: 2 }), OWNED_CAPTURE_CAPABILITIES, 'preserved', 0],
+    ['explicit target', options({ explicitPageUrl: true, pageUrl: 'https://x.com/owner/status/10001' }), OWNED_CAPTURE_CAPABILITIES, 'not_applicable', 0],
+    ['quiet capabilities', options(), QUIET_CAPTURE_CAPABILITIES, 'not_applicable', 0],
+    ['detect only', options({ pendingContentPolicy: 'detect_only' }), OWNED_CAPTURE_CAPABILITIES, 'pending_not_revealed', 0],
+    ['preserve frontier', options({ sourceFreshnessPolicy: 'preserve_frontier' }), OWNED_CAPTURE_CAPABILITIES, 'preserved', 0],
+    ['preserve target', options({ sourceFreshnessPolicy: 'preserve_target' }), OWNED_CAPTURE_CAPABILITIES, 'preserved', 0],
+    ['same-tab mutation denied', options({ sameTabMutationAllowed: false }), OWNED_CAPTURE_CAPABILITIES, 'preserved', 0],
   ];
-  for (const [name, opts, backend, expectedStatus, expectedActivations] of cases) {
+  for (const [name, opts, capabilities, expectedStatus, expectedActivations] of cases) {
     await t.test(name, async () => {
       const { page, state } = makePage({ probe: pending });
-      const result = await invoke({ page, opts, backend, fresh: null });
+      const result = await invoke({ page, opts, capabilities, fresh: null });
       assert.equal(result.freshness.status, expectedStatus);
       assert.equal(state.activationCalls, expectedActivations);
       if (name === 'detect only' || name === 'preserve frontier' || name === 'preserve target') {
         assert.equal(state.probeCalls, 1, 'read-only pending detection remains available');
       }
-      if (name === 'round 2' || name === 'explicit target' || name === 'quiet backend') {
+      if (name === 'round 2' || name === 'explicit target' || name === 'quiet capabilities') {
         assert.equal(state.probeCalls, 0);
       }
       if (name === 'explicit target') {
@@ -343,7 +344,7 @@ test('bounds hanging probes and collectors, and keeps legacy undefined results h
     const missingProbe = await invoke({ page, fresh: null });
     assert.equal(missingProbe.freshness.status, 'unavailable');
     const missingSnapshot = await recoverWorkerFreshness({ page, snapshot: undefined, options: options(),
-      deadlineAt: Date.now() + 1500, collectSnapshot: async () => undefined, backend: 'headless_worker',
+      deadlineAt: Date.now() + 1500, collectSnapshot: async () => undefined, capabilities: OWNED_CAPTURE_CAPABILITIES,
       source: 'x', contract: xContract });
     assert.equal(missingSnapshot.snapshot, undefined);
     assert.equal(missingSnapshot.freshness.status, 'unavailable');
@@ -386,7 +387,7 @@ test('a synthetic non-X adapter activates and compares opaque primary identities
   const { page, state } = makePage({ sourceName: source, url: `${feedUrl}?sort=recent` });
   const result = await invoke({ page, initial, fresh, source, contract: nonXContract,
     opts: options({ source, pageUrl: feedUrl }), captureMs: 1600 });
-  assert.equal(result.freshness.schema, 'aku.headless-source-freshness.v1');
+  assert.equal(result.freshness.schema, 'aku.capture-source-freshness.v1');
   assert.equal(result.freshness.source, source);
   assert.equal(result.freshness.adapterFreshnessVersion, 'synthetic-photo-v3');
   assert.equal(result.freshness.status, 'verified');

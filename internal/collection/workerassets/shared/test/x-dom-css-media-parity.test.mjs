@@ -146,7 +146,7 @@ function fixture({ own = [], quoted = [], resources = [], retainQuote = false, s
     context, adapter, container, quote,
     windowed: root => plain(findMedia(root || container, 'x', { excludeRoot: root ? null : quote })),
     async capture() {
-      const snapshot = plain(await context.XHeadlessPoC.collect());
+      const snapshot = plain(await context.AkuWorkerExtractor.collect());
       const observation = plain(toObservation({ source: 'x', requestedUrl: location.href,
         snapshots: [snapshot], capturedAt, provenance: {}, stopReason: 'completed',
         performedScrolls: 0, scrollStopReason: 'budget', xMediaPolicy: context.AkuBoundedCapturePolicy }));

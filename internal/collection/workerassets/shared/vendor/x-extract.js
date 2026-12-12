@@ -35,7 +35,7 @@
   const helpers = { compactText, structuredText, normalizeHttpUrl, uniqueElements: values => [...new Set(values)] };
   const expansionStates = new WeakMap();
   async function expandDetail(adapter, container) {
-    if (globalThis.AkuHeadlessCapturePolicy?.allowContentExpansion === false) return;
+    if (globalThis.AkuWorkerCapturePolicy?.allowContentExpansion !== true) return;
     if (primitives.detectXAccessChallenge(document, location)) return;
     const quote = adapter.findQuotedRoot(container);
     const identity = adapter.resolveIdentity?.(container, quote);
@@ -47,7 +47,7 @@
     if (expansionStates.has(container)) return;
     const expansion = await primitives.expandContent({ container, adapter, readText: root => adapter.extractText(root, helpers),
       expectedPermalink: ownLink, requireExactXPermalink: true,
-      route: () => location.href, deadlineAt: globalThis.AkuHeadlessCapturePolicy?.deadlineAt ?? Infinity });
+      route: () => location.href, deadlineAt: globalThis.AkuWorkerCapturePolicy?.deadlineAt ?? Infinity });
     const state = expansion.state === 'expanded_no_restore_control' ? 'expanded'
       : expansion.state === 'route_changed' ? 'navigation_changed'
       : expansion.state === 'no_collapse_observed' ? 'visible_text_no_collapse_control' : expansion.state;
@@ -101,7 +101,7 @@
       authenticatedUiObserved: false,
     };
   }
-  globalThis.XHeadlessPoC = {
+  globalThis.AkuWorkerExtractor = {
     clickQuote(primaryId) {
       if (primitives.detectXAccessChallenge(document, location)) return false;
       const adapter = globalThis.AkuSourceAdapters.get('x');
@@ -191,7 +191,7 @@
           const quoteIdentity = quotedPost.identityConflictReason
             ? { permalink: null, status: 'conflicting_identity', provenance: null,
                 evidence: { conflictReason: quotedPost.identityConflictReason } }
-            : globalThis.XHeadlessQuoteIdentity.resolve(container, id, quotedPost.permalink);
+            : globalThis.AkuXWorkerQuoteIdentity.resolve(container, id, quotedPost.permalink);
           quotedPost.permalink = quoteIdentity.permalink;
           quotedPost.identityStatus = quoteIdentity.status;
           quotedPost.identityProvenance = quoteIdentity.provenance;

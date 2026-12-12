@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -74,7 +75,7 @@ function fixture(mode='placeholder') {
     getComputedStyle:()=>({display:'block',visibility:'visible',opacity:'1'}),fetch(){effects.network++;throw Error('offline fixture');}});
   context.window=context;
   for(const asset of assets.filter(a=>a.execute))vm.runInContext(asset.content,context,{filename:asset.relative});
-  context.AkuHeadlessCapturePolicy={allowContentExpansion:false};
+  context.AkuWorkerCapturePolicy={allowContentExpansion:false,allowPermalinkRecovery:true};
   context.sourceAdapters=context.AkuSourceAdapters;
   let windowedFacts;
   context.qualityPolicy={...context.AkuCaptureQualityPolicy,evaluateCandidate(value){windowedFacts=plain(context.AkuCaptureQualityPolicy.normalizeFacts(value.facts));return context.AkuCaptureQualityPolicy.evaluateCandidate(value);}};
@@ -87,7 +88,7 @@ function project(snapshot){return toObservation({source:'linkedin',requestedUrl:
 
 for(const [mode,verdict]of [['placeholder','usable_degraded'],['cover','usable_degraded'],['mp4','complete']])
 test(`LinkedIn equal-fixture terminal assessment and truthful recovery: ${mode}`,async()=>{
-  const f=fixture(mode),snapshot=await f.context.XHeadlessPoC.collect();
+  const f=fixture(mode),snapshot=await f.context.AkuWorkerExtractor.collect();
   assert.equal(snapshot.posts.length,1,JSON.stringify(snapshot.rejectionReasons));
   const post=snapshot.posts[0],block=project(snapshot);
   assert.deepEqual(plain(post.mediaExpected),['video']);assert.equal(block.text,persisted.block.text);
@@ -107,7 +108,7 @@ test(`LinkedIn equal-fixture terminal assessment and truthful recovery: ${mode}`
 
 test('LinkedIn recovery reassesses final owned media through the same policy; retry and scope guards stay bounded',async()=>{
   for(const scenario of ['hydrated','unresolved','foreign','player','deadline']){
-    const f=fixture(),snapshot=await f.context.XHeadlessPoC.collect();let calls=0,waits=0;
+    const f=fixture(),snapshot=await f.context.AkuWorkerExtractor.collect();let calls=0,waits=0;
     if(scenario==='foreign')f.player.closest=selector=>selector.includes('feed-full-update')
       ? {getAttribute:n=>n==='data-urn'?'urn:li:ugcPost:7525912124464857999':null,querySelectorAll:()=>[]} : null;
     if(scenario==='player')f.player.id='foreign-player';
@@ -128,7 +129,7 @@ test('LinkedIn recovery reassesses final owned media through the same policy; re
 });
 
 test('legacy facts, foreign schemas, supplied verdicts and unsafe DOM URLs cannot invent LinkedIn proof',async()=>{
-  const f=fixture('mp4'),snapshot=await f.context.XHeadlessPoC.collect(),post=snapshot.posts[0];
+  const f=fixture('mp4'),snapshot=await f.context.AkuWorkerExtractor.collect(),post=snapshot.posts[0];
   for(const change of [{qualityFacts:undefined},{qualityFacts:{schema:'aku.instagram.candidate-quality-facts.v1',verdict:'complete'}}]){
     const block=project({...snapshot,posts:[{...post,...change}]});assert.equal(block.captureQuality.assessment,undefined);
     assert.equal(block.mediaRecovery.outcome,'unresolved');
@@ -149,7 +150,7 @@ test('actual LinkedIn capture composition loads the shared assessment without ne
   const page={async navigate(){return {};},async send(){return {};},async evaluate(expression){
     return vm.runInContext(expression,f.context);
   }};
-  const observation=await captureIsolated({backend:'headless_worker',forSource:async()=>page},{linkedin:assets},'linkedin',
+  const observation=await captureIsolated({backend: 'owned_worker', captureCapabilities: OWNED_CAPTURE_CAPABILITIES,forSource:async()=>page},{linkedin:assets},'linkedin',
     {scrolls:0,sourceHydrationTimeoutMs:1000,captureTimeoutMs:5000,sameTabMutationAllowed:false,pendingContentPolicy:'detect_only'});
   const block=observation.snapshots[0].blocks[0];assert.equal(block.captureQuality.assessment.verdict,'complete');
   assert.equal(block.mediaRecovery.outcome,'owned_playback_url_observed');assert.equal(block.captureQuality.status,'unverified');

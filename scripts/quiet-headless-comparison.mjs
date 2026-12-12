@@ -1,8 +1,10 @@
+import {readCaptureDiagnostics} from '../internal/collection/workerassets/shared/capture-diagnostics.mjs';
 import {compareReport} from './authenticated-parity-comparison.mjs';
 
 const blocksOf=capture=>(capture.result?.snapshots||[]).flatMap(snapshot=>snapshot.blocks||[]);
 const signature=block=>JSON.stringify([block.author,block.text,block.permalink,block.media]);
-const sourceHashes=capture=>JSON.stringify((capture.result?.coverage?.provenance?.sources||[])
+const sourceList=capture=>readCaptureDiagnostics(capture.result?.coverage).provenance?.sources || [];
+const sourceHashes=capture=>JSON.stringify(sourceList(capture)
   .map(({path,sha256})=>[path,sha256]).sort((a,b)=>a[0].localeCompare(b[0])));
 
 // Read-only receipt comparison. It compares the requested native target only;
@@ -28,7 +30,7 @@ export function compareQuietHeadless(quiet,headless) {
     if(!own.length)return {source,status:'quiet_target_not_observed'};
     if(new Set(own.map(signature)).size!==1)return {source,status:'ambiguous_quiet_target'};
     const provenanceMatch=sourceHashes(before)===sourceHashes(after)
-      &&(before.result.coverage?.provenance?.sources?.length||0)>0;
+      &&sourceList(before).length>0;
     const target={...own[0],source,observedAt:before.result.capturedAt};
     const comparison=compareReport({baseline:{targets:[target]},captures:[after]}).cases[0];
     const {platformId,...publicCase}=comparison;

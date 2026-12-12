@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES, QUIET_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -32,7 +33,7 @@ async function registered(extra = {}) {
   const state = {sends: 0, reads: 0, result: envelope([candidate()])};
   const page = {send: async () => {state.sends++; return {identifier: 'observer'};},
     evaluate: async () => {state.reads++; return state.result;}, ...extra};
-  const browser = {backend: 'headless_worker'};
+  const browser = {backend: 'owned_worker', captureCapabilities: OWNED_CAPTURE_CAPABILITIES};
   assert.equal(await prepareXPassiveEvidence({browser, page, assets: value, deadlineAt: Date.now() + 1000}), 'registered');
   return {browser, page, value, state};
 }
@@ -61,7 +62,7 @@ test('new-document media cache can validate the poster and playback URL before p
 test('hanging registration is bounded, failure-soft and cannot create duplicate late hooks', async () => {
   let sends = 0, finish;
   const page = {send: () => {sends++; return new Promise(resolve => {finish = resolve;});}};
-  const parameters = {browser: {backend: 'headless_worker'}, page, assets: assets(), deadlineAt: Date.now() + 25};
+  const parameters = {browser: {backend: 'owned_worker', captureCapabilities: OWNED_CAPTURE_CAPABILITIES}, page, assets: assets(), deadlineAt: Date.now() + 25};
   assert.equal(await prepareXPassiveEvidence(parameters), 'unavailable');
   assert.equal(await prepareXPassiveEvidence({...parameters, deadlineAt: Date.now() + 500}), 'unavailable');
   assert.equal(sends, 1);
@@ -260,18 +261,18 @@ test('reply enrichment respects the eight-relation observation cap', async () =>
 
 test('capture grants expansion only to an owned round-one mutation-authorized page', async () => {
   for (const [backend, options, expected] of [
-    ['headless_worker', {}, true], ['browser_quiet_hidden', {}, false],
-    ['headless_worker', {sameTabMutationAllowed: false}, false],
-    ['headless_worker', {pendingContentPolicy: 'detect_only'}, false],
+    ['owned_worker', {}, true], ['browser_quiet_hidden', {}, false],
+    ['owned_worker', {sameTabMutationAllowed: false}, false],
+    ['owned_worker', {pendingContentPolicy: 'detect_only'}, false],
   ]) {
     let policy;
     const page = {navigate: async () => ({}), evaluate: async expression => {
-      if (expression.startsWith('globalThis.AkuHeadlessCapturePolicy=')) policy = expression;
+      if (expression.startsWith('globalThis.AkuWorkerCapturePolicy=')) policy = expression;
       if (expression === 'location.href') return 'https://x.com/home';
-      if (expression.includes('XHeadlessPoC.collect()')) return JSON.stringify({posts: [post({media: [], mediaExpected: []})], documentReady: true});
+      if (expression.includes('AkuWorkerExtractor.collect()')) return JSON.stringify({posts: [post({media: [], mediaExpected: []})], documentReady: true});
       return null;
     }};
-    await capture({backend, forSource: async () => page}, {x: [{execute: false}, {execute: false}, {execute: false}]},
+    await capture({backend, captureCapabilities: backend === 'browser_quiet_hidden' ? QUIET_CAPTURE_CAPABILITIES : OWNED_CAPTURE_CAPABILITIES,  forSource: async () => page}, {x: [{execute: false}, {execute: false}, {execute: false}]},
       'x', {scrolls: 0, captureTimeoutMs: 2000, sourceHydrationTimeoutMs: 1000, ...options});
     assert.ok(policy.includes(`allowContentExpansion:${expected}`));
   }
@@ -322,7 +323,7 @@ async function captureGraphQLReply(afterSnapshotRead) {
     },
     async evaluate(expression) {
       const evaluated = await vm.runInContext(expression, context);
-      if (expression.includes('XHeadlessPoC.collect()')) {
+      if (expression.includes('AkuWorkerExtractor.collect()')) {
         const beforeResponse = JSON.parse(evaluated);
         assert.equal(beforeResponse.posts[0].directContext.some(relation => relation.kind === 'replies_to'), false,
           'the DOM snapshot must be collected before the response edge arrives');
@@ -330,7 +331,7 @@ async function captureGraphQLReply(afterSnapshotRead) {
       }
       if (expression.includes('readXPassiveEvidenceInPage')) events.push('snapshot read');
       if (expression.includes('readFinalXReplyIdsInPage')) events.push('final read');
-      if (!responseSent && expression.includes(afterSnapshotRead ? 'readXPassiveEvidenceInPage' : 'XHeadlessPoC.collect()')) {
+      if (!responseSent && expression.includes(afterSnapshotRead ? 'readXPassiveEvidenceInPage' : 'AkuWorkerExtractor.collect()')) {
         responseSent = true;
         await vm.runInContext(`fetch(${JSON.stringify(graphURL)})`, context);
         await new Promise(resolve => setTimeout(resolve, 30));
@@ -341,7 +342,7 @@ async function captureGraphQLReply(afterSnapshotRead) {
       return JSON.parse(JSON.stringify(evaluated ?? null));
     },
   };
-  const browser = {backend: 'headless_worker', forSource: async () => page};
+  const browser = {backend: 'owned_worker', captureCapabilities: OWNED_CAPTURE_CAPABILITIES, forSource: async () => page};
   const output = await capture(browser, {x: value}, 'x', {scrolls: 0, captureTimeoutMs: 3000, sourceHydrationTimeoutMs: 1000});
   const block = output.snapshots[0].blocks[0];
   const observer = output.coverage.xResponseObserver;

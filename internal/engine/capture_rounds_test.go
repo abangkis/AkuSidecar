@@ -342,7 +342,16 @@ func TestEngineCaptureRoundsCharacterizationContinuation(t *testing.T) {
 	}
 }
 
-func TestLinkedInHeadlessContinuationUsesRetainedCheckpoint(t *testing.T) {
+func TestLinkedInWorkerContinuationUsesRetainedCheckpoint(t *testing.T) {
+	for _, generation := range []string{"current", "legacy"} {
+		t.Run(generation, func(t *testing.T) {
+			checkLinkedInRetainedCheckpoint(t, generation)
+		})
+	}
+}
+
+func checkLinkedInRetainedCheckpoint(t *testing.T, generation string) {
+	t.Helper()
 	for _, mode := range []string{"overlap", "legacy", "malformed", "missing-frontier"} {
 		t.Run(mode, func(t *testing.T) {
 			frontier := map[string]any{
@@ -357,6 +366,10 @@ func TestLinkedInHeadlessContinuationUsesRetainedCheckpoint(t *testing.T) {
 					{ScrollY: 210, Blocks: []domain.Block{{PlatformID: "terminal"}}},
 				},
 				Coverage: map[string]any{"captureMode": "headless_worker", "frontier": frontier},
+			}
+			if generation == "current" {
+				value.Coverage["captureMode"] = "owned_worker"
+				value.Coverage["retainedFeed"] = true
 			}
 			var want map[string]any
 			switch mode {

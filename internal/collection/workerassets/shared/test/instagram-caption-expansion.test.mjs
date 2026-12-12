@@ -55,8 +55,8 @@ function browserFixture(spec) {
         : await expandWindowed(w.article,'instagram',deadlineAt);
       const windowedText=adapter.extractText(w.article,{compactText});
       const h=setup(item);
-      globalThis.AkuHeadlessCapturePolicy={allowContentExpansion:!item.detectOnly,deadlineAt:Date.now()+(item.expired?-1:5000)};
-      const snapshot=await globalThis.XHeadlessPoC.collect(),post=snapshot.posts.find(p=>p.id==='instagram:p:Fixture123');
+      globalThis.AkuWorkerCapturePolicy={allowContentExpansion:!item.detectOnly,deadlineAt:Date.now()+(item.expired?-1:5000)};
+      const snapshot=await globalThis.AkuWorkerExtractor.collect(),post=snapshot.posts.find(p=>p.id==='instagram:p:Fixture123');
       rows.push({name:item.name,windowed:{state:windowed.state,expanded:windowed.expanded,
         textCompleteness:primitives.textCompleteness({expansionState:windowed.state}),text:windowedText,clicks:w.clicks()},
         headless:post?{text:post.text,textCompleteness:post.textCompleteness,collapsed:post.textCollapsed,status:post.textStatus,limitations:post.limitations,clicks:h.clicks()}:{rejected:true,clicks:h.clicks()}});
@@ -79,9 +79,9 @@ function browserFixture(spec) {
     main.onclick=()=>clicks++;
     const conflict=await capture(card('Cached/',link('Other/'),'A valid primary caption <button>more</button>'));
     const conflictLookup=adapter.mediaAcquisition.extractStructuredCandidates(main.firstElementChild).length;
-    const headless=await globalThis.XHeadlessPoC.collect();
+    const headless=await globalThis.AkuWorkerExtractor.collect();
     const first=await capture(card('Aaa/?ref=1',link('Aaa/?ref=2')));
-    const firstHeadless=await globalThis.XHeadlessPoC.collect();
+    const firstHeadless=await globalThis.AkuWorkerExtractor.collect();
     const second=await capture(card('Aaa/?ref=3'));
     const pair=await capture(card('Aaa/')+card('Bbb/'));
     const seen=new Set();

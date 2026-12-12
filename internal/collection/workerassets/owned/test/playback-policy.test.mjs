@@ -1,3 +1,4 @@
+import { captureCapabilities } from '../../shared/capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -43,7 +44,7 @@ test('real headless Chrome retains metadata and pauses autoplay/retries across n
         await new Promise(r=>setTimeout(r,25));
       }
       await page.evaluate('globalThis.AkuSourceFreshnessRuntime={probe:()=>({pendingContentDetected:false})}');
-      const result=await recoverWorkerFreshness({source:'fixture',backend:browser.backend,page,snapshot:{url,posts:[]},
+      const result=await recoverWorkerFreshness({source:'fixture',capabilities:captureCapabilities(browser, 'x'),page,snapshot:{url,posts:[]},
         options:{source:'fixture',pageUrl:url,acquisitionRound:1,pendingContentPolicy:'reveal_if_present',sourceFreshnessPolicy:'wake_and_reveal',sameTabMutationAllowed:true},
         contract:{source:'fixture',version:'fixture-v1',enabled:true,matchesFeedURL:value=>value===url,primaryIdentity:()=>null},deadlineAt:Date.now()+6000});
       assert.equal(result.freshness.workerStatus,'checked_no_pending');

@@ -2,8 +2,8 @@
 (() => {
   const compactText = value => String(typeof value === 'object' && value !== null
     ? value.innerText ?? value.textContent ?? '' : value ?? '').replace(/\s+/g, ' ').trim();
-  const readNode = (node, owner=globalThis.FacebookHeadlessBoundary.owner(node?.nodeType===1?node:node?.parentElement)) => !node ? '' : node.nodeType === 3 ? node.nodeValue || '' : node.nodeType !== 1 ? ''
-    : owner && !globalThis.FacebookHeadlessBoundary.owns(node,owner) ? ''
+  const readNode = (node, owner=globalThis.AkuFacebookWorkerBoundary.owner(node?.nodeType===1?node:node?.parentElement)) => !node ? '' : node.nodeType === 3 ? node.nodeValue || '' : node.nodeType !== 1 ? ''
+    : owner && !globalThis.AkuFacebookWorkerBoundary.owns(node,owner) ? ''
     : node.getAttribute('role') === 'button' && /^(see more|see less|show more|show less)$/i.test(compactText(node)) ? ''
       : node.tagName === 'IMG' ? node.getAttribute('alt') || '' : node.tagName === 'BR' ? '\n'
       : [...node.childNodes].map(child=>readNode(child,owner)).join('') + (/^(DIV|P|LI|SECTION|ARTICLE)$/.test(node.tagName) ? '\n' : '');
@@ -21,8 +21,8 @@
   };
   const helpers = { compactText, structuredText, normalizeHttpUrl, uniqueElements: values => [...new Set(values)] };
   const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-  const state = globalThis.FacebookHeadlessEvidenceState ||= { cache: new WeakMap(), attempts: new WeakMap(), targets: new Map(), sequence: 0 };
-  const boundary = globalThis.FacebookHeadlessBoundary;
+  const state = globalThis.AkuFacebookWorkerEvidenceState ||= { cache: new WeakMap(), attempts: new WeakMap(), targets: new Map(), sequence: 0 };
+  const boundary = globalThis.AkuFacebookWorkerBoundary;
   if(!boundary)throw new Error('Facebook PoC ownership boundary was not loaded.');
   const fingerprint = (adapter, container) => adapter.findAuthor(container, helpers) + ':' + adapter.extractText(container, helpers).slice(0, 120);
   function ownPostElement(element, container) {
@@ -76,7 +76,7 @@
     if (new Set(unixValues).size === 1) return { publishedAt: new Date(Number(unixValues[0]) * 1000).toISOString(), source: 'native_unix_attribute', estimated: false };
     const permalink=adapter.findPermalinkDetails(container,helpers)?.url;
     const candidateId=adapter.platformIdFromCandidates([permalink]);
-    const structured=candidateId ? globalThis.FacebookHeadlessTimeEvidence?.resolve(candidateId,adapter,capturedAt) : null;
+    const structured=candidateId ? globalThis.AkuFacebookWorkerTimeEvidence?.resolve(candidateId,adapter,capturedAt) : null;
     if(structured?.conflict) return {publishedAt:null,source:'conflicting_structured_time',estimated:false,evidence:structured};
     if(structured?.publishedAt) return {publishedAt:structured.publishedAt,source:'native_structured_story',estimated:false,evidence:structured};
     const cached = state.cache.get(container);
@@ -125,7 +125,7 @@
     const policy = adapter.contentExpansion;
     const button = root && [...root.querySelectorAll(policy.buttonSelector)].find(b => /^(see more|show more|more)$/i.test(compactText(b)));
     const before = adapter.extractText(container, helpers);
-      const allowExpansion=globalThis.AkuHeadlessCapturePolicy?.allowContentExpansion !== false;
+      const allowExpansion=globalThis.AkuWorkerCapturePolicy?.allowContentExpansion === true;
       let expansion = button ? allowExpansion ? 'expand_failed' : 'expansion_skipped_detect_only' : 'visible_text_no_collapse_control';
     const originalUrl = location.href;
     try {
@@ -174,7 +174,7 @@
       }
     }
   }
-  globalThis.XHeadlessPoC = {
+  globalThis.AkuWorkerExtractor = {
     prepareEvidenceTargets() {
       const adapter = globalThis.AkuSourceAdapters.get('facebook');
       const targets = [];
@@ -261,7 +261,7 @@
       return { source: 'facebook', adapterVersion: adapter.version, visibility: document.visibilityState, url: location.href, title: document.title,
         candidateCount: discovery.candidates.length, discoveryStrategy: discovery.strategy, candidateDiagnostics: discovery.candidateDiagnostics,
         dialogScope:{status:scope.status,candidateCount:scope.candidates.length},
-        photoEvidence:globalThis.FacebookHeadlessPhotoEvidence?.collect() || null,
+        photoEvidence:globalThis.AkuFacebookWorkerPhotoEvidence?.collect() || null,
         rejected: Object.values(rejectionReasons).reduce((sum,count) => sum + count, 0), rejectionReasons, identityDiagnostics, posts:admitted,
         boundaryDiagnostics:boundary.diagnostics(discovery.candidates),
         sourceUnavailable: adapter.availability(), loginRequired,

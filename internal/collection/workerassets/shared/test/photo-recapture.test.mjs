@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {photoRecaptureObservation} from '../photo-recapture.mjs';
@@ -23,13 +24,13 @@ test('actual recapture stops on verified photo without navigating to album',asyn
   const navigations=[];
   const page={navigate:async u=>{navigations.push(u);return {};},evaluate:async e=>{
     if(e==='location.href')return url;
-    if(e.includes('XHeadlessPoC.collect()'))return JSON.stringify({posts:[],documentReady:true,photoEvidence:fixture()});
+    if(e.includes('AkuWorkerExtractor.collect()'))return JSON.stringify({posts:[],documentReady:true,photoEvidence:fixture()});
   }};
   const assets={facebook:['a','b','c'].map(relative=>({relative,execute:false,sha256:'0'.repeat(64)}))};
-  const o=await capture({forSource:async()=>page},assets,'facebook',{mode:'recapture_media',reason:'missing_media',pageUrl:url,scrolls:0,sourceHydrationTimeoutMs:1000});
+  const o=await capture({captureCapabilities:OWNED_CAPTURE_CAPABILITIES,forSource:async()=>page},assets,'facebook',{mode:'recapture_media',reason:'missing_media',pageUrl:url,scrolls:0,sourceHydrationTimeoutMs:1000});
   assert.deepEqual(navigations,[url]);assert.equal(o.coverage.photoMediaRecapture.photoId,'123');
   for(const payload of [{},{mode:'recapture_media',reason:'playback_error'}]) {
-    await assert.rejects(capture({forSource:async()=>page},assets,'facebook',{
+    await assert.rejects(capture({captureCapabilities:OWNED_CAPTURE_CAPABILITIES,forSource:async()=>page},assets,'facebook',{
       ...payload,pageUrl:url,scrolls:0,sourceHydrationTimeoutMs:1000}),e=>e.code==='empty_unverified');
   }
 });

@@ -73,5 +73,5 @@
       // A photo owner does not establish the author or body of its parent post.
       postBinding:'unverified', parent:parentBinding(records,[...owners][0]), provenance:'exact_photo_metadata_and_visible_image'};
   }
-  globalThis.FacebookHeadlessPhotoEvidence = {collect};
+  globalThis.AkuFacebookWorkerPhotoEvidence = {collect};
 })();

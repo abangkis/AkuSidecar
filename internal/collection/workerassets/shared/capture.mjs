@@ -12,6 +12,9 @@ import { sourceFreshnessContractFor } from './source-freshness-contract.mjs';
 import { boundedCapturePolicyFor, xCandidateQualityPolicyFor, instagramCandidateQualityPolicyFor, linkedinCandidateQualityPolicyFor } from './capture-primitives.mjs';
 import { finalizeXReplyEvidence, prepareXPassiveEvidence, resolveXPassiveEvidence } from './x-passive-evidence.mjs';
 import { navigateSourcePage } from './navigation-diagnostic.mjs';
+import { captureCapabilities } from './capture-capabilities.mjs';
+
+export { captureCapabilities, NATIVE_CAPTURE_CAPABILITIES } from './capture-capabilities.mjs';
 
 const MAX_CAPTURE_MS = 90000;
 const MAX_SNAPSHOT_BYTES = 4 * 1024 * 1024;
@@ -19,30 +22,8 @@ const MAX_POST_EVIDENCE_BYTES = 6 * 1024 * 1024;
 const sourceFrontiers = new Map();
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-// Owner declarations, never request-supplied authority. X's guard covers one
-// requested document; quote clicks and detail pages need a different owner proof.
-export const NATIVE_CAPTURE_CAPABILITIES = Object.freeze({
-  x: Object.freeze({contentExpansion: false, freshnessMutation: false,
-    quoteNavigation: false, temporaryDetailPage: false,
-    limitation: 'guarded_requested_document_only'}),
-  instagram: Object.freeze({contentExpansion: true, freshnessMutation: true,
-    quoteNavigation: false, temporaryDetailPage: true,
-    limitation: 'attempt_owned_pages_and_pair_verification'}),
-});
-
-export function captureCapabilities(browser) {
-  const declared = browser.captureCapabilities;
-  const supports = key => declared ? declared[key] === true : true;
-  return Object.freeze({
-    contentExpansion: browser.backend !== 'browser_quiet_hidden' && supports('contentExpansion'),
-    freshnessMutation: browser.backend !== 'browser_quiet_hidden' && supports('freshnessMutation'),
-    quoteNavigation: supports('quoteNavigation'),
-    temporaryDetailPage: supports('temporaryDetailPage') && typeof browser.createTemporaryPage === 'function',
-  });
-}
-
 export function validateCapture(source, payload = {}) {
-  if (!['x','facebook','instagram','linkedin'].includes(source)) throw captureError('unsupported_source', 'no headless collector for this source');
+  if (!['x','facebook','instagram','linkedin'].includes(source)) throw captureError('unsupported_source', 'unsupported capture source');
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw captureError('invalid_payload', 'payload must be a JSON object');
   const acquisitionRound = boundedInteger(payload.acquisitionRound ?? payload.round, 1, 1, 2, 'acquisitionRound');
   const home = {x:'https://x.com/home',facebook:'https://www.facebook.com/',instagram:'https://www.instagram.com/',linkedin:'https://www.linkedin.com/feed/'}[source];
@@ -148,7 +129,8 @@ export async function captureIsolated(browser,assetsBySource,source,payload) {
 
 async function captureScoped(browser, assetsBySource, source, payload, sourceFrontiers) {
   const options = validateCapture(source, payload);
-  const capabilities = captureCapabilities(browser);
+  const capabilities = captureCapabilities(browser, source);
+  if (capabilities.mode === 'unavailable') throw captureError('worker_not_ready', 'capture owner capabilities unavailable');
   if (!capabilities.freshnessMutation) {
     options.pendingContentPolicy = 'detect_only';
     options.sourceFreshnessPolicy = 'preserve_frontier';
@@ -158,13 +140,19 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
   const page = typeof browser.forSource === 'function' ? await browser.forSource(source) : browser;
   const assets = assetsBySource?.[source];
   if (!Array.isArray(assets) || assets.length < 3) throw captureError('worker_not_ready', 'source assets are unavailable');
-  const diagnoseXHomeFeed = source === 'x' && browser.backend === 'headless_worker' &&
+  const diagnoseXHomeFeed = source === 'x' && capabilities.navigationDiagnostics &&
     options.acquisitionRound === 1 && !options.explicitPageUrl;
-  let headlessNavigation;
+  let workerNavigation;
   let xFeedEvidence;
+  const interactions = {
+    hoverEvidence: capabilities.hoverEvidence,
+    allowPermalinkRecovery: capabilities.permalinkRecovery && options.sameTabMutationAllowed,
+    allowContentExpansion: capabilities.contentExpansion && options.acquisitionRound === 1
+      && options.pendingContentPolicy === 'reveal_if_present' && options.sameTabMutationAllowed,
+  };
   const collectSourceSnapshot = async (at, index) => {
-    const sample = await collect(page, source, at, index);
-    if (diagnoseXHomeFeed) xFeedEvidence = xHomeFeedEvidence(sample, headlessNavigation);
+    const sample = await collect(page, source, at, index, interactions);
+    if (diagnoseXHomeFeed) xFeedEvidence = xHomeFeedEvidence(sample, workerNavigation);
     return sample;
   };
   const freshnessContract = sourceFreshnessContractFor(assets, source);
@@ -190,7 +178,7 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
   if (options.acquisitionRound === 1) {
     // Any fresh navigation invalidates the prior source checkpoint, including failed captures.
     sourceFrontiers.delete(source);
-    headlessNavigation = await navigateSourcePage(browser, page, requestedUrl, timeLeft(deadline),
+    workerNavigation = await navigateSourcePage(capabilities, page, requestedUrl, timeLeft(deadline),
       'Chrome could not navigate to the requested source page',
       {collectRequestMetadata: source === 'x' && !options.explicitPageUrl});
   } else {
@@ -214,11 +202,10 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
       await inject(page, assets, deadline);
       await assertNoXAccessChallenge(page, deadline);
     }
-    await page.evaluate(`globalThis.XHeadlessPoC?.scrollSourceTo ? globalThis.XHeadlessPoC.scrollSourceTo(${resumeScrollY}) : window.scrollTo({top:${resumeScrollY},behavior:'instant'})`, timeLeft(deadline));
+    await page.evaluate(`globalThis.AkuWorkerExtractor?.scrollSourceTo ? globalThis.AkuWorkerExtractor.scrollSourceTo(${resumeScrollY}) : window.scrollTo({top:${resumeScrollY},behavior:'instant'})`, timeLeft(deadline));
     await sleep(Math.min(options.continuation.settleMs, timeLeft(deadline)));
   }
 
-  await page.evaluate(`globalThis.AkuHeadlessCapturePolicy={allowContentExpansion:${Boolean(capabilities.contentExpansion && options.acquisitionRound === 1 && options.pendingContentPolicy === 'reveal_if_present' && options.sameTabMutationAllowed)},deadlineAt:${deadline}}`, timeLeft(deadline));
   let readinessDeadline = Math.min(deadline, Date.now() + options.hydrationMs);
   let photoResolution = null;
   let mediaSettleDeadline = null;
@@ -237,18 +224,18 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
     if (snapshot.loginRequired || snapshot.challengeDetected || snapshot.sourceUnavailable) break;
     if (payload?.mode === 'recapture_media' && payload.reason === 'missing_media'
         && source === 'facebook' && options.acquisitionRound === 1
-        && options.explicitPageUrl && browser.backend !== 'browser_quiet_hidden') {
+        && options.explicitPageUrl && capabilities.photoNavigation) {
       const actualUrl=await page.evaluate('location.href',timeLeft(deadline));
-      const photo=photoRecaptureObservation(snapshot.photoEvidence,requestedUrl,actualUrl,capturedAt,provenance);
+      const photo=photoRecaptureObservation(snapshot.photoEvidence,requestedUrl,actualUrl,capturedAt,provenance,capabilities.mode);
       if(photo)return photo;
     }
     if (!photoResolution && source === 'facebook' && options.acquisitionRound === 1
-        && options.explicitPageUrl && browser.backend !== 'browser_quiet_hidden') {
+        && options.explicitPageUrl && capabilities.photoNavigation) {
       const parent=verifiedPhotoParent(snapshot.photoEvidence, requestedUrl);
       if(parent){
         photoResolution={...parent,photoUrl:requestedUrl};
         requestedUrl=parent.url;
-        await navigateSourcePage(browser, page, requestedUrl, timeLeft(deadline), 'Chrome could not navigate to the verified parent');
+        await navigateSourcePage(capabilities, page, requestedUrl, timeLeft(deadline), 'Chrome could not navigate to the verified parent');
         snapshot=null;
         readinessDeadline=Math.min(deadline,Date.now()+options.hydrationMs);
         continue;
@@ -292,7 +279,7 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
   {
     const recovered = await recoverWorkerFreshness({source, contract: freshnessContract,
       page, snapshot, options, deadlineAt: deadline,
-      backend: browser.backend, collectSnapshot: async (phaseDeadline) => {
+      capabilities, collectSnapshot: async (phaseDeadline) => {
         xFeedEvidence = undefined;
         await inject(page, assets, phaseDeadline);
         return collectSourceSnapshot(phaseDeadline);
@@ -312,11 +299,11 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
         reason: 'owner_quote_navigation_unsupported'};
     }
   }
-  if (source === 'x' && options.acquisitionRound === 1 && capabilities.quoteNavigation) {
+  if (source === 'x' && options.acquisitionRound === 1 && options.sameTabMutationAllowed && capabilities.quoteNavigation) {
     const resolution = await probeQuoteNavigation(page, snapshot, { url: requestedUrl, deadlineAt: deadline }, async () => {
       ensureTime(deadline);
       await inject(page, assets, deadline);
-      return collect(page, source, deadline);
+      return collect(page, source, deadline, 0, interactions);
     });
     quoteRecovery = resolution?.recovery || null;
     quoteIdentityProbe = resolution?.probe || null;
@@ -353,7 +340,7 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
       if (scroll > 0) {
         if (source === 'x') await assertNoXAccessChallenge(page, deadline);
         const previousScrollY = Number.isFinite(snapshot?.scroll?.y) ? Math.trunc(snapshot.scroll.y) : null;
-        await page.evaluate(`globalThis.XHeadlessPoC?.scrollSourceBy ? globalThis.XHeadlessPoC.scrollSourceBy(${options.scrollFraction}) : window.scrollBy(0,Math.round(innerHeight*${options.scrollFraction}))`, timeLeft(deadline));
+        await page.evaluate(`globalThis.AkuWorkerExtractor?.scrollSourceBy ? globalThis.AkuWorkerExtractor.scrollSourceBy(${options.scrollFraction}) : window.scrollBy(0,Math.round(innerHeight*${options.scrollFraction}))`, timeLeft(deadline));
         await sleep(Math.min(options.scrollSettleMs, timeLeft(deadline)));
         snapshot = await collectSourceSnapshot(deadline, scroll);
         snapshot = applyQuoteRecovery(snapshot, quoteRecovery);
@@ -418,7 +405,7 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
     hasMoreCandidateSignal, continuationReady };
   if (continuationReady === true) {
     const pageUrl = pageKey(source, requestedUrl);
-    const landedKey = browser.backend === 'headless_worker' && !options.explicitPageUrl &&
+    const landedKey = capabilities.retainedFeed && !options.explicitPageUrl &&
       freshnessContract.matchesFeedURL?.(requestedUrl) && freshnessContract.matchesFeedURL(last.url)
       ? pageKey(source, last.url) : null;
     if (source === 'linkedin' && landedKey) {
@@ -439,14 +426,14 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
     sourceFrontiers.set(source, { source, requestedUrl, pageUrl, frontier,
       retainedFeedKey: needsFeedCheck ? landedKey : null });
   } else sourceFrontiers.delete(source);
-  if (options.restoreScroll) await page.evaluate(`globalThis.XHeadlessPoC?.scrollSourceTo ? globalThis.XHeadlessPoC.scrollSourceTo(${originalScrollY}) : window.scrollTo({top:${originalScrollY},behavior:'instant'})`, timeLeft(deadline)).catch(() => {});
+  if (options.restoreScroll) await page.evaluate(`globalThis.AkuWorkerExtractor?.scrollSourceTo ? globalThis.AkuWorkerExtractor.scrollSourceTo(${originalScrollY}) : window.scrollTo({top:${originalScrollY},behavior:'instant'})`, timeLeft(deadline)).catch(() => {});
   try {
     const xReplyDiagnostics = source === 'x' ? await finalizeXReplyEvidence({browser, page, assets, snapshots,
       deadlineAt: deadline, remainingBytes: MAX_POST_EVIDENCE_BYTES - postEvidenceBytes}) : null;
     const observation=toObservation({
       source, requestedUrl, snapshots, provenance, capturedAt, stopReason,
       performedScrolls: performedScrollsKnown ? performedScrolls : undefined, scrollStopReason,
-      captureMode: browser.backend === 'browser_quiet_hidden' ? 'browser_quiet_hidden' : 'headless_worker',
+      captureMode: capabilities.mode,
       frontier,
       freshness,
       xMediaPolicy: source === 'x' && assets.some(asset => asset.relative === 'AkuBridge/bounded-capture-policy.js')
@@ -458,7 +445,8 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
       linkedinCandidateQualityPolicy: source === 'linkedin' && assets.some(asset => asset.relative === 'AkuBridge/capture-quality-policy.js')
         ? linkedinCandidateQualityPolicyFor(assets) : null,
     });
-    if (headlessNavigation) observation.coverage.headlessNavigation = headlessNavigation;
+    if (source === 'linkedin' && capabilities.retainedFeed) observation.coverage.retainedFeed = true;
+    if (workerNavigation) observation.coverage.workerNavigation = workerNavigation;
     if (xReplyDiagnostics) observation.coverage.xReplyDiagnostics = xReplyDiagnostics;
     if(photoResolution) observation.coverage.photoParentResolution={status:'verified',photoId:photoResolution.photoId,
       parentPlatformId:photoResolution.nativeId,provenance:'structured_photo_parent_and_matching_native_post'};
@@ -586,25 +574,26 @@ async function inject(page, assets, deadline) {
   for (const asset of assets) if (asset.execute) await page.evaluate(asset.content, timeLeft(deadline));
 }
 
-async function collect(page, source, deadline, snapshotIndex = 0) {
+async function collect(page, source, deadline, snapshotIndex = 0, interactions = {}) {
   ensureTime(deadline);
-  // Freshness qualification may provide a shorter phase deadline. In-page
-  // expansion must stop at that boundary as well as the overall capture limit.
-  const diagnosticIndex = source === 'linkedin' ? `;if(globalThis.AkuHeadlessCapturePolicy)globalThis.AkuHeadlessCapturePolicy.diagnosticSnapshotIndex=${snapshotIndex}` : '';
-  await page.evaluate(`if(globalThis.AkuHeadlessCapturePolicy)globalThis.AkuHeadlessCapturePolicy.deadlineAt=${deadline}${diagnosticIndex}`, timeLeft(deadline));
-  const targets = await page.evaluate('globalThis.XHeadlessPoC?.prepareEvidenceTargets?.() || []', timeLeft(deadline));
+  // A verified navigation may replace the document. Install the current grants
+  // and the narrower phase deadline together on every sample.
+  const {allowContentExpansion = false, allowPermalinkRecovery = false, hoverEvidence = false} = interactions;
+  const diagnosticIndex = source === 'linkedin' ? ',diagnosticSnapshotIndex:' + snapshotIndex : '';
+  await page.evaluate(`globalThis.AkuWorkerCapturePolicy={allowPermalinkRecovery:${allowPermalinkRecovery},allowContentExpansion:${allowContentExpansion},deadlineAt:${deadline}${diagnosticIndex}}`, timeLeft(deadline));
+  const targets = hoverEvidence ? await page.evaluate('globalThis.AkuWorkerExtractor?.prepareEvidenceTargets?.() || []', timeLeft(deadline)) : [];
   if (Array.isArray(targets)) {
     for (const target of targets.slice(0, 4)) {
       ensureTime(deadline);
       if (!target || !Number.isFinite(target.x) || !Number.isFinite(target.y) || typeof target.token !== 'string') continue;
       await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.trunc(target.x), y: Math.trunc(target.y) }, timeLeft(deadline));
       await sleep(Math.min(650, timeLeft(deadline)));
-      await page.evaluate(`globalThis.XHeadlessPoC.recordHoverEvidence(${JSON.stringify(target.token)})`, timeLeft(deadline));
+      await page.evaluate(`globalThis.AkuWorkerExtractor.recordHoverEvidence(${JSON.stringify(target.token)})`, timeLeft(deadline));
     }
     if (targets.length) await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 0, y: 0 }, timeLeft(deadline));
   }
   ensureTime(deadline);
-  const encoded = await page.evaluate('(async () => JSON.stringify(await globalThis.XHeadlessPoC.collect()))()', timeLeft(deadline));
+  const encoded = await page.evaluate('(async () => JSON.stringify(await globalThis.AkuWorkerExtractor.collect()))()', timeLeft(deadline));
   if (typeof encoded !== 'string' || Buffer.byteLength(encoded, 'utf8') > MAX_SNAPSHOT_BYTES) throw captureError('evidence_too_large', 'page snapshot exceeds the 4 MiB limit');
   let snapshot;
   try { snapshot = JSON.parse(encoded); } catch { throw captureError('invalid_observation', 'source extractor returned invalid JSON'); }

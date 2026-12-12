@@ -29,7 +29,7 @@ export async function probeQuoteNavigation(browser, snapshot, options, readSnaps
   const probe = { primaryId, status: 'unresolved', restored: false };
   let recovery = null;
   try {
-    const clicked = await evaluate(`globalThis.XHeadlessPoC.clickQuote(${JSON.stringify(primaryId)})`);
+    const clicked = await evaluate(`globalThis.AkuWorkerExtractor.clickQuote(${JSON.stringify(primaryId)})`);
     if (!clicked) { probe.reason = 'no_scoped_quote_control'; return { probe, recovery }; }
     const deadline = Date.now() + 10000;
     while (Date.now() < deadline) {

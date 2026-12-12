@@ -200,7 +200,7 @@ export async function createInstagramDailyOwner(params, transport, {loadAssets, 
         if (options.acquisitionRound !== 1 || options.explicitPageUrl) throw nativeSourceFailure('capture', 'scope');
         await pair();
         const assets = await current.attempt.run('assets', () => loadAssets('instagram'));
-        const browser = Object.freeze({backend: 'headless_worker', captureCapabilities: NATIVE_CAPTURE_CAPABILITIES.instagram,
+        const browser = Object.freeze({backend: 'native_pilot', captureCapabilities: NATIVE_CAPTURE_CAPABILITIES.instagram,
           forSource: async source => { if (source !== 'instagram') throw nativeSourceFailure('capture', 'source'); return wrapCapturePage(current.home); },
           createTemporaryPage: async () => wrapCapturePage(await current.attempt.own('media', async ms => {
             const page = await current.collector.createTemporaryPage(ms); current.pages.add(page); return page;

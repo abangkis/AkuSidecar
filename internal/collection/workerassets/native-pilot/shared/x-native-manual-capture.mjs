@@ -143,7 +143,7 @@ export async function captureNativeXTarget({request,bridgePath,loadAssets=()=>lo
     }};
     stage='worker';
     workerStartedAt=Date.now();
-    const observation=await captureIsolated({backend:'headless_worker',captureCapabilities:NATIVE_CAPTURE_CAPABILITIES.x,forSource:async source=>{if(source!=='x')throw fail();return page;}},{x:assets},'x',payload);
+    const observation=await captureIsolated({backend:'native_pilot',captureCapabilities:NATIVE_CAPTURE_CAPABILITIES.x,forSource:async source=>{if(source!=='x')throw fail();return page;}},{x:assets},'x',payload);
     stage='coverage';
     await command('Runtime.evaluate',{expression:'void 0',returnByValue:true},session);
     if(expired()||guard.rejection()!=='unknown')throw record(null,'coverage',signal?.aborted?'canceled':unsafe?'header_guard':'deadline');

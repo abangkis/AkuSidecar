@@ -7,8 +7,8 @@ import {validateManualCaptureRequest} from './shared/x-native-manual-capture.mjs
 
 test('native capability declarations require both owner support and an actual temporary page primitive',()=>{
   const createTemporaryPage=()=>{};
-  assert.deepEqual(captureCapabilities({captureCapabilities:NATIVE_CAPTURE_CAPABILITIES.x,createTemporaryPage}),
-    {contentExpansion:false,freshnessMutation:false,quoteNavigation:false,temporaryDetailPage:false});
+  const x = captureCapabilities({captureCapabilities:NATIVE_CAPTURE_CAPABILITIES.x,createTemporaryPage});
+  for(const key of ['contentExpansion','freshnessMutation','quoteNavigation','temporaryDetailPage'])assert.equal(x[key],false);
   assert.equal(captureCapabilities({captureCapabilities:NATIVE_CAPTURE_CAPABILITIES.instagram}).temporaryDetailPage,false);
   assert.equal(captureCapabilities({captureCapabilities:NATIVE_CAPTURE_CAPABILITIES.instagram,createTemporaryPage}).temporaryDetailPage,true);
 });
@@ -20,14 +20,14 @@ test('guarded X capture never clicks an unresolved quote or enables mutation des
     expressions.push(expression);
     if(expression.includes('clickQuote'))throw Error('guarded quote navigation attempted');
     if(expression.includes('prepareEvidenceTargets'))return [];
-    if(expression.includes('XHeadlessPoC.collect()'))return JSON.stringify({documentReady:true,posts:[{
+    if(expression.includes('AkuWorkerExtractor.collect()'))return JSON.stringify({documentReady:true,posts:[{
       id:'123',permalink:url,author:'Fixture',text:'Primary text',media:[],
       quotedPost:{permalink:null,text:'Unresolved quoted text',identityStatus:'unknown',media:[]},
     }]});
     return undefined;
   }};
   const assets={x:['runtime','adapter','extractor'].map((relative,index)=>({relative,execute:false,sha256:String(index).repeat(64)}))};
-  const result=await captureIsolated({backend:'headless_worker',captureCapabilities:NATIVE_CAPTURE_CAPABILITIES.x,
+  const result=await captureIsolated({backend:'native_pilot',captureCapabilities:NATIVE_CAPTURE_CAPABILITIES.x,
     forSource:async()=>page,createTemporaryPage:async()=>{throw Error('unowned target attempted');}},assets,'x',{
     pageUrl:url,scrolls:0,sourceHydrationTimeoutMs:1000,captureTimeoutMs:3000,
     pendingContentPolicy:'reveal_if_present',sourceFreshnessPolicy:'wake_and_reveal',sameTabMutationAllowed:true,

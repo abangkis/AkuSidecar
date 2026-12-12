@@ -21,12 +21,12 @@ test('video-root avatar is excluded while native poster and photo are retained',
   imageSelector:'img',mediaHosts:['pbs.twimg.com'],mediaRendering:{videoRootSelector:'video-root'},
   mediaAcquisition:{detectExpectedKinds:()=>['video','image']},contentExpansion:{buttonSelector:'button'},loginRequired:()=>false};
  const context=vm.createContext({URL,location:{href:'https://x.com/owner/status/456',hostname:'x.com',pathname:'/owner/status/456'},
-  AkuHeadlessCapturePolicy:{allowContentExpansion:false},AkuSourceAdapters:{get:()=>adapter},
+  AkuWorkerCapturePolicy:{allowContentExpansion:false},AkuSourceAdapters:{get:()=>adapter},
   innerHeight:900,innerWidth:1200,scrollY:0,document:{querySelector:()=>null,body:{innerText:''},readyState:'complete',visibilityState:'visible'}});
  vm.runInContext(shared,context);
  vm.runInContext(policy,context);
  vm.runInContext(code,context);
- const result=await context.XHeadlessPoC.collect();
+ const result=await context.AkuWorkerExtractor.collect();
  assert.equal(result.posts.length,1);
  assert.equal(result.posts[0].avatar,avatar.currentSrc);
  assert.deepEqual(JSON.parse(JSON.stringify(result.posts[0].media.map(m=>({kind:m.kind,url:m.url})))),[

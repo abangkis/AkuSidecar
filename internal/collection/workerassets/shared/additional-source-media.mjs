@@ -1,3 +1,4 @@
+import { captureCapabilities } from './capture-capabilities.mjs';
 import {canonicalSourceURL} from './observation.mjs';
 
 const MAX_INSTAGRAM_RETRY_CANDIDATES = 4;
@@ -36,7 +37,7 @@ export async function resolveInstagramNativeTarget({page,requestedUrl,snapshot,r
       mediaExpected:[...new Set(media.map(m=>m.kind))],mediaEvidence:{status:'owned_url_observed_partial'},
       presentation:{permalinkSource:'explicit_target_structured_shortcode',promoted:candidate.promoted===true},
       textStatus:'bounded_structured_caption',limitations:['native_target_structured_evidence','no_production_admission'],
-      evidenceMode:'headless_native_target_structured_observation'}],
+      evidenceMode:'native_target_structured_observation'}],
       candidateDiagnostics:{...(snapshot.candidateDiagnostics || {}),nativeTargetStructuredCount:1}};
   } catch {return snapshot;}
 }
@@ -344,8 +345,7 @@ export function createInstagramVideoRecovery({browser,resolver,feedResolver,insp
   const deadline=Number.isFinite(deadlineAt)?deadlineAt:Date.now()+budgetMs;
   const outcomes=new Map();
   let attempted=0,totalDeadline=null,pagePromise=null,closed=false;
-  const available=(!browser?.captureCapabilities || browser.captureCapabilities.temporaryDetailPage===true)
-    && browser?.backend!=='browser_quiet_hidden' && typeof browser?.createTemporaryPage==='function'
+  const available=captureCapabilities(browser, 'instagram').temporaryDetailPage
     && typeof inspectSnapshot==='function' && [resolver,feedResolver].every(r=>r?.available
       && typeof r.functionSource==='string' && r.functionSource.length<=128*1024);
   const authorKey=value=>String(value || '').trim().toLowerCase();
@@ -384,7 +384,7 @@ export function createInstagramVideoRecovery({browser,resolver,feedResolver,insp
       }
       if(!ready) return fail('deadline');
       // Policy explicitly disables expansion/clicks on the temporary target.
-      await nativeWithin(page.evaluate(`globalThis.AkuHeadlessCapturePolicy={allowContentExpansion:false,deadlineAt:${at}}`,nativeTimeLeft(at)),at);
+      await nativeWithin(page.evaluate(`globalThis.AkuWorkerCapturePolicy={allowContentExpansion:false,deadlineAt:${at}}`,nativeTimeLeft(at)),at);
       for(let poll=0;poll<3;poll++) {
         const state=await nativeWithin(inspectSnapshot(page,at),at);
         if(!state || !Array.isArray(state.posts)) return fail('invalid_snapshot');

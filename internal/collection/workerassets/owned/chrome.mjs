@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES } from '../shared/capture-capabilities.mjs';
 import { spawn, execFile } from 'node:child_process';
 import { access, mkdir, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
@@ -288,7 +289,7 @@ function connectOwnedChrome(child, executable, profilePath, retainLateResources,
         return context;
       }
       return {
-        backend: 'headless_worker',
+        backend: 'owned_worker', captureCapabilities: OWNED_CAPTURE_CAPABILITIES,
         pid: child.pid,
         executable,
         profilePath,

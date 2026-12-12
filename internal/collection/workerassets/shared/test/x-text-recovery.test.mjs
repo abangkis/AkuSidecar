@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -43,7 +44,7 @@ function makeHarness({ documents = {}, redirects = {}, navigateError = null, han
       state.evaluations.push(expression);
       if (expression === '({url:location.href,ready:document.readyState})') return { url: state.url, ready: 'complete' };
       if (expression === 'location.href') return state.url;
-      if (expression.includes('globalThis.XHeadlessPoC.collect()')) {
+      if (expression.includes('globalThis.AkuWorkerExtractor.collect()')) {
         if (typeof hangCollect === 'function' ? hangCollect(state) : hangCollect) return new Promise(() => {});
         const id = new URL(state.url).pathname.match(/\/status\/(\d+)/)?.[1];
         const reads = state.collectCounts.get(id) || 0;
@@ -61,7 +62,7 @@ function makeHarness({ documents = {}, redirects = {}, navigateError = null, han
     },
   };
   const browser = {
-    backend: 'headless_worker',
+    backend: 'owned_worker', captureCapabilities: OWNED_CAPTURE_CAPABILITIES,
     async createTemporaryPage(timeoutMs) {
       state.createCount++;
       state.setupTimeoutMs = timeoutMs;
@@ -336,17 +337,17 @@ test('capture preserves the retained feed page and its frontier while using a se
     async send() { return {}; },
     async evaluate(expression) {
       if (expression === 'location.href') return feedState.url;
-      if (expression === 'globalThis.XHeadlessPoC?.prepareEvidenceTargets?.() || []') return [];
+      if (expression === 'globalThis.AkuWorkerExtractor?.prepareEvidenceTargets?.() || []') return [];
       const restore = /window\.scrollTo\(\{top:(\d+)/.exec(expression);
       if (restore) { feedState.y = Number(restore[1]); return; }
-      if (expression.includes('XHeadlessPoC.collect()')) return JSON.stringify({
+      if (expression.includes('AkuWorkerExtractor.collect()')) return JSON.stringify({
         posts: [feedPostValue], scroll: { y: feedState.y, height: 2400, viewportHeight: 900 }, documentReady: true,
       });
       return undefined;
     },
   };
   const browser = {
-    backend: 'headless_worker',
+    backend: 'owned_worker', captureCapabilities: OWNED_CAPTURE_CAPABILITIES,
     async forSource(source) { assert.equal(source, 'x'); return feedPage; },
     async createTemporaryPage(timeoutMs) {
       recoveryState.setupTimeoutMs = timeoutMs;

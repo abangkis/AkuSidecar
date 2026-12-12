@@ -18,7 +18,7 @@ test('Instagram structured target fallback requires actual route and exact uniqu
   const observed=await run([candidate]);
   assert.equal(observed.posts[0].id,f.id);
   const block=toObservation({source:'instagram',requestedUrl:f.permalink,snapshots:[observed],provenance:{},capturedAt:'2026-10-03T00:00:00Z'}).snapshots[0].blocks[0];
-  assert.equal(block.captureQuality.mode,'headless_native_target_structured_observation');
+  assert.equal(block.captureQuality.mode,'native_target_structured_observation');
   assert.equal(block.mediaRecovery.outcome,'observed_native_target_structured');
   assert.equal((await run([candidate,candidate])).posts.length,0);
   assert.equal((await run([{...candidate,platformId:'instagram:p:Other'}])).posts.length,0);

@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES, QUIET_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -46,9 +47,9 @@ function options(overrides={}){
 }
 
 function invoke({page,initial=snapshot([post(oldId,'Original post')]),fresh,collectSnapshot,opts=options(),
-  backend='headless_worker',captureMs=1600}={}){
+  capabilities=OWNED_CAPTURE_CAPABILITIES,captureMs=1600}={}){
   return recoverWorkerFreshness({page,snapshot:initial,options:opts,deadlineAt:Date.now()+captureMs,
-    collectSnapshot:collectSnapshot|| (async()=>fresh),backend,source:'linkedin',contract});
+    collectSnapshot:collectSnapshot|| (async()=>fresh),capabilities,source:'linkedin',contract});
 }
 
 test('LinkedIn headless reveal accepts a new primary post and retains its snapshot',async()=>{
@@ -136,16 +137,16 @@ test('LinkedIn unchanged, reordered and engagement-only snapshots do not verify'
   }
 });
 
-test('LinkedIn round two, explicit target and borrowed backend never reveal pending controls',async t=>{
+test('LinkedIn round two, explicit target and borrowed capabilities never reveal pending controls',async t=>{
   const cases=[
-    ['round two',options({acquisitionRound:2,pendingContentPolicy:'detect_only',sourceFreshnessPolicy:'preserve_frontier',sameTabMutationAllowed:false}),'headless_worker','preserved'],
-    ['explicit target',options({explicitPageUrl:true}),'headless_worker','not_applicable'],
-    ['borrowed backend',options(),'browser_quiet_hidden','not_applicable'],
+    ['round two',options({acquisitionRound:2,pendingContentPolicy:'detect_only',sourceFreshnessPolicy:'preserve_frontier',sameTabMutationAllowed:false}),OWNED_CAPTURE_CAPABILITIES,'preserved'],
+    ['explicit target',options({explicitPageUrl:true}),OWNED_CAPTURE_CAPABILITIES,'not_applicable'],
+    ['borrowed capabilities',options(),QUIET_CAPTURE_CAPABILITIES,'not_applicable'],
   ];
-  for(const [name,opts,backend,status] of cases){
+  for(const [name,opts,capabilities,status] of cases){
     await t.test(name,async()=>{
       const {page,state}=makePage();
-      const result=await invoke({page,fresh:snapshot([post(oldId,'Original'),post(newId,'New')]),opts,backend});
+      const result=await invoke({page,fresh:snapshot([post(oldId,'Original'),post(newId,'New')]),opts,capabilities});
       assert.equal(result.freshness.status,status);
       assert.equal(result.freshness.activationCount,0);
       assert.equal(result.freshness.activationAttempts,0);

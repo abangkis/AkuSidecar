@@ -128,7 +128,7 @@ async function fixture(source, { allow = true, policyPresent = true, deadlineAt 
     location: pageLocation,
     getComputedStyle: () => ({ display: 'block', visibility: 'visible', opacity: '1' }),
     innerHeight: 900, innerWidth: 1280, scrollY: 0,
-    AkuHeadlessCapturePolicy: capturePolicy,
+    AkuWorkerCapturePolicy: capturePolicy,
     document: { visibilityState: 'visible', title: 'Fixture', readyState: 'complete', scrollingElement: { scrollHeight: 1400 },
       body: { innerText: '' }, querySelector: () => null, querySelectorAll: () => [] },
   });
@@ -151,7 +151,7 @@ async function fixture(source, { allow = true, policyPresent = true, deadlineAt 
   // Re-execute the collection adapter after the real shared parser and source policy.
   const extractor = assets.find(asset => asset.relative === 'worker/vendor/adapter-extract.js');
   vm.runInContext(extractor.content, context, { filename: extractor.relative });
-  return { collect: () => context.XHeadlessPoC.collect(), clicks: () => clicks, replacementClicks: () => replacementClicks, expanded: () => expanded,
+  return { collect: () => context.AkuWorkerExtractor.collect(), clicks: () => clicks, replacementClicks: () => replacementClicks, expanded: () => expanded,
     currentUrl: () => currentUrl, initialUrl, adapter };
 }
 

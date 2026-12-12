@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES, QUIET_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
@@ -22,7 +23,7 @@ function fixture(spec={}){
     if(spec.routeChanged)state.url=home+'accounts/login/';
     return {...snapshot,...spec.fresh,posts:spec.added?[post('New123'),...snapshot.posts]:spec.fresh?.posts??snapshot.posts};
   };
-  const request={source:'instagram',backend:'headless_worker',snapshot,page,collectSnapshot,
+  const request={source:'instagram',capabilities:OWNED_CAPTURE_CAPABILITIES,snapshot,page,collectSnapshot,
     contract:{...actual,settledObservationMs:500},deadlineAt:Date.now()+8000,
     options:{pageUrl:home,acquisitionRound:1,sourceFreshnessPolicy:'wake_and_reveal',pendingContentPolicy:'reveal_if_present',sameTabMutationAllowed:true}};
   return {state,snapshot,request};
@@ -77,12 +78,12 @@ test('route, login, challenge and availability changes keep their blocking error
 });
 
 test('short budgets, continuation, explicit target and borrowed pages do not run a settling phase',async()=>{
-  for(const kind of ['budget','round','target','backend','preserve_frontier','preserve_target']){
+  for(const kind of ['budget','round','target','capabilities','preserve_frontier','preserve_target']){
     const f=fixture();
     if(kind==='budget')f.request.deadlineAt=Date.now()+100;
     if(kind==='round')f.request.options.acquisitionRound=2;
     if(kind==='target')f.request.options.explicitPageUrl=true;
-    if(kind==='backend')f.request.backend='browser_quiet_hidden';
+    if(kind==='capabilities')f.request.capabilities=QUIET_CAPTURE_CAPABILITIES;
     if(kind.startsWith('preserve_'))f.request.options.sourceFreshnessPolicy=kind;
     const result=await recoverWorkerFreshness(f.request);
     assert.notEqual(result.freshness.status,'checked_no_pending');assert.equal(f.state.evaluations,0);assert.equal(f.state.collections,0);assert.equal(f.state.mutations,0);

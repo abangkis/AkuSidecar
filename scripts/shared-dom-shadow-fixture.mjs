@@ -32,7 +32,7 @@ function browserFixture({assets,cases,mode,shadow,gate,source,canonicalUrl,probe
   const request=message=>new Promise(ok=>receive(message,null,ok));
   const NativeDate=globalThis.Date;
   globalThis.Date=class extends NativeDate {constructor(...args){super(...(args.length?args:['2026-11-16T00:00:00Z']));}};
-  globalThis.AkuHeadlessCapturePolicy={allowContentExpansion:false};
+  globalThis.AkuWorkerCapturePolicy={allowContentExpansion:false,allowPermalinkRecovery:true};
   for(const code of assets)new Function('window','chrome','location',code)(window,chrome,location);
   const observer=new MutationObserver(()=>{});observer.observe(document,{subtree:true,childList:true,attributes:true,characterData:true});
   const original=globalThis[probeGlobal];
@@ -88,8 +88,8 @@ function browserFixture({assets,cases,mode,shadow,gate,source,canonicalUrl,probe
           anchorGeometry:observation?.coverage?.linkedinAnchorGeometrySamples??[],
           recoveryFailures:observation?.coverage?.linkedinPermalinkRecoveryFailures??[],baseline:stable({readiness:probe.readiness,observation})});
       }else{
-        const snapshot=item.secondSnapshot?await globalThis.XHeadlessPoC.collect(0):await globalThis.XHeadlessPoC.collect();
-        const last=item.secondSnapshot?await globalThis.XHeadlessPoC.collect(1):snapshot;
+        const snapshot=item.secondSnapshot?await globalThis.AkuWorkerExtractor.collect(0):await globalThis.AkuWorkerExtractor.collect();
+        const last=item.secondSnapshot?await globalThis.AkuWorkerExtractor.collect(1):snapshot;
         rows.push({name:item.name,diagnostic:snapshot.sharedDOMShadow??null,recoveryClicks,recoveryBlockers:last.linkedinRecoveryBlockers??[],
           anchorPolls:last.linkedinAnchorMismatchPolls??[],
           anchorGeometry:last.linkedinAnchorGeometrySamples??[],

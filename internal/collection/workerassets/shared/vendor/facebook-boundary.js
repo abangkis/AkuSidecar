@@ -1,6 +1,6 @@
 // PoC-only ownership boundary. Queries retain real DOM nodes for clicks/geometry.
 (() => {
-  if(globalThis.FacebookHeadlessBoundary?.runtimeRevision==='facebook-boundary-v5')return;
+  if(globalThis.AkuFacebookWorkerBoundary?.runtimeRevision==='facebook-boundary-v5')return;
   const selector = 'div[aria-posinset], [role="article"]';
   const actionSelector = '[aria-label^="Actions for this post by "]';
   const contentSelector = '[data-ad-preview="message"], [data-ad-comet-preview="message"]';
@@ -112,5 +112,5 @@
         })};
     });
   }
-  globalThis.FacebookHeadlessBoundary={runtimeRevision:'facebook-boundary-v5',raw,owner,owns,candidates,captureScope,diagnostics};
+  globalThis.AkuFacebookWorkerBoundary={runtimeRevision:'facebook-boundary-v5',raw,owner,owns,candidates,captureScope,diagnostics};
 })();

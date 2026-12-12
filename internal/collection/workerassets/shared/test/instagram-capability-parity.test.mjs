@@ -1,3 +1,4 @@
+import { OWNED_CAPTURE_CAPABILITIES } from '../capture-capabilities.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -68,7 +69,7 @@ function fixture(spec={}) {
     fetch:()=>{effects.network++;throw Error('offline fixture');}});
   context.window=context;
   for(const asset of assets.filter(a=>a.execute))vm.runInContext(asset.content,context,{filename:asset.relative});
-  context.AkuHeadlessCapturePolicy={allowContentExpansion:false};
+  context.AkuWorkerCapturePolicy={allowContentExpansion:false};
   context.sourceAdapters=context.AkuSourceAdapters;
   let windowedFacts;
   context.qualityPolicy={...context.AkuCaptureQualityPolicy,evaluateCandidate(value){windowedFacts=plain(context.AkuCaptureQualityPolicy.normalizeFacts(value.facts));return context.AkuCaptureQualityPolicy.evaluateCandidate(value);}};
@@ -91,7 +92,7 @@ for(const spec of [
   {name:'collapsed caption with no mutation authority',collapsed:true,verdict:'complete',limitation:'text_may_be_collapsed'},
   {name:'media-only post',image:true,text:'',verdict:'complete'},
 ])test(`Instagram quality parity at equal terminal budget: ${spec.name}`,async()=>{
-  const f=fixture(spec),snapshot=await f.context.XHeadlessPoC.collect();
+  const f=fixture(spec),snapshot=await f.context.AkuWorkerExtractor.collect();
   assert.equal(snapshot.posts.length,1,JSON.stringify(snapshot.rejectionReasons));
   const post=snapshot.posts[0],block=f.project(snapshot).snapshots[0].blocks[0];
   const common={...block,media:plain(block.media)};
@@ -134,7 +135,7 @@ test('Instagram terminal policy reassesses recovered media and never accepts pag
 test('real capture composition retains passive quality and refuses an insufficient settling budget',async()=>{
   const f=fixture();
   const page={async navigate(){f.effects.navigations++;return {};},async send(){return {};},async evaluate(expression){return vm.runInContext(expression,f.context);}};
-  const observation=await captureIsolated({backend:'headless_worker',forSource:async()=>page}, {instagram:assets},'instagram',{
+  const observation=await captureIsolated({backend: 'owned_worker', captureCapabilities: OWNED_CAPTURE_CAPABILITIES,forSource:async()=>page}, {instagram:assets},'instagram',{
     scrolls:0,sourceHydrationTimeoutMs:1000,captureTimeoutMs:5000,sameTabMutationAllowed:false,pendingContentPolicy:'detect_only'});
   const block=observation.snapshots[0].blocks[0];
   assert.equal(block.captureQuality.status,'unverified');assert.equal(block.captureQuality.assessment.verdict,'complete');
@@ -160,11 +161,11 @@ test(`Instagram freshness capability reconciliation: ${spec.name}`,async()=>{
     assert.equal(result.feedMutation,false);
   }
   let evaluations=0;
-  const snapshot=await f.context.XHeadlessPoC.collect();
-  const headless=()=>recoverWorkerFreshness({source:'instagram',backend:'headless_worker',snapshot,
+  const snapshot=await f.context.AkuWorkerExtractor.collect();
+  const headless=()=>recoverWorkerFreshness({source:'instagram',capabilities:OWNED_CAPTURE_CAPABILITIES,snapshot,
     options:{pageUrl:'https://www.instagram.com/',acquisitionRound:spec.round??1,pendingContentPolicy:'reveal_if_present',sourceFreshnessPolicy:'wake_and_reveal',sameTabMutationAllowed:true},
     contract:sourceFreshnessContractFor(assets,'instagram'),deadlineAt:Date.now()+10000,
-    collectSnapshot:()=>f.context.XHeadlessPoC.collect(),
+    collectSnapshot:()=>f.context.AkuWorkerExtractor.collect(),
     page:{evaluate:async expression=>{evaluations++;return vm.runInContext(expression,f.context);}}});
   if(spec.pending)await assert.rejects(headless(),{code:'freshness_unavailable'});
   else {

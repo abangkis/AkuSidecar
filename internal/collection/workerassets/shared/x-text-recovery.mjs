@@ -1,3 +1,4 @@
+import { captureCapabilities } from './capture-capabilities.mjs';
 import { capturePrimitivesFor } from './capture-primitives.mjs';
 import { prepareXPassiveEvidence } from './x-passive-evidence.mjs';
 
@@ -6,7 +7,7 @@ const MAX_TARGETS = 3;
 // The shared recovery deadline never extends the enclosing capture deadline.
 const MAX_PER_TARGET_MS = 8000;
 const MAX_TOTAL_MS = 18000;
-const X_COLLECT = '(async () => JSON.stringify(await globalThis.XHeadlessPoC.collect()))()';
+const X_COLLECT = '(async () => JSON.stringify(await globalThis.AkuWorkerExtractor.collect()))()';
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export function createXTextRecovery({ browser, assets, deadlineAt, perTargetMs = MAX_PER_TARGET_MS, totalMs = MAX_TOTAL_MS, maxTargets = MAX_TARGETS }) {
@@ -23,7 +24,7 @@ export function createXTextRecovery({ browser, assets, deadlineAt, perTargetMs =
   let page = null;
   let pagePromise = null;
   let closed = false;
-  const unsupported = (browser?.captureCapabilities && browser.captureCapabilities.temporaryDetailPage !== true) || browser?.backend === 'browser_quiet_hidden' || typeof browser?.createTemporaryPage !== 'function';
+  const unsupported = !captureCapabilities(browser, 'x').temporaryDetailPage;
 
   async function getPage(at) {
     if (page) return page;
@@ -104,7 +105,7 @@ export function createXTextRecovery({ browser, assets, deadlineAt, perTargetMs =
       if (!ready) return failed('permalink_capture_timeout');
 
       stage = 'asset_injection';
-      await within(targetPage.evaluate(`globalThis.AkuHeadlessCapturePolicy={allowContentExpansion:true,deadlineAt:${at}}`, remaining(at)), at);
+      await within(targetPage.evaluate(`globalThis.AkuWorkerCapturePolicy={allowContentExpansion:true,deadlineAt:${at}}`, remaining(at)), at);
       for (const asset of Array.isArray(assets) ? assets : []) {
         if (asset?.execute) await within(targetPage.evaluate(asset.content, remaining(at)), at);
       }

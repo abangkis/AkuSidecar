@@ -78,7 +78,7 @@ test('a worker with no verifiable snapshot reports a different phase from reject
   const transport=syntheticCaptureTransport(),command=transport.command.bind(transport);
   const q=request();q.payload.sourceHydrationTimeoutMs=1000;
   const send=async(method,params,...rest)=>{
-    if(method==='Runtime.evaluate'&&params.expression.includes('XHeadlessPoC.collect()'))throw Error('Execution context was destroyed');
+    if(method==='Runtime.evaluate'&&params.expression.includes('AkuWorkerExtractor.collect()'))throw Error('Execution context was destroyed');
     return command(method,params,...rest);
   };
   await assert.rejects(captureNativeXTarget({request:q,bridgePath,command:send,subscribe:transport.subscribe.bind(transport),browserContextId:'owned'}),error=>{
@@ -295,7 +295,7 @@ test('inspection failure is unknown ownership while a confirmed pinned mismatch 
 test('diagnostics preserve the production workers existing transient context recovery',async()=>{
   const transport=syntheticCaptureTransport();let injected=false;
   const command=async(method,params,...args)=>{
-    if(method==='Runtime.evaluate'&&params.expression.includes('XHeadlessPoC.collect')&&!injected){injected=true;throw Error('Execution context was destroyed');}
+    if(method==='Runtime.evaluate'&&params.expression.includes('AkuWorkerExtractor.collect')&&!injected){injected=true;throw Error('Execution context was destroyed');}
     return transport.command(method,params,...args);
   };
   const result=await captureNativeXTarget({request:request(),bridgePath,command,subscribe:transport.subscribe.bind(transport),browserContextId:'owned'});
@@ -306,7 +306,7 @@ test('production worker login rejection receives a closed category without page 
   const transport=syntheticCaptureTransport();
   const command=async(method,params,...args)=>{
     const result=await transport.command(method,params,...args);
-    if(method==='Runtime.evaluate'&&params.expression.includes('XHeadlessPoC.collect')){
+    if(method==='Runtime.evaluate'&&params.expression.includes('AkuWorkerExtractor.collect')){
       const snapshot=JSON.parse(result.result.value);snapshot.loginRequired=true;result.result.value=JSON.stringify(snapshot);
     }
     return result;

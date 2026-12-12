@@ -70,13 +70,13 @@ async function collect({markers = [], responseID, parents = [], quote = null, bo
   const location = new URL('https://x.com/home');
   const context = vm.createContext({URL, setTimeout, location, window: {location},
     innerHeight: 900, innerWidth: 1200, scrollY: 0,
-    AkuHeadlessCapturePolicy: {allowContentExpansion: false},
+    AkuWorkerCapturePolicy: {allowContentExpansion: false},
     ...(responseID ? {AkuXMediaEvidenceRuntime: {lookupReplyTo: candidate => candidate === `x:status:${ownID}` ? responseID : null}} : {}),
     document: {visibilityState: 'visible', readyState: 'complete', body: {innerText: ''}, querySelector: () => null,
       querySelectorAll: selector => selector === 'article[data-testid="tweet"]' || selector === 'main article' ? articles : []},
   });
   for (const source of sources) vm.runInContext(source, context);
-  const snapshot = plain(await context.XHeadlessPoC.collect());
+  const snapshot = plain(await context.AkuWorkerExtractor.collect());
   const post = snapshot.posts.find(value => value.id === ownID);
   const block = toObservation({source: 'x', snapshots: [snapshot], provenance: {},
     capturedAt: '2026-10-12T00:00:00Z', stopReason: 'fixture'}).snapshots[0].blocks.find(value => value.platformId === `x:status:${ownID}`);

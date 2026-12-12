@@ -1,5 +1,5 @@
 // Media-only recovery is not feed-post admission. The store retains saved text/identity.
-export function photoRecaptureObservation(evidence, requestedUrl, actualUrl, capturedAt, provenance) {
+export function photoRecaptureObservation(evidence, requestedUrl, actualUrl, capturedAt, provenance, captureMode = 'owned_worker') {
   try {
     const idFrom = raw => {
       const u=new URL(raw), ids=[...u.searchParams.getAll('fbid'),...u.searchParams.getAll('photo_id')];
@@ -19,6 +19,6 @@ export function photoRecaptureObservation(evidence, requestedUrl, actualUrl, cap
     return {source:'facebook',pageUrl:requestedUrl,pageTitle:'',capturedAt,
       snapshots:[{index:0,capturedAt,blocks:[{evidenceKey:`facebook:photo:${id}`,platformId:`facebook:photo:${id}`,
         permalink:requestedUrl,author:'',text:'',media:[{kind:'image',url:u.href,width:media.width,height:media.height}]}]}],
-      coverage:{captureMode:'headless_worker',provenance,photoMediaRecapture:proof}};
+      coverage:{captureMode,provenance,photoMediaRecapture:proof}};
   }catch{return null;}
 }

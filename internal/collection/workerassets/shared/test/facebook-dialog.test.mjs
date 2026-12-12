@@ -18,7 +18,7 @@ test('comment and reply media remain separate while unlabeled media wrappers ret
     const wrapper={matches:s=>s==='[role="article"]',getAttribute:()=>label,
       querySelectorAll:()=>[],querySelector:()=>({}),parentElement:{closest:()=>root}};
     const image={closest:()=>wrapper};
-    assert.equal(context.FacebookHeadlessBoundary.owns(image,root),label==='');
+    assert.equal(context.AkuFacebookWorkerBoundary.owns(image,root),label==='');
   }
 });
 function fixture(posts,dialogs=[],url=link('123')) {
@@ -32,8 +32,8 @@ function fixture(posts,dialogs=[],url=link('123')) {
   const context=vm.createContext({URL,document,location:new URL(url),innerWidth:1280,innerHeight:900,scrollY:0,
     getComputedStyle:node=>node.style,AkuSourceAdapters:{get:()=>adapter},setTimeout});
   vm.runInContext(boundary,context);vm.runInContext(extractor,context);
-  return {collect:async()=>JSON.parse(JSON.stringify(await context.XHeadlessPoC.collect())),prepare:()=>context.XHeadlessPoC.prepareEvidenceTargets(),
-    scope:()=>context.FacebookHeadlessBoundary.captureScope(posts,adapter,{})};
+  return {collect:async()=>JSON.parse(JSON.stringify(await context.AkuWorkerExtractor.collect())),prepare:()=>context.AkuWorkerExtractor.prepareEvidenceTargets(),
+    scope:()=>context.AkuFacebookWorkerBoundary.captureScope(posts,adapter,{})};
 }
 
 test('native dialog excludes the collapsed feed copy and preserves image/video evidence',async()=>{

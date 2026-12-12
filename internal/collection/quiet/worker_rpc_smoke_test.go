@@ -84,7 +84,7 @@ func TestQuietWorkerBorrowedRPCEndToEnd(t *testing.T) {
 				t.Fatalf("decode Runtime.evaluate parameters: %v", err)
 			}
 			switch {
-			case strings.Contains(params.Expression, "XHeadlessPoC.collect()"):
+			case strings.Contains(params.Expression, "AkuWorkerExtractor.collect()"):
 				result, err := json.Marshal(map[string]any{"result": map[string]any{"type": "string", "value": snapshot}})
 				return result, err
 			case strings.Contains(params.Expression, "prepareEvidenceTargets"):

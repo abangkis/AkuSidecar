@@ -92,7 +92,7 @@ for(const spec of cases)test(`real Instagram readiness parity: ${spec.name}`,asy
   const w=runtime(spec,'windowed'),h=runtime(spec,'headless');
   let response;
   w.context.__akuBrowserSourceBridgeMessageHandler({type:'AKU_BROWSER_PROBE_SOURCE_READY',source:'instagram'},null,r=>response=r);
-  const snapshot=await h.context.XHeadlessPoC.collect();
+  const snapshot=await h.context.AkuWorkerExtractor.collect();
   assert.equal(response.ok,true);
   assert.deepEqual(w.facts,h.facts,'both real paths must supply equivalent adapter facts');
   assert.equal(h.facts.length,1);

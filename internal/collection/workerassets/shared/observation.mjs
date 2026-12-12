@@ -1,3 +1,4 @@
+import { captureSchemas } from './capture-diagnostics.mjs';
 import { createHash } from 'node:crypto';
 import { projectLinkedInRecoveryBlockers, projectLinkedInPermalinkRecoveryFailures,
   projectLinkedInAnchorMismatchPolls, projectLinkedInAnchorGeometrySamples } from './linkedin-recovery-diagnostics.mjs';
@@ -197,7 +198,7 @@ function projectXPlayback(media, policy) {
   });
 }
 
-function toBlock(source, post, feedPosition, captureMode = 'headless_worker', xMediaPolicy = null, xCandidateQualityPolicy = null, instagramCandidateQualityPolicy = null, linkedinCandidateQualityPolicy = null) {
+function toBlock(source, post, feedPosition, captureMode = 'owned_worker', xMediaPolicy = null, xCandidateQualityPolicy = null, instagramCandidateQualityPolicy = null, linkedinCandidateQualityPolicy = null) {
   const platformId = validatePost(source, post);
   const originalMedia = Array.isArray(post.media) ? structuredClone(post.media.slice(0, 20)) : [];
   const media = source === 'x' ? projectXPlayback(originalMedia, xMediaPolicy) : originalMedia;
@@ -231,7 +232,7 @@ function toBlock(source, post, feedPosition, captureMode = 'headless_worker', xM
   const recovery = {
     status: structuredResolved ? 'resolved' : unresolvedVideo ? 'partial' : post.mediaEvidence?.status || 'unverified',
     outcome: structuredResolved ? 'verified_owned_playback' : observedPlayback ? 'owned_playback_url_observed' : unresolvedVideo ? 'unresolved'
-      : source==='instagram' && post.evidenceMode==='headless_native_target_structured_observation' ? 'observed_native_target_structured' : 'observed_dom_only',
+      : source==='instagram' && post.evidenceMode==='native_target_structured_observation' ? 'observed_native_target_structured' : 'observed_dom_only',
     expected,
     evidence: preserveMap(post.mediaEvidence),
     ...(unresolvedVideo ? observedPlayback
@@ -245,9 +246,9 @@ function toBlock(source, post, feedPosition, captureMode = 'headless_worker', xM
   if (post.timestampEvidence && typeof post.timestampEvidence === 'object') presentation.timestampEvidence = structuredClone(post.timestampEvidence);
   const quality = {
     status: 'unverified',
-    mode: source==='instagram' && post.evidenceMode==='headless_native_target_structured_observation' ? post.evidenceMode
-      : captureMode === 'browser_quiet_hidden' ? 'quiet_dom_observation' : 'headless_dom_observation',
-    headlessSourceId: post.id,
+    mode: source==='instagram' && post.evidenceMode==='native_target_structured_observation' ? post.evidenceMode
+      : captureMode === 'browser_quiet_hidden' ? 'quiet_dom_observation' : 'worker_dom_observation',
+    workerSourceId: post.id,
     limitations,
     textStatus: typeof post.textStatus === 'string' ? post.textStatus : 'unverified',
     ...(post.textRecovery ? { textRecovery: structuredClone(post.textRecovery) } : {}),
@@ -316,7 +317,7 @@ function isVerifiedStructuredVideo(source, item) {
   } catch { return false; }
 }
 
-export function toObservation({ source, requestedUrl, snapshots, provenance, capturedAt, stopReason, performedScrolls, scrollStopReason, frontier, freshness, captureMode = 'headless_worker', xMediaPolicy = null, xCandidateQualityPolicy = null, instagramCandidateQualityPolicy = null, linkedinCandidateQualityPolicy = null }) {
+export function toObservation({ source, requestedUrl, snapshots, provenance, capturedAt, stopReason, performedScrolls, scrollStopReason, frontier, freshness, captureMode = 'owned_worker', xMediaPolicy = null, xCandidateQualityPolicy = null, instagramCandidateQualityPolicy = null, linkedinCandidateQualityPolicy = null }) {
   const first = snapshots[0] || {};
   const hasPosts = snapshots.some(snapshot => (snapshot.posts || []).length > 0);
   const linkedinPermalinkRecoveryFailures = source === 'linkedin'
@@ -335,13 +336,13 @@ export function toObservation({ source, requestedUrl, snapshots, provenance, cap
     const counts = { candidates: Number.isInteger(snapshot.candidateCount) ? snapshot.candidateCount : posts.length };
     const candidateDiagnostics = snapshot.candidateDiagnostics && typeof snapshot.candidateDiagnostics === 'object'
       ? structuredClone(snapshot.candidateDiagnostics) : undefined;
-    const qualityReports = [{ status: 'unverified', mode: captureMode === 'browser_quiet_hidden' ? 'quiet_dom_observation' : 'headless_dom_observation', candidateCount: counts.candidates,
+    const qualityReports = [{ status: 'unverified', mode: captureMode === 'browser_quiet_hidden' ? 'quiet_dom_observation' : 'worker_dom_observation', candidateCount: counts.candidates,
       observedPostCount: posts.length, rejected: Number.isInteger(snapshot.rejected) ? snapshot.rejected : 0,
       rejectionReasons: preserveMap(snapshot.rejectionReasons) }];
     return {
       index,
       adapterVersion: typeof snapshot.adapterVersion === 'string' ? snapshot.adapterVersion : 'unknown',
-      selectorStrategy: typeof snapshot.discoveryStrategy === 'string' ? snapshot.discoveryStrategy : 'headless_visible_dom',
+      selectorStrategy: typeof snapshot.discoveryStrategy === 'string' ? snapshot.discoveryStrategy : 'worker_visible_dom',
       selectorCounts: counts,
       selectorCandidateCount: counts.candidates,
       structuralCandidateCount: candidateDiagnostics?.structuralCandidates || 0,
@@ -358,7 +359,7 @@ export function toObservation({ source, requestedUrl, snapshots, provenance, cap
   const last = snapshots.at(-1) || first;
   const status = hasPosts ? 'partial' : 'unverified';
   const structuredMediaResolution = {
-    schema: 'aku.headless-structured-media-diagnostics.v1',
+    schema: captureSchemas.structuredMediaResolution,
     snapshotCount: boundedDiagnosticCount(snapshots.length),
     includedSnapshotCount: Math.min(snapshots.length, MAX_STRUCTURED_MEDIA_DIAGNOSTIC_SNAPSHOTS),
     truncated: snapshots.length > MAX_STRUCTURED_MEDIA_DIAGNOSTIC_SNAPSHOTS,

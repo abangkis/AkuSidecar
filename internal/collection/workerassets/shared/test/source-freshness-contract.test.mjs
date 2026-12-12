@@ -27,7 +27,7 @@ test('X source contract uses actual adapter route and primary identity rules',()
 test('LinkedIn source contract accepts the catalog feed and managed alias',()=>{
   const contract=sourceFreshnessContractFor(assets,'linkedin');
   assert.equal(contract.enabled,true);
-  assert.equal(contract.version,'linkedin-headless-freshness-v1');
+  assert.equal(contract.version,'linkedin-worker-freshness-v1');
   assert.equal(contract.matchesFeedURL('https://www.linkedin.com/feed/'),true);
   assert.equal(contract.matchesFeedURL('https://www.linkedin.com/feed/?trk=feed'),true);
   assert.equal(contract.matchesFeedURL('https://www.linkedin.com/feed/#top'),true);
