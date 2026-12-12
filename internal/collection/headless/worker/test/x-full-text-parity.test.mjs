@@ -10,9 +10,13 @@ import {captureIsolated,NATIVE_CAPTURE_CAPABILITIES} from '../capture.mjs';
 const workspace=fileURLToPath(new URL('../../../../../../',import.meta.url));
 const bridge=join(workspace,'AkuBridge');
 const assets=await sourceAssets(bridge,'x');
+// Keep the real expansion closure, including any private helpers it calls.
+// Only the fixture's local window receives the entry point.
 const contentScript=await readFile(join(bridge,'content-script.js'),'utf8');
-const expandSource=contentScript.match(/^  async function expandSourceContent\([\s\S]*?^  }/m)?.[0];
-const cleanSource=contentScript.match(/^  function cleanExpandedText\([\s\S]*?^  }/m)?.[0];
+const windowedScript=contentScript.replace(/\}\)\(\);\s*$/, '  window.expandSourceContent=expandSourceContent;\n})();');
+assert.notEqual(windowedScript,contentScript,'Expected the Windowed content script wrapper');
+const windowedDependencies=await Promise.all(['media-post-processor.js','media-acquisition-engine.js']
+  .map(name=>readFile(join(bridge,name),'utf8')));
 const chrome=process.env.AKU_OFFLINE_CHROME;
 const permalink='https://x.com/fixture/status/1234500000000000022';
 const quotePermalink='https://x.com/quote/status/1234500000000000023';
@@ -29,10 +33,10 @@ async function browserFixture(spec) {
   const adapter=globalThis.AkuSourceAdapters.get('x');
   const primitives=globalThis.AkuCapturePrimitives;
   const compactText=value=>String(value?.innerText??value??'').replace(/\s+/g,' ').trim();
-  const expand=new Function('sourceAdapters','capturePrimitives','compactText','structuredText','delay','window',
-    spec.cleanSource+'\n'+spec.expandSource+'\nreturn expandSourceContent;')(
-      globalThis.AkuSourceAdapters,primitives,compactText,primitives.structuredText,
-      ms=>new Promise(resolve=>setTimeout(resolve,ms)),window);
+  if(spec.mode==='windowed'){
+    const chrome={runtime:{onMessage:{addListener(){}},sendMessage:async()=>({ok:false})}};
+    new Function('window','location','chrome',spec.windowedScript)(window,location,chrome);
+  }
   const main=document.querySelector('main');
   const wrap=(href,text,control=true,quote='')=>`<div role="link" data-href="${new URL(href).pathname}"><article class="group/post">
     <div class="x-middot-group"><a href="https://x.com/${new URL(href).pathname.split('/')[1]}">Fixture Author</a></div>
@@ -67,7 +71,7 @@ async function browserFixture(spec) {
     });
     globalThis.AkuHeadlessCapturePolicy={allowContentExpansion:spec.mode!=='native',deadlineAt:Date.now()+2000};
     let expansion=null,snapshot=null;
-    if(spec.mode==='windowed')expansion=await expand(article,'x',Date.now()+2000);
+    if(spec.mode==='windowed')expansion=await window.expandSourceContent(article,'x',Date.now()+2000);
     else snapshot=await globalThis.XHeadlessPoC.collect();
     const authored=adapter.extractText(article,{compactText,structuredText:primitives.structuredText});
     rows.push({name,primaryClicks,quoteClicks,text:authored,expansionState:expansion?.state,
@@ -79,14 +83,17 @@ async function browserFixture(spec) {
 
 test('real X wrapped DOM shares authored reading, owner guards and native detect-only behavior',
   {skip:!chrome&&'Set AKU_OFFLINE_CHROME to run the isolated real-DOM fixture.'},async()=>{
-  assert.ok(expandSource&&cleanSource);
   const root=join(workspace,'AkuSidecar','build','a3-shared-text-20261115');
   await mkdir(root,{recursive:true});
   const scratch=await mkdtemp(join(root,'real-dom-'));
   const results={};
   for(const mode of ['windowed','headless','native']) {
-    const spec={mode,permalink,quotePermalink,wrongPermalink,excerpt,full,expandSource,cleanSource,
+    const spec={mode,permalink,quotePermalink,wrongPermalink,excerpt,full,
       assets:assets.filter(asset=>asset.execute).map(asset=>asset.content)};
+    if(mode==='windowed'){
+      spec.assets.push(...windowedDependencies);
+      spec.windowedScript=windowedScript;
+    }
     const script=`(${browserFixture.toString()})(${JSON.stringify(spec)}).then(rows=>{
       document.getElementById('result').textContent=JSON.stringify({rows});
     }).catch(error=>{document.getElementById('result').textContent=JSON.stringify({error:String(error.stack||error)});});`;
