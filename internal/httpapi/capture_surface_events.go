@@ -4,6 +4,7 @@ import (
 	"crypto/subtle"
 	"net/http"
 
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/captureactivity"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -49,6 +50,10 @@ func (s *Server) captureSurfaceEvents(w http.ResponseWriter, r *http.Request) er
 	}
 	if err := record(); err != nil {
 		return err
+	}
+	// Keep diagnostic I/O outside the split instance lock.
+	for _, event := range recorded {
+		captureactivity.FeedRecovery(s.logger, event.Event, event.Outcome, event.Detail)
 	}
 	return writeJSON(w, http.StatusAccepted, map[string]any{"events": recorded})
 }

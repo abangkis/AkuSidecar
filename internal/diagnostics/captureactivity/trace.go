@@ -24,11 +24,12 @@ func newTrace(logger *log.Logger, op d.Operation, start time.Time) *Trace {
 }
 
 type record struct {
-	ObservedAtMS int64   `json:"observed_at_unix_ms,omitempty"`
-	Scope        string  `json:"scope,omitempty"`
-	DurationMS   *int64  `json:"duration_ms,omitempty"`
-	Generation   *uint64 `json:"generation,omitempty"`
-	Foreground   string  `json:"foreground,omitempty"`
+	PreviousWindowState string  `json:"previous_window_state,omitempty"`
+	ObservedAtMS        int64   `json:"observed_at_unix_ms,omitempty"`
+	Scope               string  `json:"scope,omitempty"`
+	DurationMS          *int64  `json:"duration_ms,omitempty"`
+	Generation          *uint64 `json:"generation,omitempty"`
+	Foreground          string  `json:"foreground,omitempty"`
 
 	Producer    string             `json:"producer,omitempty"`
 	Operation   d.Operation        `json:"operation"`
