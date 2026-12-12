@@ -1383,8 +1383,9 @@ func TestHealthAndBootstrapExposeGoBoundary(t *testing.T) {
 	if statusCode != http.StatusAccepted || !legacyStatus.Compatible || legacyStatus.State != "degraded" || legacyStatus.NegotiatedProtocol == nil || !legacyStatus.NegotiatedProtocol.LegacyHeartbeat {
 		t.Fatalf("legacy heartbeat status=%d bridge=%+v", statusCode, legacyStatus)
 	}
+	// Protocol 2 remains current after the Store updater capabilities were retired.
 	statusCode, currentStatus := postHeartbeat(engine.ExpectedHeartbeat())
-	if statusCode != http.StatusAccepted || !currentStatus.Compatible || currentStatus.State != "healthy" || currentStatus.NegotiatedProtocol == nil || currentStatus.NegotiatedProtocol.LegacyHeartbeat || currentStatus.Actual == nil || len(currentStatus.Actual.UpdateCapabilities) != 4 {
+	if statusCode != http.StatusAccepted || !currentStatus.Compatible || currentStatus.State != "healthy" || currentStatus.NegotiatedProtocol == nil || currentStatus.NegotiatedProtocol.LegacyHeartbeat || currentStatus.Actual == nil || len(currentStatus.Actual.UpdateCapabilities) != 0 {
 		t.Fatalf("protocol 2 heartbeat status=%d bridge=%+v", statusCode, currentStatus)
 	}
 	hideSettings := settings
