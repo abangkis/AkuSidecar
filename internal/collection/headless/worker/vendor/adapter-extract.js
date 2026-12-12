@@ -100,14 +100,16 @@
   function postIdentity(source, adapter, container, explicitIdentity = null) {
     if (explicitIdentity?.recovery && adapter.validateRecoveredPermalink &&
         !adapter.validateRecoveredPermalink(container, explicitIdentity.recovery)) return { reason: 'identity_mismatch' };
-    if (source === 'linkedin') {
+    if (source === 'linkedin' || (source === 'instagram' && adapter.resolvePostIdentity)) {
       const post = adapter.resolvePostIdentity?.(container);
+      const identitySource = !explicitIdentity ? 'native_dom'
+        : source === 'linkedin' ? 'adapter_recovery' : explicitIdentity.provenance;
       if (post?.status === 'missing') return explicitIdentity
-        ? { identity: explicitIdentity, identitySource: 'adapter_recovery' } : { reason: 'missing_identity' };
+        ? { identity: explicitIdentity, identitySource } : { reason: 'missing_identity' };
       if (post?.status === 'conflicting') return { reason: 'ambiguous_identity' };
       if (post?.status !== 'identified') return { reason: 'identity_unverified' };
       if (explicitIdentity && post.id !== explicitIdentity.id) return { reason: 'identity_mismatch' };
-      return { identity: { id: post.id, permalink: post.url }, identitySource: explicitIdentity ? 'adapter_recovery' : 'native_dom' };
+      return { identity: { id: post.id, permalink: post.url }, identitySource };
     }
     const values = [];
     const details = adapter.findPermalinkDetails?.(container, helpers);
@@ -541,7 +543,8 @@
     const identity = result.identity;
     const textEvidence = await capturePostText(source, adapter, container, excluded, identity, explicitIdentity);
     if (textEvidence.identityValid === false) return { rejection: textEvidence.status === 'route_changed' ? 'identity_mismatch' : textEvidence.status };
-    if (explicitIdentity?.recovery && !postIdentity(source, adapter, container, explicitIdentity).identity) return { rejection: 'identity_mismatch' };
+    if ((source === 'instagram' || explicitIdentity?.recovery) &&
+        !identityStillMatches(source, adapter, container, identity, explicitIdentity)) return { rejection: 'identity_mismatch' };
     const rawText = textEvidence.text;
     const textCharacters = Array.from(rawText);
     const textTruncated = textCharacters.length > 4000;
@@ -618,7 +621,8 @@
     const linkedinAnchorMismatchPolls=[];
     const linkedinAnchorGeometrySamples=[];
     let targetFallbackStatus='not_needed';
-    if(source==='instagram' && candidates.length===0) {
+    const ambiguousCards = source === 'instagram' ? discovery.candidateDiagnostics?.rejectedReasons?.ambiguous_identity ?? 0 : 0;
+    if(source==='instagram' && candidates.length===0 && !ambiguousCards) {
       const route=instagramIdentity(location.href);
       if(route) {
         const roots=uniqueElements([...(discovery.readinessCandidates || []),...document.querySelectorAll('main article, [role="dialog"] article')])
@@ -654,7 +658,7 @@
         } catch { /* A missing permalink remains rejected rather than inferred. */ }
       }
     }
-    const rejectionReasons = { not_visible: 0, missing_identity: 0, ambiguous_identity: 0, identity_mismatch: 0,
+    const rejectionReasons = { not_visible: 0, missing_identity: 0, ambiguous_identity: ambiguousCards, identity_mismatch: 0,
       ambiguous_author: 0, missing_author: 0, empty_evidence: 0, conflicting_post_binding: 0 };
     const records = [];
     for (const candidate of bounded) {

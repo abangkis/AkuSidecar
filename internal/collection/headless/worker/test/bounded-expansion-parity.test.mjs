@@ -132,13 +132,13 @@ async function fixture(source, { allow = true, policyPresent = true, deadlineAt 
     document: { visibilityState: 'visible', title: 'Fixture', readyState: 'complete', scrollingElement: { scrollHeight: 1400 },
       body: { innerText: '' }, querySelector: () => null, querySelectorAll: () => [] },
   });
+  context.window = context;
   for (const asset of assets.filter(item => item.execute)) vm.runInContext(asset.content, context, { filename: asset.relative });
   const real = context.AkuSourceAdapters.get(source);
   const adapter = {
     ...real,
     matchesPage: () => true,
     discoverCandidates: () => ({ candidates: [candidate], strategy: 'fixture_native_permalink' }),
-    findPermalinkDetails: source === 'instagram' ? () => ({ url: currentUrl, source: 'native_post_anchor' }) : real.findPermalinkDetails,
     findAuthor: () => 'Owner',
     findAvatar: () => null,
     extractSemantics: () => ({ contentKind: 'post', relationshipType: 'original', engagement: {} }),
