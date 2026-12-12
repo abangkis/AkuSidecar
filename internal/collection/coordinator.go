@@ -44,7 +44,7 @@ type CaptureBackend interface {
 	Capture(context.Context, domain.Source, map[string]any) (domain.Observation, error)
 }
 
-// Implemented opt-in collectors; this is capability, not source parity certification.
+// Supported sources for injected collectors and persisted hybrid plans.
 func HeadlessSourceSupported(source domain.Source) bool {
 	return source == domain.SourceX || source == domain.SourceFacebook || source == domain.SourceInstagram || source == domain.SourceLinkedIn
 }
@@ -76,15 +76,11 @@ type Coordinator struct {
 	browserCollection         int
 	browserCollectionFailures map[string]string
 	launch                    func(context.Context, string, uint64) (captureruntime.Process, error)
-	validate                  func() error
-	readiness                 func() error
-	headlessCollector         CaptureBackend
-	headlessGeneration        uint64
+	injected                  *injectedCollector
 	browserCollector          CaptureBackend
 	browserGeneration         uint64
 	failure                   string
 	retry                     bool
-	headlessAvailable         bool
 	wake                      chan struct{}
 	wakeAt                    time.Time
 	timingObserver            func(string, time.Duration)
@@ -134,12 +130,7 @@ var ErrHeadlessUnavailable = errors.New("legacy Headless collection is unavailab
 // NewBrowserCoordinator keeps historical settings readable while rejecting
 // Headless selection before a healthy Browser owner can be retired.
 func NewBrowserCoordinator(owner *captureruntime.Manager, launch func(context.Context, string, uint64) (captureruntime.Process, error)) *Coordinator {
-	return NewCoordinator(owner, launch, func() error { return ErrHeadlessUnavailable })
-}
-
-// NewCoordinator also supports injected development and native-pilot backends.
-func NewCoordinator(owner *captureruntime.Manager, launch func(context.Context, string, uint64) (captureruntime.Process, error), validate func() error) *Coordinator {
-	return &Coordinator{owner: owner, requested: "browser", launch: launch, validate: validate, headlessAvailable: validate() == nil, wake: make(chan struct{}, 1)}
+	return &Coordinator{owner: owner, requested: "browser", launch: launch, wake: make(chan struct{}, 1)}
 }
 
 // Bind before Start. Intent changes wake the single reconciliation loop;
@@ -159,50 +150,24 @@ func (c *Coordinator) notify() {
 	}
 }
 
-// Bound before Start: retained permissions must be confirmed before handoff.
-func (c *Coordinator) SetHeadlessReadiness(check func() error) { c.readiness = check }
 func (c *Coordinator) ValidateSelection(mode string, sources []domain.Source) error {
-	if c.owner.Persistent() && mode != "browser" {
-		// X uses an independent daily collector; this validation must not
-		// confuse it with replacement of the retained main browser.
-		if mode != "headless" || len(sources) == 0 {
-			return captureruntime.ErrPersistent
+	if c.injected == nil {
+		if mode == "browser" {
+			return nil
 		}
-		for _, source := range sources {
-			if source != domain.SourceX {
-				return captureruntime.ErrPersistent
-			}
-		}
+		return browserModeError(mode)
 	}
-	c.mu.Lock()
-	development := c.developmentSession
-	concurrent := c.concurrentSession != nil
-	c.mu.Unlock()
-	if concurrent {
-		if mode != "headless" || len(sources) != 1 || sources[0] != domain.SourceX {
-			return errors.New("synthetic concurrency requires X headless collection")
-		}
-	}
-	if development && mode != "headless" {
-		return errors.New("development session requires headless collection")
-	}
-	if mode != "browser" && mode != "headless" {
-		return errors.New("unsupported collection mode")
-	}
-	if mode == "headless" {
-		if err := c.validate(); err != nil {
-			return err
-		}
-		for _, source := range sources {
-			if !HeadlessSourceSupported(source) {
-				return errors.New("selected source has no headless collector")
-			}
-		}
-	}
-	return nil
+	return c.validateInjectedSelection(mode, sources)
 }
+
 func (c *Coordinator) Request(mode string) {
 	c.mu.Lock()
+	// Direct requests must not change desired ownership or stall dispatch.
+	if c.injected == nil && mode != "browser" {
+		c.failure = browserModeError(mode).Error()
+		c.mu.Unlock()
+		return
+	}
 	if c.owner.Persistent() && mode != "browser" {
 		c.failure = "main-profile concurrency requires Browser for non-X sources; headless replacement is unavailable"
 		c.mu.Unlock()
@@ -230,7 +195,7 @@ func (c *Coordinator) Retry() {
 }
 func (c *Coordinator) Status() RuntimeStatus {
 	c.mu.Lock()
-	requested, interactive, collectionBorrow, failure, available := c.requested, c.interactive, c.browserCollection, c.failure, c.headlessAvailable
+	requested, interactive, collectionBorrow, failure, available := c.requested, c.interactive, c.browserCollection, c.failure, c.injected != nil && c.injected.available
 	development := c.developmentSession
 	developmentSources := append([]domain.Source(nil), c.developmentSources...)
 	concurrent := c.concurrentSession != nil
@@ -371,30 +336,8 @@ func (c *Coordinator) reconcile(parent context.Context) {
 	if (s.State == captureruntime.Blocked || s.State == captureruntime.Failed) && !retry && !retiring && !nativeOnly {
 		return
 	}
-	// Validate assets before releasing a healthy authenticated owner.
-	if mode == "headless" {
-		if c.fixtureHooks != nil {
-			if err := c.fixtureHooks.beforeHeadless(parent); err != nil {
-				c.mu.Lock()
-				c.failure = "synthetic session verification required"
-				c.mu.Unlock()
-				return
-			}
-		}
-		if err := c.validate(); err != nil {
-			c.mu.Lock()
-			c.failure, c.retry = err.Error(), false
-			c.mu.Unlock()
-			return
-		}
-		if c.readiness != nil && !retiring {
-			if err := c.readiness(); err != nil {
-				c.mu.Lock()
-				c.failure = err.Error()
-				c.mu.Unlock()
-				return
-			}
-		}
+	if mode == BackendHeadless && !c.prepareInjectedHandoff(parent, retiring) {
+		return
 	}
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
@@ -406,10 +349,8 @@ func (c *Coordinator) reconcile(parent context.Context) {
 		process, err := c.launch(ctx, launchMode, generation)
 		if err == nil {
 			c.mu.Lock()
-			c.headlessCollector = nil
-			if launchMode == BackendHeadless {
-				c.headlessCollector, _ = process.(CaptureBackend)
-				c.headlessGeneration = generation
+			if c.injected != nil {
+				c.injected.bind(launchMode, generation, process)
 			}
 			c.nativeReaderGeneration = 0
 			c.nativeReaderSince = time.Time{}
@@ -606,12 +547,17 @@ func (c *Coordinator) Capture(ctx context.Context, source domain.Source, payload
 	c.mu.Lock()
 	s := c.owner.Snapshot()
 	var process CaptureBackend
-	if s.State == captureruntime.Ready && s.Driver == BackendHeadless && c.headlessGeneration == s.Generation && c.headlessCollector != nil {
-		process = c.headlessCollector
-	} else if s.State == captureruntime.Ready && s.Driver == "headless" && (c.fixtureHooks != nil || concurrent != nil) && c.fixtureHeadlessGeneration == s.Generation {
-		process = c.fixtureHeadless
-	} else if s.State == captureruntime.Ready && s.Driver == "browser" && c.browserGeneration == s.Generation && (source == "x" || source == "facebook") {
-		process = c.browserCollector
+	if s.State == captureruntime.Ready {
+		switch {
+		case s.Driver == "browser" && c.browserGeneration == s.Generation && (source == domain.SourceX || source == domain.SourceFacebook):
+			process = c.browserCollector
+		case s.Driver == BackendHeadless && c.injected != nil:
+			if c.injected.generation == s.Generation && c.injected.backend != nil {
+				process = c.injected.backend
+			} else if (c.fixtureHooks != nil || concurrent != nil) && c.fixtureHeadlessGeneration == s.Generation {
+				process = c.fixtureHeadless
+			}
+		}
 	}
 	c.mu.Unlock()
 	if process == nil {

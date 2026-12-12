@@ -231,7 +231,7 @@ func runDevelopmentPolicyFixtureActions(ctx context.Context, c *SyntheticPolicyC
 	if r.scanner.Text() != "start_capture" {
 		return errors.New("policy fixture post-confirmation decision rejected")
 	}
-	r.Engine.StartHeadlessCollection(ctx)
+	r.Engine.StartCaptureDispatch(ctx)
 	select {
 	case <-r.backend.entered:
 	case <-ctx.Done():
@@ -404,7 +404,7 @@ func runDevelopmentPolicyRecoveryFixtureActions(ctx context.Context, c *Syntheti
 	if !developmentCheckpointAuthorizedAtStartup(r.Engine) {
 		return errors.New("policy recovery did not pass fresh checkpoint authorization")
 	}
-	r.Engine.StartHeadlessCollection(ctx)
+	r.Engine.StartCaptureDispatch(ctx)
 	select {
 	case <-r.backend.entered:
 	case <-ctx.Done():

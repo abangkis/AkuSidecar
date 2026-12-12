@@ -121,7 +121,7 @@ func TestRetainedPopupAutomaticallyResumesHeadlessAfterNaturalExit(t *testing.T)
 		launches++
 		return proc(mode), nil
 	}, func() error { return nil })
-	c.SetHeadlessReadiness(func() error {
+	c.SetInjectedReadiness(func() error {
 		readinessChecks++
 		if p.retiring {
 			return errors.New("retired host heartbeat disappeared")

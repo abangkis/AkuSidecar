@@ -314,6 +314,7 @@ func main() {
 	var capture *captureruntime.Manager
 	collectionCtx, stopCollection := context.WithCancel(context.Background())
 	defer stopCollection()
+	var dispatchDone <-chan struct{}
 	var collector *collection.Coordinator
 	var initializeCapture func(context.Context) error
 	if options.AppShell {
@@ -334,7 +335,7 @@ func main() {
 			fatal(logger, "read_capture_settings", settingsErr)
 			collector.Request(settings.CollectionMode)
 			collector.Start(collectionCtx)
-			runtime.StartHeadlessCollection(collectionCtx)
+			dispatchDone = runtime.StartCaptureDispatch(collectionCtx)
 			server.SetOpenExtensionsAction(capture.OpenExtensionsPage)
 			server.SetAppShellPID(capture.PID)
 		} else {
@@ -367,6 +368,13 @@ func main() {
 	shell.Cancel() // Stop accepting/relaunching windows as soon as shutdown wins.
 	operational.Report(logger, "app_shutdown", "request", "accepted", nil)
 	runtime.Shutdown()
+	if dispatchDone != nil {
+		select {
+		case <-dispatchDone:
+		case <-time.After(2 * time.Second):
+			operational.Report(logger, "app_shutdown", "capture_dispatch", "drain_timeout", nil)
+		}
+	}
 	diagnosticDrain, cancelDiagnosticDrain := context.WithTimeout(context.Background(), 31*time.Second)
 	if err := runtime.DrainInstagramReaderDiagnostic(diagnosticDrain); err != nil {
 		operational.Problem(logger, "app_shutdown", "instagram_reader_cleanup", "incomplete", err, "")

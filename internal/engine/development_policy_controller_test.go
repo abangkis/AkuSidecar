@@ -123,7 +123,7 @@ func TestDevelopmentPolicyControllerEnableNeedsFreshProofAndDisableDrains(t *tes
 	policyEnroll(t, h, c)
 	_, _, command := queueDevelopmentFixtureCommand(t, h, "policy verified capture", false)
 	policyEnable(t, h, c)
-	h.e.StartHeadlessCollection(h.ctx)
+	h.e.StartCaptureDispatch(h.ctx)
 	select {
 	case <-backend.entered:
 	case <-time.After(3 * time.Second):
@@ -372,7 +372,7 @@ func TestDevelopmentPolicyControllerCanceledDrainRetainsPolicyAndWork(t *testing
 	policyEnroll(t, h, c)
 	_, _, command := queueDevelopmentFixtureCommand(t, h, "bounded opt-out drain", false)
 	policyEnable(t, h, c)
-	h.e.StartHeadlessCollection(h.ctx)
+	h.e.StartCaptureDispatch(h.ctx)
 	select {
 	case <-backend.entered:
 	case <-time.After(3 * time.Second):

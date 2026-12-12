@@ -159,7 +159,7 @@ func runBrokerFixtureOSReaderHandoff(t *testing.T, coldFirst bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.engine.StartHeadlessCollection(h.ctx)
+	h.engine.StartCaptureDispatch(h.ctx)
 	select {
 	case <-backend.entered:
 	case <-ctx.Done():

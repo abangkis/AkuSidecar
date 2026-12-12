@@ -285,7 +285,7 @@ func TestSyntheticExclusiveActualCollectorDrainAndAutomaticResume(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.e.StartHeadlessCollection(h.ctx)
+	h.e.StartCaptureDispatch(h.ctx)
 	select {
 	case <-backend.entered:
 	case <-time.After(2 * time.Second):

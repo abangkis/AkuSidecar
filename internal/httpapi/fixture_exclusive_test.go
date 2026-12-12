@@ -57,7 +57,7 @@ func TestSyntheticExclusiveHTTPReaderResume(t *testing.T) {
 			}, func() error { return nil })
 			s.engine.AttachCollectionCoordinator(coordinator)
 			// This harness has synthetic evidence and no browser capability host.
-			coordinator.SetHeadlessReadiness(func() error { return nil })
+			coordinator.SetInjectedReadiness(func() error { return nil })
 			var authMu sync.Mutex
 			authenticated := true
 			if err := s.engine.BindSyntheticExclusive("fixture-account", func(context.Context) (engine.SyntheticSessionEvidence, error) {

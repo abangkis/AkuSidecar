@@ -48,9 +48,9 @@ func TestDirectHeadlessRequestPreservesBrowserOwner(t *testing.T) {
 		cancel()
 		<-done
 		after := coordinator.Status()
-		if after.Failure != collection.ErrHeadlessUnavailable.Error() || after.Requested != collection.BackendHeadless ||
+		if after.Failure != collection.ErrHeadlessUnavailable.Error() || after.Requested != before.Requested || after.Pending ||
 			after.Effective != "browser" || after.Generation != before.Generation || after.State != captureruntime.Ready {
-			t.Fatalf("unexpected status after restoring Headless: %+v", after)
+			t.Fatalf("rejected request changed Browser ownership: %+v", after)
 		}
 	})
 }

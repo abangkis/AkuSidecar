@@ -30,7 +30,7 @@ func (e *Engine) StartVisibleTargetUpdate(ctx context.Context, intent string, ta
 }
 
 func (e *Engine) grantedActiveSources(settings domain.Settings) []domain.Source {
-	if e.headlessEffective() {
+	if e.injectedCaptureActive() {
 		e.mu.RLock()
 		allowed := append([]domain.Source(nil), e.headlessAccess...)
 		e.mu.RUnlock()
@@ -103,7 +103,7 @@ func (e *Engine) startSession(ctx context.Context, intent string, policy domain.
 		return domain.Session{}, errors.New("complete the active calibration before starting another update")
 	}
 	status := e.BridgeStatus()
-	if !e.headlessEffective() && !status.Compatible {
+	if !e.injectedCaptureActive() && !status.Compatible {
 		return domain.Session{}, fmt.Errorf("AkuBridge v2 is not ready: %s", strings.Join(status.Reasons, "; "))
 	}
 	settings, err := e.store.GetSettings(ctx)

@@ -41,10 +41,10 @@ func (e *Engine) QueueMediaRecaptureForReason(ctx context.Context, timelineID st
 		return domain.MediaRecapture{}, errors.New("finish the active update before recapturing media")
 	}
 	status := e.BridgeStatus()
-	if !hybridFacebook && !e.headlessEffective() && !status.Compatible {
+	if !hybridFacebook && !e.injectedCaptureActive() && !status.Compatible {
 		return domain.MediaRecapture{}, fmt.Errorf("AkuBridge v2 is not ready: %s", strings.Join(status.Reasons, "; "))
 	}
-	if e.headlessEffective() && !hybridFacebook {
+	if e.injectedCaptureActive() && !hybridFacebook {
 		e.mu.RLock()
 		allowed := false
 		for _, source := range e.headlessAccess {

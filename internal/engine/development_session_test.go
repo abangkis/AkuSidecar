@@ -646,7 +646,7 @@ func TestDevelopmentCheckpointAuthorizedMatchingCommandCanClaim(t *testing.T) {
 	if !developmentCheckpointAuthorizedAtStartup(h.e) {
 		t.Fatal("synthetic checkpoint did not authorize before headless dispatch")
 	}
-	h.e.StartHeadlessCollection(h.ctx)
+	h.e.StartCaptureDispatch(h.ctx)
 	select {
 	case <-backend.entered:
 	case <-time.After(3 * time.Second):
@@ -724,7 +724,7 @@ func TestDevelopmentSessionDrainCaptureAndReasoningBeforeReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.e.StartHeadlessCollection(h.ctx)
+	h.e.StartCaptureDispatch(h.ctx)
 	select {
 	case <-backend.entered:
 	case <-time.After(2 * time.Second):

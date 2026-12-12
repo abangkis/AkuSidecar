@@ -946,7 +946,7 @@ func runAuthSessionProcessFixtureConfigured(input io.Reader, output io.Writer, d
 		if len(session.Runs) != 2 {
 			return errors.New("fixture continuation plan changed")
 		}
-		e.StartHeadlessCollection(ctx)
+		e.StartCaptureDispatch(ctx)
 		select {
 		case <-backend.entered:
 		case <-ctx.Done():

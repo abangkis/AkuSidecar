@@ -634,7 +634,7 @@ func TestChromeFixtureEngineHandoffDurableRestartAndWindows(t *testing.T) {
 	if len(session.Runs) != 2 {
 		t.Fatalf("fixture continuation plan has %d runs, want 2", len(session.Runs))
 	}
-	h.engine.StartHeadlessCollection(h.ctx)
+	h.engine.StartCaptureDispatch(h.ctx)
 	select {
 	case <-backend.entered:
 	case <-testCtx.Done():

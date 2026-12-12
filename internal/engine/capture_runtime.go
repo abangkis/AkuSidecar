@@ -10,7 +10,6 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
 	"github.com/abangkis/AkuSidecar/internal/collection"
 	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
-	"github.com/abangkis/AkuSidecar/internal/diagnostics/captureactivity"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/store"
@@ -28,19 +27,6 @@ func (e *Engine) ResetCaptureHeartbeat() {
 		e.headlessAccess = headlessGrantedSources(status)
 	}
 	e.heartbeat = nil
-}
-
-func headlessGrantedSources(status BridgeStatus) []domain.Source {
-	if !status.Compatible || status.Actual == nil {
-		return nil
-	}
-	var sources []domain.Source
-	for _, source := range status.Actual.SourceAccess.Sources {
-		if source.Ready && source.PermissionGranted && source.ScriptRegistered && collection.HeadlessSourceSupported(domain.Source(source.Source)) {
-			sources = append(sources, domain.Source(source.Source))
-		}
-	}
-	return sources
 }
 
 func (e *Engine) facebookSourceAuthorizedNow() bool {
@@ -102,23 +88,7 @@ func recentBridgeAccessObservation(value string, now time.Time) bool {
 
 func (e *Engine) AttachCollectionCoordinator(runtime *collection.Coordinator) {
 	e.collectionRuntime = runtime
-	runtime.SetHeadlessReadiness(func() error {
-		status := e.BridgeStatus()
-		if status.Compatible && status.Actual != nil {
-			for _, source := range status.Actual.SourceAccess.Sources {
-				if source.Ready && source.PermissionGranted && source.ScriptRegistered && collection.HeadlessSourceSupported(domain.Source(source.Source)) {
-					return nil
-				}
-			}
-		}
-		e.mu.RLock()
-		retained := len(e.headlessAccess) > 0
-		e.mu.RUnlock()
-		if retained && e.captureOwner != nil && (e.captureOwner.Snapshot().Driver == "headless" || runtime.Status().NativeReaderOnly) {
-			return nil
-		}
-		return errors.New("waiting for browser source-access confirmation before headless handoff")
-	})
+	e.bindInjectedReadiness(runtime)
 	if ids, err := e.store.BrowserAdmissionMediaRecaptureIDs(context.Background()); err == nil {
 		for _, id := range ids {
 			job, loadErr := e.store.MediaRecapture(context.Background(), id)
@@ -234,7 +204,7 @@ func (e *Engine) CollectionRuntime() collection.RuntimeStatus {
 		return collection.RuntimeStatus{Requested: "browser", Effective: "browser"}
 	}
 	status := e.collectionRuntime.Status()
-	if status.Effective == "headless" {
+	if status.Effective == collection.BackendHeadless {
 		e.mu.RLock()
 		status.AuthorizedSources = append([]domain.Source(nil), e.headlessAccess...)
 		e.mu.RUnlock()
@@ -246,104 +216,6 @@ func (e *Engine) RetryCollectionRuntime() {
 		e.collectionRuntime.Retry()
 	}
 }
-func (e *Engine) headlessEffective() bool {
-	return e.collectionRuntime != nil && e.collectionRuntime.Status().Effective == "headless"
-}
-func (e *Engine) StartHeadlessCollection(ctx context.Context) {
-	go func() {
-		ticker := time.NewTicker(500 * time.Millisecond)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-			e.stepXManual(ctx)
-			if e.collectionRuntime == nil || e.captureOwner == nil {
-				continue
-			}
-			e.releaseTerminalCaptureSessions(ctx)
-			// A native reader owns the signed-in profile solely for user interaction.
-			// It has neither a Quiet collector nor Bridge command consumers.
-			if e.collectionRuntime.Status().NativeReaderOnly {
-				continue
-			}
-			e.processHybridBrowserMediaRecaptures(ctx)
-			if active, err := e.store.ActiveSession(ctx); err == nil && active != nil && hybridCollectionSession(*active) {
-				if _, err := e.startNext(ctx, active.ID); err != nil {
-					operational.Problem(e.logger, "capture_recovery", "retry_admission", "deferred", err, active.ID)
-				}
-			}
-			collector, driver, workerID := collection.BackendQuiet, "browser", "aku-browser-quiet-v1"
-			if e.headlessEffective() {
-				collector, driver, workerID = collection.BackendHeadless, "headless", "aku-headless-v1"
-			}
-			if !e.beginFixtureCaptureStep() {
-				continue
-			}
-			id, err := e.ordinaryPendingRun(ctx, collector)
-			var recaptures []string
-			if err != nil || id == "" {
-				id = ""
-				recaptures = e.queuedInternalMediaRecaptures(ctx, collector)
-				if len(recaptures) == 0 {
-					// An empty poll must leave the worker's idle timer running.
-					e.endFixtureCaptureStep()
-					continue
-				}
-			}
-			lease, err := e.acquireCaptureLease()
-			if err != nil {
-				e.endFixtureCaptureStep()
-				continue
-			}
-			if lease == nil || lease.Driver() != driver {
-				lease.Release()
-				e.endFixtureCaptureStep()
-				continue
-			}
-			func() {
-				defer e.endFixtureCaptureStep()
-				defer lease.Release()
-				if id == "" {
-					e.captureInternalMediaRecapture(ctx, recaptures, driver, collector, workerID)
-					return
-				}
-				command, err := e.claimCommandForCollector(ctx, id, workerID, driver, collector)
-				if err != nil || command == nil {
-					return
-				}
-				run, err := e.store.GetRun(ctx, id)
-				if err != nil {
-					return
-				}
-				captureCtx := ctx
-				var lifecycle *workerprotocol.BrowserLifecycle
-				if collector == collection.BackendHeadless && run.Source == domain.SourceX {
-					if trigger, readErr := e.store.SessionUpdateTrigger(ctx, run.SessionID); readErr == nil && trigger == domain.UpdateTriggerScheduler {
-						lifecycle = &workerprotocol.BrowserLifecycle{}
-						captureCtx = workerprotocol.ObserveBrowserLifecycle(ctx, lifecycle)
-					}
-				}
-				observation, err := e.captureForCollector(captureCtx, run.Source, command.Payload, collector)
-				if ctx.Err() != nil {
-					return
-				}
-				if err == nil {
-					_, err = e.AcceptObservation(ctx, command.ID, id, observation)
-				}
-				if err != nil {
-					_, err = e.FailCommand(ctx, command.ID, id, e.classifyCaptureFailure(err, collector, run.Source, id))
-				}
-				if err == nil && lifecycle != nil && ctx.Err() == nil {
-					captureactivity.ScheduledBrowserLifecycle(e.logger, run.ID, command.ID, collector, *lifecycle)
-				}
-			}()
-		}
-	}()
-}
-
 func (e *Engine) processHybridBrowserMediaRecaptures(ctx context.Context) {
 	if e.collectionRuntime == nil {
 		return
@@ -563,7 +435,7 @@ func (e *Engine) captureInternalMediaRecapture(ctx context.Context, ids []string
 			return
 		}
 		if err == nil {
-			_, err = e.acceptMediaRecapture(ctx, id, observation, collector == "headless")
+			_, err = e.acceptMediaRecapture(ctx, id, observation, collector == collection.BackendHeadless)
 		}
 		if err != nil {
 			_, _ = e.FailMediaRecapture(ctx, id, e.classifyCaptureFailure(err, collector, job.Source, id))
@@ -948,17 +820,6 @@ func (e *Engine) facebookBrowserSourceReady() bool {
 	for _, source := range status.Actual.SourceAccess.Sources {
 		if source.Source == string(domain.SourceFacebook) {
 			return source.Ready && source.PermissionGranted && source.ScriptRegistered
-		}
-	}
-	return false
-}
-
-func (e *Engine) headlessSourceAuthorized(source domain.Source) bool {
-	e.mu.RLock()
-	defer e.mu.RUnlock()
-	for _, allowed := range e.headlessAccess {
-		if allowed == source {
-			return true
 		}
 	}
 	return false

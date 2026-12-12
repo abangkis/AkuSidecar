@@ -122,7 +122,7 @@ func (r *DevelopmentFixtureRuntime) StartBatch(ctx context.Context) (domain.Sess
 	}
 	pumpCtx, cancel := context.WithCancel(ctx)
 	r.pumpCancel = cancel
-	r.Engine.StartHeadlessCollection(pumpCtx)
+	r.Engine.StartCaptureDispatch(pumpCtx)
 	select {
 	case <-r.backend.entered:
 		return session, nil
