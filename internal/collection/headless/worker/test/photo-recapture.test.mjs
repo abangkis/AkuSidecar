@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {photoRecaptureObservation} from '../photo-recapture.mjs';
-import {capture} from '../capture.mjs';
+import {photoRecaptureObservation} from '../../../workerassets/shared/photo-recapture.mjs';
+import {capture} from '../../../workerassets/shared/capture.mjs';
 const url='https://www.facebook.com/photo.php?fbid=123';
 const fixture=()=>({status:'verified_photo_media',identityKind:'photo',photoId:'123',ownerId:'456',
   provenance:'exact_photo_metadata_and_visible_image',media:{kind:'image',url:'https://media.fbcdn.net/photo.jpg',loaded:true,width:1200,height:800},

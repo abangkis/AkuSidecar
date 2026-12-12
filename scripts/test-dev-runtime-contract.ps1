@@ -26,7 +26,7 @@ function New-SyntheticBundle([string] $RuntimeRoot, [switch] $Candidate, [string
     foreach ($entry in Get-DevRuntimeEntries) {
         $name = if ($Candidate) { $entry.Candidate } else { $entry.Target }
         $path = Join-Path $RuntimeRoot $name
-        if ($name -match '^(headless-worker|ui-reader-broker|main-browser-transport|x-daily-owner)(\.next)?$') {
+        if ($name -match '^(capture-worker|ui-reader-broker|main-browser-transport|x-daily-owner)(\.next)?$') {
             New-Item -ItemType Directory -Path $path -Force | Out-Null
             [IO.File]::WriteAllText((Join-Path $path 'fixture.marker'), $Marker)
             New-Item -ItemType Directory -Path (Join-Path $path 'subdir') -Force | Out-Null
@@ -44,7 +44,7 @@ function New-SyntheticBundle([string] $RuntimeRoot, [switch] $Candidate, [string
         buildTags = @('auth_session_dev')
         binaryFile = $binaryFile
         binarySha256 = $binary.sha256
-        headlessWorker = [ordered]@{ destinationDirectory = (Join-Path $RuntimeRoot $(if ($Candidate) { 'headless-worker.next' } else { 'headless-worker' })) }
+        captureWorker = [ordered]@{ destinationDirectory = (Join-Path $RuntimeRoot $(if ($Candidate) { 'capture-worker.next' } else { 'capture-worker' })) }
         artifacts = $artifacts
     }
     [IO.File]::WriteAllText((Join-Path $RuntimeRoot $stateName), ($state | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
@@ -91,7 +91,7 @@ function New-PrepareOnlyFixture([string] $WorkspaceRoot, [string] $SourceRepo, [
     $fakeWorkerSource = Join-Path $WorkspaceRoot 'worker-source'
     $fakeRuntime = Join-Path $fakeRepo 'runtime\dev'
     New-Item -ItemType Directory -Path $fakeScripts,$fakeBrowserScripts,$fakeUi,$fakeDomain,$fakeWorkerSource,$fakeRuntime,$fakeSupervisorDirectory,(Join-Path $WorkspaceRoot 'SharedTemp') -Force | Out-Null
-    foreach ($name in @('build-dev.ps1', 'source-cache.ps1', 'worker-backup-retention.ps1', 'dev-runtime-contract.ps1', 'restart-dev.ps1', 'dev-restart-workflow.ps1', 'dev-native-derivation-hold.ps1', 'stage-dev-x-assets.mjs', 'register-reader-broker-dev.ps1')) {
+    foreach ($name in @('build-dev.ps1', 'source-cache.ps1', 'worker-backup-retention.ps1', 'native-stage-retention.ps1', 'dev-runtime-contract.ps1', 'restart-dev.ps1', 'dev-restart-workflow.ps1', 'dev-native-derivation-hold.ps1', 'stage-dev-x-assets.mjs', 'register-reader-broker-dev.ps1')) {
         if ($name -eq 'source-cache.ps1' -and -not (Test-Path -LiteralPath (Join-Path $SourceRepo "scripts\$name") -PathType Leaf)) { continue }
         Copy-Item -LiteralPath (Join-Path $SourceRepo "scripts\$name") -Destination (Join-Path $fakeScripts $name) -Force
     }
@@ -101,7 +101,7 @@ function New-PrepareOnlyFixture([string] $WorkspaceRoot, [string] $SourceRepo, [
     [IO.File]::WriteAllText((Join-Path $fakeDomain 'types.go'), 'package domain; const ApplicationVersion = "0.0.0-synthetic"')
     [IO.File]::WriteAllText($fakeSupervisor, 'synthetic Supervisor executable placeholder; PrepareOnly must not invoke it')
 
-    $sourceWorker = Join-Path $SourceRepo 'runtime\dev\headless-worker'
+    $sourceWorker = Join-Path $SourceRepo 'runtime\dev\capture-worker'
     foreach ($name in @('node.exe', 'node.pin.json', 'LICENSE', 'LICENSE-AkuSidecar')) {
         Copy-Item -LiteralPath (Join-Path $sourceWorker $name) -Destination (Join-Path $fakeWorkerSource $name) -Force
     }
@@ -113,10 +113,14 @@ New-Item -ItemType Directory -Path $DestinationDirectory -Force | Out-Null
 foreach ($name in @('node.exe', 'node.pin.json', 'LICENSE', 'LICENSE-AkuSidecar')) {
     Copy-Item -LiteralPath (Join-Path $source $name) -Destination (Join-Path $DestinationDirectory $name) -Force
 }
-[IO.File]::WriteAllText((Join-Path $DestinationDirectory 'worker.mjs'), 'export const syntheticWorker = true;')
+foreach ($entry in @('workerassets/shared/quiet-worker.mjs','workerassets/shared/worker-runtime.mjs','headless/worker/worker.mjs')) {
+    $file = Join-Path $DestinationDirectory $entry
+    New-Item -ItemType Directory -Path (Split-Path -Parent $file) -Force | Out-Null
+    [IO.File]::WriteAllText($file, 'export const syntheticWorker = true;')
+}
 [ordered]@{ status = 'ok'; nodeVersion = '24.16.0-synthetic'; destinationDirectory = $DestinationDirectory } | ConvertTo-Json -Compress
 '@
-    [IO.File]::WriteAllText((Join-Path $fakeBrowserScripts 'stage-headless-worker.ps1'), $workerStager, [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $fakeBrowserScripts 'stage-capture-worker.ps1'), $workerStager, [Text.UTF8Encoding]::new($false))
     $nativeStager = @'
 import fs from 'node:fs';
 import path from 'node:path';
@@ -224,7 +228,7 @@ try {
     $tamperRoot = Join-Path $fixtureRoot 'promotion-tamper'
     New-SyntheticBundle $tamperRoot -Marker 'old'
     New-SyntheticBundle $tamperRoot -Candidate -Marker 'candidate'
-    [IO.File]::AppendAllText((Join-Path $tamperRoot 'headless-worker.next\fixture.marker'), '-tampered')
+    [IO.File]::AppendAllText((Join-Path $tamperRoot 'capture-worker.next\fixture.marker'), '-tampered')
     $activeBefore = @(Get-DevRuntimeInventory $tamperRoot | ConvertTo-Json -Depth 5 -Compress)
     $script:promotionMoveLog = @()
     $tamperRejected = $false

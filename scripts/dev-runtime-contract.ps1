@@ -1,11 +1,19 @@
 # Shared development bundle contract. Loading this file has no side effects.
-function Get-DevRuntimeEntries {
+function Get-DevWorkerDirectoryName([string] $RuntimeRoot) {
+    # Existing installations and rollback bundles use the original directory.
+    if ((Test-Path -LiteralPath (Join-Path $RuntimeRoot 'headless-worker') -PathType Container) -and
+        -not (Test-Path -LiteralPath (Join-Path $RuntimeRoot 'capture-worker'))) { return 'headless-worker' }
+    return 'capture-worker'
+}
+
+function Get-DevRuntimeEntries([string] $WorkerName = 'capture-worker') {
+    if ($WorkerName -notin @('headless-worker', 'capture-worker')) { throw 'Invalid worker directory.' }
     @(
         @{ Candidate = 'aku-sidecar.next.exe'; Target = 'aku-sidecar.exe' },
         @{ Candidate = 'aku-reader-broker.next.exe'; Target = 'aku-reader-broker.exe' },
         @{ Candidate = 'ui-reader-broker.next'; Target = 'ui-reader-broker' },
         @{ Candidate = 'com.akubrowser.reader_activation.next.json'; Target = 'com.akubrowser.reader_activation.json' },
-        @{ Candidate = 'headless-worker.next'; Target = 'headless-worker' },
+        @{ Candidate = 'capture-worker.next'; Target = $WorkerName },
         @{ Candidate = 'main-browser-transport.next'; Target = 'main-browser-transport' },
         @{ Candidate = 'x-daily-owner.next'; Target = 'x-daily-owner' }
     )
@@ -25,7 +33,8 @@ function Get-DevRuntimeRelativeFilePath([string] $Directory, [string] $File) {
 function Get-DevRuntimeInventory([string] $RuntimeRoot, [switch] $Candidate) {
     $root = Get-WorkerBackupCanonicalRuntimeRoot $RuntimeRoot
     $rows = @()
-    foreach ($entry in Get-DevRuntimeEntries) {
+    $workerName = if ($Candidate) { 'capture-worker' } else { Get-DevWorkerDirectoryName $root }
+    foreach ($entry in Get-DevRuntimeEntries $workerName) {
         $name = if ($Candidate) { $entry.Candidate } else { $entry.Target }
         $path = Join-Path $root $name
         if (-not (Test-Path -LiteralPath $path)) { throw "Development bundle entry is missing: $name" }
@@ -154,15 +163,18 @@ function Invoke-DevRuntimePromotion([string] $RuntimeRoot) {
     $null = Assert-DevRuntimeBundle $root -Candidate
     $backup = Join-Path $root ('.dev-runtime-rollback-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $backup | Out-Null
+    $previousWorker = Get-DevWorkerDirectoryName $root
     $steps = @()
     try {
         $entries = @(Get-DevRuntimeEntries) + @(@{ Candidate = 'aku-sidecar.next.exe.runtime-state.json'; Target = 'aku-sidecar.exe.runtime-state.json' })
         foreach ($entry in $entries) {
-            $step = @{ Entry = $entry; Saved = $false; Installed = $false }
+            $previousName = if ($entry.Target -eq 'capture-worker') { $previousWorker } else { $entry.Target }
+            $step = @{ Entry = $entry; PreviousName = $previousName; Saved = $false; Installed = $false }
             $steps += $step
             $destination = Join-Path $root $entry.Target
-            if (Test-Path -LiteralPath $destination) {
-                Move-Item -LiteralPath $destination -Destination (Join-Path $backup $entry.Target)
+            $previous = Join-Path $root $previousName
+            if (Test-Path -LiteralPath $previous) {
+                Move-Item -LiteralPath $previous -Destination (Join-Path $backup $previousName)
                 $step.Saved = $true
             }
             Move-Item -LiteralPath (Join-Path $root $entry.Candidate) -Destination $destination
@@ -171,7 +183,7 @@ function Invoke-DevRuntimePromotion([string] $RuntimeRoot) {
         $statePath = Join-Path $root 'aku-sidecar.exe.runtime-state.json'
         $state = Get-Content -LiteralPath $statePath -Raw -Encoding UTF8 | ConvertFrom-Json
         $state.binaryFile = 'aku-sidecar.exe'
-        $state.headlessWorker.destinationDirectory = Join-Path $root 'headless-worker'
+        $state.captureWorker.destinationDirectory = Join-Path $root 'capture-worker'
         [IO.File]::WriteAllText($statePath, ($state | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
         $null = Assert-DevRuntimeBundle $root
     } catch {
@@ -182,7 +194,7 @@ function Invoke-DevRuntimePromotion([string] $RuntimeRoot) {
             try {
                 $destination = Join-Path $root $step.Entry.Target
                 if ($step.Installed) { Move-Item -LiteralPath $destination -Destination (Join-Path $root $step.Entry.Candidate) }
-                if ($step.Saved) { Move-Item -LiteralPath (Join-Path $backup $step.Entry.Target) -Destination $destination }
+                if ($step.Saved) { Move-Item -LiteralPath (Join-Path $backup $step.PreviousName) -Destination (Join-Path $root $step.PreviousName) }
             } catch { $restoreErrors += $_.Exception.Message }
         }
         if ($restoreErrors.Count -gt 0) { throw "Development promotion failed: $cause; rollback incomplete at $backup : $($restoreErrors -join '; ')" }
@@ -222,7 +234,8 @@ function Get-DevRuntimeRollbackPath([string] $RuntimeRoot, [string] $BackupPath)
 }
 
 function Assert-DevRuntimeRollbackBundle([string] $BackupPath) {
-    $allowed = @((Get-DevRuntimeEntries | ForEach-Object { $_.Target })) + @('aku-sidecar.exe.runtime-state.json')
+    $workerName = Get-DevWorkerDirectoryName $BackupPath
+    $allowed = @((Get-DevRuntimeEntries $workerName | ForEach-Object { $_.Target })) + @('aku-sidecar.exe.runtime-state.json')
     foreach ($entry in Get-ChildItem -LiteralPath $BackupPath -Force -ErrorAction Stop) {
         if ($allowed -cnotcontains $entry.Name) { throw "Unexpected rollback entry: $($entry.FullName)" }
     }
@@ -236,7 +249,7 @@ function Assert-DevRuntimeRollbackBundle([string] $BackupPath) {
             throw "Rollback contains data or evidence: $($entry.FullName)"
         }
     }
-    $null = Get-WorkerBackupBundleInventory (Join-Path $BackupPath 'headless-worker')
+    $null = Get-WorkerBackupBundleInventory (Join-Path $BackupPath $workerName)
     $null = Assert-DevRuntimeBundle $BackupPath
     return @($entries | Where-Object { -not $_.PSIsContainer })
 }

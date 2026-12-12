@@ -6,7 +6,7 @@ import { mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
-import { canonicalSourceURL, evidenceKey } from '../internal/collection/headless/worker/observation.mjs';
+import { canonicalSourceURL, evidenceKey } from '../internal/collection/workerassets/shared/observation.mjs';
 import { compareReport, comparisonScope, nativeIdentity } from './authenticated-parity-comparison.mjs';
 import { startNativeObserver, summarizeNativeVisibility } from './headless-native-observer.mjs';
 
@@ -184,9 +184,9 @@ export async function loadCandidate(artifactArgument, {quiet = false} = {}) {
     throw new HarnessError('invalid_candidate_pointer');
   }
   const versionRoot = await containedRealpath(artifactRoot, join(artifactRoot, 'runtime', 'versions', pointer.version), 'candidate_version');
-  const workerRoot = join(versionRoot, 'headless-worker');
+  const workerRoot = join(versionRoot, 'capture-worker');
   const nodeExe = await containedRealpath(versionRoot, join(workerRoot, 'node.exe'), 'candidate_node');
-  const worker = await containedRealpath(versionRoot, join(workerRoot, quiet ? 'quiet-worker.mjs' : 'worker.mjs'), 'candidate_worker');
+  const worker = await containedRealpath(versionRoot, join(workerRoot, quiet ? 'workerassets/shared/quiet-worker.mjs' : 'headless/worker/worker.mjs'), 'candidate_worker');
   const bridgePath = await containedRealpath(versionRoot, join(versionRoot, 'AkuBridge'), 'candidate_bridge');
   const [nodeInfo, workerInfo, bridgeInfo] = await Promise.all([stat(nodeExe), stat(worker), stat(bridgePath)]);
   if (!nodeInfo.isFile() || !workerInfo.isFile() || !bridgeInfo.isDirectory()) throw new HarnessError('candidate_runtime_incomplete');
@@ -327,7 +327,7 @@ function workerClient(candidate) {
     cwd: candidate.versionRoot,
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe'],
-    env: {...process.env, AKU_PARITY_WORKER_ROOT:dirname(candidate.packagedWorker || candidate.worker)},
+    env: {...process.env, AKU_PARITY_WORKER_ROOT:dirname(candidate.nodeExe)},
   });
   const pending = new Map();
   let textBuffer = '';
@@ -605,7 +605,6 @@ async function main() {
     operatorTools.push({role,path:relative(sidecar,path),sha256:createHash('sha256').update(await readFile(path)).digest('hex')});
   }
   if (args.diagnosticWorker) {
-    candidate.packagedWorker = candidate.worker;
     candidate.worker = await containedRealpath(join(sidecar,'build'),args.diagnosticWorker,'diagnostic_worker');
     const info = await stat(candidate.worker);
     if (!info.isFile() || info.size > 256 * 1024 || !candidate.worker.endsWith('.mjs')) throw new HarnessError('invalid_diagnostic_worker');

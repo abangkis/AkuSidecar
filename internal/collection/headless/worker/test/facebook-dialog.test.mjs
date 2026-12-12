@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 
-const boundary=await readFile(new URL('../vendor/facebook-boundary.js',import.meta.url),'utf8');
-const extractor=await readFile(new URL('../vendor/facebook-extract.js',import.meta.url),'utf8');
+const boundary=await readFile(new URL('../../../workerassets/shared/vendor/facebook-boundary.js',import.meta.url),'utf8');
+const extractor=await readFile(new URL('../../../workerassets/shared/vendor/facebook-extract.js',import.meta.url),'utf8');
 const link=id=>`https://www.facebook.com/fixture/posts/${id}/`;
 const post=(id,text='Full post',author='Fixture',media=[])=>({id,text,author,media,
   getBoundingClientRect:()=>({width:600,height:400,top:100,bottom:500}),

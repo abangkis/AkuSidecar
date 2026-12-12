@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {fileURLToPath} from 'node:url';
 import {sourceAssets} from '../worker.mjs';
-import {sourceFreshnessContractFor} from '../source-freshness-contract.mjs';
-import {recoverHeadlessFreshness} from '../headless-freshness.mjs';
+import {sourceFreshnessContractFor} from '../../../workerassets/shared/source-freshness-contract.mjs';
+import {recoverHeadlessFreshness} from '../../../workerassets/shared/headless-freshness.mjs';
 
 const assets=await sourceAssets(fileURLToPath(new URL('../../../../../../AkuBridge/',import.meta.url)),'instagram');
 const actual=sourceFreshnessContractFor(assets,'instagram');

@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
-import {capturePrimitivesFor} from '../capture-primitives.mjs';
-import {finalizeXReplyEvidence, prepareXPassiveEvidence, resolveXPassiveEvidence} from '../x-passive-evidence.mjs';
-import {capture} from '../capture.mjs';
-import {MAX_SINGLE_POST_BYTES, toObservation} from '../observation.mjs';
+import {capturePrimitivesFor} from '../../../workerassets/shared/capture-primitives.mjs';
+import {finalizeXReplyEvidence, prepareXPassiveEvidence, resolveXPassiveEvidence} from '../../../workerassets/shared/x-passive-evidence.mjs';
+import {capture} from '../../../workerassets/shared/capture.mjs';
+import {MAX_SINGLE_POST_BYTES, toObservation} from '../../../workerassets/shared/observation.mjs';
 
 const bridge = new URL('../../../../../../AkuBridge/', import.meta.url);
 const names = ['x-response-evidence-adapter.js', 'x-media-evidence-runtime.js', 'capture-primitives.js', 'bounded-capture-policy.js', 'capture-quality-policy.js',
@@ -14,7 +14,7 @@ const names = ['x-response-evidence-adapter.js', 'x-media-evidence-runtime.js', 
 const templates = await Promise.all(names.map(async name => ({relative: 'AkuBridge/' + name,
   execute: !name.startsWith('x-') && !name.startsWith('diagnostics/'), content: await readFile(new URL(name, bridge), 'utf8')})));
 for (const name of ['x-quote-identity.js', 'x-extract.js']) templates.push({relative: 'worker/vendor/' + name,
-  execute: true, content: await readFile(new URL('../vendor/' + name, import.meta.url), 'utf8')});
+  execute: true, content: await readFile(new URL('../../../workerassets/shared/vendor/' + name, import.meta.url), 'utf8')});
 const ownID = '2106867448746021278', parentID = '2106867448746021279';
 const native = `https://x.com/owner/status/${ownID}`;
 const poster = 'https://pbs.twimg.com/ext_tw_video_thumb/12345/pu/img/poster.jpg';

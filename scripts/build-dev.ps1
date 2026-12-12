@@ -19,7 +19,7 @@ if ($Verify) {
     if ($LASTEXITCODE -ne 0) { throw 'Native reader regression gate failed.' }
 }
 $runtimeDir = Join-Path $repoRoot 'runtime\dev'
-$workerStager = Join-Path (Split-Path -Parent $repoRoot) 'AkuBrowser\scripts\stage-headless-worker.ps1'
+$workerStager = Join-Path (Split-Path -Parent $repoRoot) 'AkuBrowser\scripts\stage-capture-worker.ps1'
 if (-not (Test-Path -LiteralPath $workerStager -PathType Leaf)) {
     throw "Required pin-checked worker staging helper is missing: $workerStager"
 }
@@ -59,7 +59,7 @@ $env:GOTMPDIR = $goTempRoot
 $output = Join-Path $runtimeDir $OutputName
 $candidateBuild = $OutputName -eq 'aku-sidecar.next.exe'
 $suffix = if ($candidateBuild) { '.next' } else { '' }
-$workerDirectoryName = if ($OutputName -eq 'aku-sidecar.next.exe') { 'headless-worker.next' } else { 'headless-worker' }
+$workerDirectoryName = if ($OutputName -eq 'aku-sidecar.next.exe') { 'capture-worker.next' } else { 'capture-worker' }
 $provenancePath = "$output.runtime-state.json"
 $workerDestination = [IO.Path]::GetFullPath((Join-Path $runtimeDir $workerDirectoryName))
 $runtimeBoundary = [IO.Path]::GetFullPath($runtimeDir).TrimEnd('\') + '\'
@@ -93,11 +93,11 @@ try {
     # Use the release stager so development keeps the same runtime contract.
     # The release stager accepts project build/artifact roots, not runtime/dev.
     # Stage there first, then retain the old development assets before promotion.
-    if ($OnStage) { & $OnStage 'stage headless worker' }
+    if ($OnStage) { & $OnStage 'stage capture worker' }
     $workerStage = Join-Path $repoRoot ('build\dev-worker-stage-' + [Guid]::NewGuid().ToString('n'))
     $workerProvenanceText = & $workerStager -DestinationDirectory $workerStage
     $workerProvenance = ($workerProvenanceText | Out-String) | ConvertFrom-Json
-    if ($workerProvenance.status -ne 'ok') { throw 'Headless worker staging failed.' }
+    if ($workerProvenance.status -ne 'ok') { throw 'Capture worker staging failed.' }
     $priorWorkerStage = Join-Path $runtimeDir ($workerBackupPrefix + [Guid]::NewGuid().ToString('n'))
     $workerStageBackedUp = $false
     try {
@@ -145,7 +145,7 @@ try {
         builtAtUtc = [DateTime]::UtcNow.ToString('o')
         binaryFile = $OutputName
         binarySha256 = $binaryHash
-        headlessWorker = $workerProvenance
+        captureWorker = $workerProvenance
         buildTags = @('auth_session_dev')
         bundleSchema = 'aku.dev-runtime-bundle.v1'
         artifacts = @(Get-DevRuntimeInventory $runtimeDir -Candidate:$candidateBuild)

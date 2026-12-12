@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { capture } from '../capture.mjs';
-import { createXTextRecovery } from '../x-text-recovery.mjs';
+import { capture } from '../../../workerassets/shared/capture.mjs';
+import { createXTextRecovery } from '../../../workerassets/shared/x-text-recovery.mjs';
 
 const urlFor = id => `https://x.com/theo/status/${id}`;
 const assets = [

@@ -16,7 +16,7 @@ try{
  $env:TEMP=$root;$env:TMP=$root;$env:GOTMPDIR=$root
  $env:GOCACHE=Join-Path $project '.go-build\x-development-entry';$env:GOMODCACHE=Join-Path $project '.go-build\mod'
  $env:GOWORK='off';$env:GOPROXY='off';$env:GOSUMDB='off';$env:GOTOOLCHAIN='local';$env:CGO_ENABLED='0';$env:GOFLAGS=''
- $env:AKU_CHROME_FIXTURE_NODE=Join-Path $project 'runtime\dev\headless-worker\node.exe';$env:AKU_CHROME_FIXTURE_ROOT=$root
+ $env:AKU_CHROME_FIXTURE_NODE=Join-Path $project 'runtime\dev\capture-worker\node.exe';$env:AKU_CHROME_FIXTURE_ROOT=$root
  $env:AKU_X_DEV_ENTRY_IMAGES=$root
  Write-Output ('Offline ordinary-development X entry: '+$id) | Tee-Object -FilePath $log
  if(!$MainOnly){

@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
-import {emptyCaptureDiagnostics} from '../capture.mjs';
-const code=await readFile(new URL('../vendor/facebook-photo-evidence.js',import.meta.url),'utf8');
+import {emptyCaptureDiagnostics} from '../../../workerassets/shared/capture.mjs';
+const code=await readFile(new URL('../../../workerassets/shared/vendor/facebook-photo-evidence.js',import.meta.url),'utf8');
 const uri='https://scontent.example.fbcdn.net/photo.jpg?token=fixture';
 const photo=()=>({__typename:'Photo',id:'123',owner:{id:'456'},image:{uri}});
 function run({records=[photo()],url='https://www.facebook.com/photo?fbid=123',src=uri,loaded=true,style={},rect={},text}={}) {

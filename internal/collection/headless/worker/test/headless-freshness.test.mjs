@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recoverHeadlessFreshness } from '../headless-freshness.mjs';
+import { recoverHeadlessFreshness } from '../../../workerassets/shared/headless-freshness.mjs';
 
 const home = 'https://x.com/home';
 const homeWithQuery = 'https://x.com/home?tab=for-you#feed';

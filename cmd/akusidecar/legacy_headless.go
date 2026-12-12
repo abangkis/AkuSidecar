@@ -29,7 +29,7 @@ type legacyHeadlessLauncher struct {
 func newLegacyHeadlessLauncher(paths workerassets.Paths, chrome, profile, profileDirectory string, diagnostics *workerdiagnostics.Diagnostics) *legacyHeadlessLauncher {
 	options := headless.Options{
 		Node:                    paths.Node,
-		Worker:                  filepath.Join(filepath.Dir(paths.Worker), "worker.mjs"),
+		Worker:                  filepath.Join(filepath.Dir(paths.Node), "headless", "worker", "worker.mjs"),
 		Pin:                     paths.Pin,
 		BridgePath:              paths.BridgePath,
 		Chrome:                  chrome,

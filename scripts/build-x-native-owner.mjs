@@ -24,7 +24,7 @@ export async function buildMainBrowserTransportPackage(outputDirectory){
 }
 export async function verifySharedDiagnosticCore(read=readFile){
   const canonical=resolve(project,'..','AkuBridge','diagnostics','state-core.js');
-  const runtime=resolve(project,'internal','collection','headless','worker','vendor','diagnostic-state-core.js');
+  const runtime=resolve(project,'internal','collection','workerassets','shared','vendor','diagnostic-state-core.js');
   const [source,copy]=await Promise.all([read(canonical),read(runtime)]);
   if(!Buffer.from(source).equals(Buffer.from(copy)))throw new Error('diagnostic_core_source_mismatch');
   return hash(source);

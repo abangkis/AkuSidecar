@@ -2,13 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile, writeFile } from 'node:fs/promises';
-import { toObservation } from '../observation.mjs';
+import { toObservation } from '../../../workerassets/shared/observation.mjs';
 
 const shared = await readFile(new URL('../../../../../../AkuBridge/capture-primitives.js', import.meta.url), 'utf8');
 const registry = await readFile(new URL('../../../../../../AkuBridge/source-adapter-runtime.js', import.meta.url), 'utf8');
 const linkedinPermalink = await readFile(new URL('../../../../../../AkuBridge/linkedin-permalink-policy.js', import.meta.url), 'utf8');
 const linkedinPromotion = await readFile(new URL('../../../../../../AkuBridge/linkedin-promotion-policy.js', import.meta.url), 'utf8');
-const extractor = await readFile(new URL('../vendor/adapter-extract.js', import.meta.url), 'utf8');
+const extractor = await readFile(new URL('../../../workerassets/shared/vendor/adapter-extract.js', import.meta.url), 'utf8');
 
 function element({ tagName = 'DIV', rect = { width: 500, height: 240, left: 0, right: 500, top: 20, bottom: 260 },
   attrs = {}, text = '', parent = null, children = [] } = {}) {

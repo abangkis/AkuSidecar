@@ -3,10 +3,10 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
-import {capture} from '../capture.mjs';
+import {capture} from '../../../workerassets/shared/capture.mjs';
 import {sourceAssets} from '../worker.mjs';
 import {fileURLToPath} from 'node:url';
-import {sourceFreshnessContractFor} from '../source-freshness-contract.mjs';
+import {sourceFreshnessContractFor} from '../../../workerassets/shared/source-freshness-contract.mjs';
 const bridge=fileURLToPath(new URL('../../../../../../AkuBridge/',import.meta.url));
 const runtime=await readFile(new URL('../../../../../../AkuBridge/source-freshness-runtime.js',import.meta.url),'utf8');
 const adapterAssets=await Promise.all(['capture-primitives.js','capture-quality-policy.js','source-adapter-runtime.js',...['x','linkedin','instagram','facebook'].map(source=>`adapters/${source}-adapter.js`)].map(async name=>({

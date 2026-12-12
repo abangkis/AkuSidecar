@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createTemporaryPage} from '../chrome.mjs';
-import {createChromeCommandSender,settleChromeCommandReply} from '../chrome-command-queue.mjs';
+import {createChromeCommandSender,settleChromeCommandReply} from '../../../workerassets/shared/chrome-command-queue.mjs';
 import {createOwnedInstagramBootstrapScope} from '../native-pilot/main-bootstrap-corroboration-scope.mjs';
 import {createIGTrace} from '../native-pilot/instagram-diagnostic-trace.mjs';
 

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import {createInstagramVideoRecovery,resolveAdditionalSourceMedia} from '../additional-source-media.mjs';
-import {capture} from '../capture.mjs';
+import {createInstagramVideoRecovery,resolveAdditionalSourceMedia} from '../../../workerassets/shared/additional-source-media.mjs';
+import {capture} from '../../../workerassets/shared/capture.mjs';
 import {resolveInstagramStructuredMediaInMainWorld} from '../../../../../../AkuBridge/instagram-main-world-media-resolver.js';
 import {resolveInstagramStructuredFeedInMainWorld} from '../../../../../../AkuBridge/instagram-main-world-feed-resolver.js';
 

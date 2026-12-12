@@ -31,12 +31,7 @@ func TestQuietWorkerBorrowedRPCEndToEnd(t *testing.T) {
 			t.Fatal("smoke paths must be absolute")
 		}
 	}
-	_, sourceFile, _, ok := runtime.Caller(0)
-	if !ok {
-		t.Fatal("could not resolve the current source checkout")
-	}
-	projectRoot := filepath.Clean(filepath.Join(filepath.Dir(sourceFile), "..", "..", ".."))
-	workerPath := filepath.Join(projectRoot, "internal", "collection", "headless", "worker", WorkerEntry)
+	workerPath := workerassets.SharedEntry(runtimePath, WorkerEntry)
 	paths := workerassets.Paths{
 		Node: filepath.Join(runtimePath, "node.exe"), Worker: workerPath,
 		Pin: filepath.Join(runtimePath, "node.pin.json"), BridgePath: bridgePath,

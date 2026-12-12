@@ -180,7 +180,13 @@ func TestPostScreenshotChromeOfflineSmoke(t *testing.T) {
 	}
 	_, source, _, _ := runtime.Caller(0)
 	project := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
-	node, err := screenshotNode(project, true)
+	var node string
+	var err error
+	if bin := os.Getenv("AKU_POST_SCREENSHOT_SMOKE_BIN"); bin != "" {
+		node, err = screenshotNodeAt(bin, project, false)
+	} else {
+		node, err = screenshotNode(project, true)
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

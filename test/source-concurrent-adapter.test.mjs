@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import {fileURLToPath} from 'node:url';
 import {createSourceConcurrentAdapter,sourceConcurrentDiagnostic} from '../internal/collection/headless/worker/source-concurrent-adapter.mjs';
 import {sourceAssets} from '../internal/collection/headless/worker/worker.mjs';
-import {createInstagramVideoRecovery} from '../internal/collection/headless/worker/additional-source-media.mjs';
+import {createInstagramVideoRecovery} from '../internal/collection/workerassets/shared/additional-source-media.mjs';
 import {resolveInstagramStructuredMediaInMainWorld} from '../../AkuBridge/instagram-main-world-media-resolver.js';
 import {resolveInstagramStructuredFeedInMainWorld} from '../../AkuBridge/instagram-main-world-feed-resolver.js';
 

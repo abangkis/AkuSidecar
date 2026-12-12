@@ -3,7 +3,7 @@ import { access, mkdir, realpath } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { resolve, isAbsolute } from 'node:path';
 import { promisify } from 'node:util';
-import {createChromeCommandSender,settleChromeCommandReply} from './chrome-command-queue.mjs';
+import {createChromeCommandSender,settleChromeCommandReply} from '../../workerassets/shared/chrome-command-queue.mjs';
 import {windowedIdentityForSource} from './windowed-identity.mjs';
 
 const CDP_TIMEOUT_MS = 15000;

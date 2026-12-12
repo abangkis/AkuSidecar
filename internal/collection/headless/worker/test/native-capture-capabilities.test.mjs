@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {captureIsolated,captureCapabilities,NATIVE_CAPTURE_CAPABILITIES,emptyCaptureDiagnostics} from '../capture.mjs';
-import {toObservation} from '../observation.mjs';
+import {captureIsolated,captureCapabilities,NATIVE_CAPTURE_CAPABILITIES,emptyCaptureDiagnostics} from '../../../workerassets/shared/capture.mjs';
+import {toObservation} from '../../../workerassets/shared/observation.mjs';
 import {projectCaptureWorkerDiagnostic} from '../native-pilot/shared/x-capture-worker-diagnostic.mjs';
 import {validateManualCaptureRequest} from '../native-pilot/shared/x-native-manual-capture.mjs';
 

@@ -30,12 +30,12 @@ function New-Bundle([string] $Root, [string] $Marker, [switch] $Candidate) {
     foreach ($entry in Get-DevRuntimeEntries) {
         $name = if ($Candidate) { $entry.Candidate } else { $entry.Target }
         $path = Join-Path $Root $name
-        if ($entry.Target -in @('headless-worker','ui-reader-broker','main-browser-transport','x-daily-owner')) {
+        if ($entry.Target -in @('capture-worker','ui-reader-broker','main-browser-transport','x-daily-owner')) {
             New-Item -ItemType Directory -Path $path | Out-Null
             [IO.File]::WriteAllText((Join-Path $path 'fixture.mjs'), "export const marker = '$Marker';")
         } else { [IO.File]::WriteAllText($path, $Marker) }
     }
-    $worker = Join-Path $Root $(if ($Candidate) { 'headless-worker.next' } else { 'headless-worker' })
+    $worker = Join-Path $Root $(if ($Candidate) { 'capture-worker.next' } else { 'capture-worker' })
     foreach ($name in @('node.exe','LICENSE','LICENSE-AkuSidecar')) { [IO.File]::WriteAllText((Join-Path $worker $name), "$Marker-$name") }
     $pin = [ordered]@{
         protocol=1;nodeSha256=(Get-FileHash -LiteralPath (Join-Path $worker 'node.exe')).Hash
@@ -47,7 +47,7 @@ function New-Bundle([string] $Root, [string] $Marker, [switch] $Candidate) {
         version='fixture';bundleSchema='aku.dev-runtime-bundle.v1';buildTags=@('auth_session_dev')
         binaryFile=$(if ($Candidate) {'aku-sidecar.next.exe'} else {'aku-sidecar.exe'})
         binarySha256=($artifacts | Where-Object path -EQ 'aku-sidecar.exe').sha256
-        headlessWorker=@{destinationDirectory=$worker};artifacts=$artifacts
+        captureWorker=@{destinationDirectory=$worker};artifacts=$artifacts
     }
     $stateName = if ($Candidate) {'aku-sidecar.next.exe.runtime-state.json'} else {'aku-sidecar.exe.runtime-state.json'}
     [IO.File]::WriteAllText((Join-Path $Root $stateName), ($state | ConvertTo-Json -Depth 8))
@@ -73,6 +73,7 @@ function Invoke-RestMethod {
     return [pscustomobject]@{status=$(if ($script:healthFails) {'bad'} else {'ok'});version=$(if ($script:versionFails) {'wrong'} else {'fixture'})}
 }
 function Start-Sleep {}
+function Set-RestartStage([string] $Stage) {}
 function Get-RegisteredDevService { return [pscustomobject]@{rootPid=123} }
 function Get-CimInstance {
     return [pscustomobject]@{ExecutablePath=$(if ($script:processFails) {'C:\wrong.exe'} else {$script:workflowTarget})}
@@ -92,7 +93,7 @@ try {
     Assert-True ((Assert-DevRuntimeBundle $case.root).binarySha256 -eq $case.sha) 'Active runtime changed.'
     Assert-True (Clean-Case $case) 'Repeated cleanup is not idempotent.'
 
-    foreach ($relative in @('capture.log','screenshot.png','report.json','source.go','headless-worker\capture.db','headless-worker\session.json','headless-worker\capture.jsonl')) {
+    foreach ($relative in @('capture.log','screenshot.png','report.json','source.go','capture-worker\capture.db','capture-worker\session.json','capture-worker\capture.jsonl')) {
         $case = New-Case ('evidence-' + [Guid]::NewGuid().ToString('N'))
         $path = Join-Path $case.old $relative
         [IO.File]::WriteAllText($path, 'must survive')
@@ -101,7 +102,7 @@ try {
         Assert-True ((Get-Content -LiteralPath $path -Raw) -eq 'must survive') "Evidence changed: $relative"
     }
     $case = New-Case 'tampered'
-    [IO.File]::AppendAllText((Join-Path $case.old 'headless-worker\fixture.mjs'), 'changed')
+    [IO.File]::AppendAllText((Join-Path $case.old 'capture-worker\fixture.mjs'), 'changed')
     Assert-True (-not (Clean-Case $case)) 'Tampered backup accepted.'
     Assert-Retained $case 'Tampered backup removed.'
     $case = New-Case 'invalid-keep'
@@ -118,7 +119,7 @@ try {
     Assert-Retained $case 'Outside path request changed rollback.'
 
     $case = New-Case 'locked'
-    $fileLock = [IO.File]::Open((Join-Path $case.old 'headless-worker\fixture.mjs'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+    $fileLock = [IO.File]::Open((Join-Path $case.old 'capture-worker\fixture.mjs'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
     try {
         Assert-True (-not (Clean-Case $case)) 'Locked rollback accepted.'
         Assert-Retained $case 'Locked backup partially deleted.'
@@ -129,7 +130,7 @@ try {
         $script:processes = @([pscustomobject]@{
             Name='fixture';ProcessId=99
             ExecutablePath=$(if ($reference -eq 'executable') {Join-Path $case.old 'node.exe'} else {'C:\fixture.exe'})
-            CommandLine=('fixture "' + (Join-Path $case.old 'headless-worker\fixture.mjs').Replace('\','/') + '"')
+            CommandLine=('fixture "' + (Join-Path $case.old 'capture-worker\fixture.mjs').Replace('\','/') + '"')
         })
         Assert-True (-not (Clean-Case $case)) "Process reference ignored: $reference"
         Assert-Retained $case "Referenced backup removed: $reference"
@@ -153,7 +154,7 @@ try {
     $external = Join-Path $fixture 'external-evidence'
     New-Item -ItemType Directory -Path $external | Out-Null
     [IO.File]::WriteAllText((Join-Path $external 'capture.png'), 'must survive')
-    $link = Join-Path $case.old 'headless-worker\external'
+    $link = Join-Path $case.old 'capture-worker\external'
     New-Item -ItemType Junction -Path $link -Target $external | Out-Null
     try {
         Assert-True (-not (Clean-Case $case)) 'Reparse child accepted.'
@@ -184,7 +185,7 @@ try {
         }
         $failed = $false
         $operation = Enter-DevRuntimeOperation $runtimeDir
-        try { & $activation } catch { $failed = $true }
+        try { & $activation } catch { if ($failure -eq "none") { throw }; $failed = $true }
         finally { $operation.ReleaseMutex(); $operation.Dispose() }
         $backups = @(Get-ChildItem -LiteralPath $runtimeDir -Directory -Force -Filter '.dev-runtime-rollback-*')
         if ($failure -eq 'none') {

@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process';
 import { PassThrough, Writable } from 'node:stream';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createWorkerDiagnostics } from '../worker-diagnostics.mjs';
+import { createWorkerDiagnostics } from '../../../workerassets/shared/worker-diagnostics.mjs';
 
 test('worker process keeps errors on stderr and only RPC replies on stdout', () => {
   const script = fileURLToPath(new URL('../worker.mjs', import.meta.url));

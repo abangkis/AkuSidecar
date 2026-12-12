@@ -1,5 +1,5 @@
-import {captureIsolated,validateCapture} from './capture.mjs';
-import {canonicalSourceURL} from './observation.mjs';
+import {captureIsolated,validateCapture} from '../../workerassets/shared/capture.mjs';
+import {canonicalSourceURL} from '../../workerassets/shared/observation.mjs';
 
 const details=new WeakMap();
 const sources=new Set(['x','instagram']);

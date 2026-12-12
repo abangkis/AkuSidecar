@@ -9,7 +9,7 @@ foreach($relative in @('runtime','runtime\qa','runtime\qa\auth-session-sidecar',
  if(!(Test-Path -LiteralPath $path)){New-Item -ItemType Directory -Path $path | Out-Null}
  if((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Owner test paths must be ordinary project directories.'}
 }
-$node=Join-Path $projectRoot 'runtime\dev\headless-worker\node.exe'
+$node=Join-Path $projectRoot 'runtime\dev\capture-worker\node.exe'
 if(!(Test-Path -LiteralPath $node -PathType Leaf)){throw 'Project Node executable unavailable.'}
 $runId=[guid]::NewGuid().ToString('N')
 $taskRoot=Join-Path $qaParent ('run-x-manual-owner-'+$runId)

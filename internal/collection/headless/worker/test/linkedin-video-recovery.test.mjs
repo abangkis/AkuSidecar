@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
-import {resolveAdditionalSourceMedia} from '../additional-source-media.mjs';
-import {toObservation} from '../observation.mjs';
+import {resolveAdditionalSourceMedia} from '../../../workerassets/shared/additional-source-media.mjs';
+import {toObservation} from '../../../workerassets/shared/observation.mjs';
 
 const readerSource=await readFile(new URL('../../../../../../AkuBridge/linkedin-main-world-media-resolver.js',import.meta.url),'utf8');
 const reader=vm.runInNewContext(readerSource.replace('export function','function')+';resolveLinkedInStructuredMediaInMainWorld');

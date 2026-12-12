@@ -44,7 +44,7 @@ $runtimeOperation = Enter-DevRuntimeOperation $runtimeDir
 try {
 $configHash = (Get-FileHash -LiteralPath $supervisorConfig -Algorithm SHA256).Hash
 $applicationConfigHash = (Get-FileHash -LiteralPath $plan.ConfigPath -Algorithm SHA256).Hash
-$null = Assert-WorkerBackupCopyReady -RuntimeRoot $runtimeDir -WorkerRoot (Join-Path $runtimeDir 'headless-worker') -BackupPrefix '.restart-dev-headless-worker-rollback-'
+$null = Assert-WorkerBackupCopyReady -RuntimeRoot $runtimeDir -WorkerRoot (Join-Path $runtimeDir (Get-DevWorkerDirectoryName $runtimeDir)) -BackupPrefix '.restart-dev-capture-worker-rollback-'
 Set-RestartStage 'build setup'
 & (Join-Path $PSScriptRoot 'build-dev.ps1') -OutputName 'aku-sidecar.next.exe' -Verify:$Verify -OnStage { param($name) Set-RestartStage $name }
 if ($LASTEXITCODE -ne 0) { throw 'AkuSidecar candidate build failed.' }

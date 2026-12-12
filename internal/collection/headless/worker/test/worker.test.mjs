@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { createHash } from 'node:crypto';
-import { canonicalSourceURL, evidenceKey, toObservation } from '../observation.mjs';
-import { capture, continuationMatches, validateCapture } from '../capture.mjs';
+import { canonicalSourceURL, evidenceKey, toObservation } from '../../../workerassets/shared/observation.mjs';
+import { capture, continuationMatches, validateCapture } from '../../../workerassets/shared/capture.mjs';
 import { runWorker, validateInit, validateRequest } from '../worker.mjs';
 
 test('accepts only canonical native X and Facebook recapture URLs', () => {

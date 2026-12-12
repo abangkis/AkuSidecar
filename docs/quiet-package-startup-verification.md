@@ -15,7 +15,7 @@ The local startup receipt is `AkuBrowser/build/quiet-capture-a9f38a7-17969985046
 
 ## Verifying the Go executable independently
 
-The `without_legacy_headless` build tag excludes the legacy Go backend from `cmd/akusidecar`. The standard build keeps it. The Windows builder's `-QuietVerification` option controls worker assets independently. The earlier Windows startup receipt covers the original executable.
+The `without_legacy_headless` build tag excludes the legacy Go backend from `cmd/akusidecar`. The standard build keeps it. The Windows builder's `-QuietVerification` option now sets this tag and omits the legacy JavaScript tree. The earlier Windows startup receipt covers the original executable.
 
 Run these checks from the AkuSidecar module root with a project-local build directory.
 
@@ -29,3 +29,30 @@ go list -deps -tags without_legacy_headless ./cmd/akusidecar | Select-String '/i
 ```
 
 Only the standard dependency list should match. In the tagged build the coordinator rejects a new Headless selection. Restoring a saved Headless request reports the failure and keeps the current Browser owner. Quiet and screenshots still require the shared Node assets. These checks do not exercise a packaged browser.
+
+## Shared Node and worker layout
+
+The shared source directory is `internal/collection/workerassets/shared`. The Windows stager in `AkuBrowser/scripts/stage-capture-worker.ps1` takes the collection directory as its source root. It reads the shared subtree for both variants. Only a standard build reads `headless/worker`. Both trees keep their relative module paths in the package.
+
+- `capture-worker/node.exe` and `capture-worker/node.pin.json` sit beside the worker subtrees. Quiet and screenshot rendering validate Node via `workerassets.ValidateNode`. Screenshot rendering does not require either capture entry point.
+- `capture-worker/workerassets/shared/quiet-worker.mjs` borrows the existing browser.
+- `capture-worker/headless/worker/worker.mjs` is the optional legacy entry. Its code and the native pilot are absent from the verification package.
+
+The launcher still accepts earlier manifests. Development promotion preserves the previous worker directory name in the rollback bundle. Activate a new developer build only with the matching AkuBrowser stager and AkuSidecar changes together.
+
+### Offline checks with a Windows verification package
+
+Set `$bin` to the absolute package directory containing `AkuSidecar.exe`. Use a disposable test environment. These tests use synthetic posts and fresh profiles.
+
+```powershell
+$env:AKU_QUIET_SMOKE_RUNTIME = Join-Path $bin 'capture-worker'
+$env:AKU_QUIET_SMOKE_CHROME = Join-Path $bin 'chromium/bin/chrome.exe'
+$env:AKU_QUIET_SMOKE_BRIDGE = Join-Path $bin 'AkuBridge'
+$env:AKU_QUIET_SMOKE_PACKAGED = '1'
+$env:AKU_POST_SCREENSHOT_SMOKE = '1'
+$env:AKU_POST_SCREENSHOT_SMOKE_BIN = $bin
+$env:AKU_POST_SCREENSHOT_CHROME = $env:AKU_QUIET_SMOKE_CHROME
+go test -count=1 -tags without_legacy_headless -run 'TestQuietCaptureCycleWithoutHeadlessLauncher|TestPostScreenshotChromeOfflineSmoke|TestScreenshotUsesOnlyPinnedSharedNode' ./internal/collection/quiet ./internal/httpapi
+```
+
+On 2026-12-12 the Windows verification package passed the 465-file inventory check, the loopback Quiet capture cycle, and whole-post and multipart screenshot tests using its own Chromium and Node. The six separate DOM dump fixtures timed out under the bundled Chromium and passed with locally installed Chrome. These component tests do not establish full application startup, reader behavior, Timeline compatibility or live collection.

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {recoverHeadlessFreshness} from '../headless-freshness.mjs';
-import {sourceFreshnessContractFor} from '../source-freshness-contract.mjs';
+import {recoverHeadlessFreshness} from '../../../workerassets/shared/headless-freshness.mjs';
+import {sourceFreshnessContractFor} from '../../../workerassets/shared/source-freshness-contract.mjs';
 
 const feedUrl='https://www.linkedin.com/feed/?trk=home';
 const assets=await Promise.all(['capture-primitives.js','source-adapter-runtime.js','source-feed-routes.js','adapters/linkedin-adapter.js'].map(async name=>({

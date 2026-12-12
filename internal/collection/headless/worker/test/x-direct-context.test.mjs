@@ -2,15 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
-import {toObservation} from '../observation.mjs';
-import {capturePrimitivesFor} from '../capture-primitives.mjs';
+import {toObservation} from '../../../workerassets/shared/observation.mjs';
+import {capturePrimitivesFor} from '../../../workerassets/shared/capture-primitives.mjs';
 import {contentContextKnownTypes} from '../../../../httpapi/web/timeline-content-context-state.js';
 
 const bridge = new URL('../../../../../../AkuBridge/', import.meta.url);
 const sources = await Promise.all([
   ...['capture-primitives.js', 'bounded-capture-policy.js', 'source-adapter-runtime.js', 'adapters/x-adapter.js',
     'shared-dom-engine/browser-runtime.js', 'adapters/x-dom-shadow.js'].map(name => readFile(new URL(name, bridge), 'utf8')),
-  ...['x-quote-identity.js', 'x-extract.js'].map(name => readFile(new URL('../vendor/' + name, import.meta.url), 'utf8')),
+  ...['x-quote-identity.js', 'x-extract.js'].map(name => readFile(new URL('../../../workerassets/shared/vendor/' + name, import.meta.url), 'utf8')),
 ]);
 const ownID = '2106867448746021278';
 const {mergeXReplyDirectContext} = capturePrimitivesFor([{relative: 'AkuBridge/capture-primitives.js', content: sources[0]}]);

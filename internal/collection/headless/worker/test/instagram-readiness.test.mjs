@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
-import {toObservation, projectSourceReadiness} from '../observation.mjs';
-import {emptyCaptureDiagnostics, NATIVE_CAPTURE_CAPABILITIES} from '../capture.mjs';
+import {toObservation, projectSourceReadiness} from '../../../workerassets/shared/observation.mjs';
+import {emptyCaptureDiagnostics, NATIVE_CAPTURE_CAPABILITIES} from '../../../workerassets/shared/capture.mjs';
 
 const bridge = new URL('../../../../../../AkuBridge/', import.meta.url);
 const [registry, adapter, primitives, windowed, headless, quality] = await Promise.all([
@@ -11,7 +11,7 @@ const [registry, adapter, primitives, windowed, headless, quality] = await Promi
   readFile(new URL('adapters/instagram-adapter.js', bridge), 'utf8'),
   readFile(new URL('capture-primitives.js', bridge), 'utf8'),
   readFile(new URL('content-script.js', bridge), 'utf8'),
-  readFile(new URL('../vendor/adapter-extract.js', import.meta.url), 'utf8'),
+  readFile(new URL('../../../workerassets/shared/vendor/adapter-extract.js', import.meta.url), 'utf8'),
   readFile(new URL('capture-quality-policy.js', bridge), 'utf8'),
 ]);
 const nativeCapabilitiesBefore=JSON.stringify(NATIVE_CAPTURE_CAPABILITIES);

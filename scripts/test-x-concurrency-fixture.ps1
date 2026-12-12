@@ -17,7 +17,7 @@ foreach ($path in @($cacheRoot, $moduleCache)) {
     New-Item -ItemType Directory -Path $path -Force | Out-Null
     if ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Go cache must not be a reparse point.' }
 }
-$nodePath = Join-Path $projectRoot 'runtime\dev\headless-worker\node.exe'
+$nodePath = Join-Path $projectRoot 'runtime\dev\capture-worker\node.exe'
 $chromePath = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
 if (!(Test-Path -LiteralPath $nodePath -PathType Leaf) -or (!$NoChrome -and !(Test-Path -LiteralPath $chromePath -PathType Leaf))) { throw 'Fixture executable unavailable.' }
 $markerPath = Join-Path $taskRoot 'cleanup-verified.marker'

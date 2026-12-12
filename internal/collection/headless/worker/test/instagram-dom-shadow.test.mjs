@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runInstagramShadowParity} from '../../../../../scripts/shared-dom-instagram-shadow.mjs';
-import {projectDOMShadow,toObservation} from '../observation.mjs';
+import {projectDOMShadow,toObservation} from '../../../workerassets/shared/observation.mjs';
 
 test('Instagram shadow agrees across actual offline Windowed/Headless paths and changes no capture decision',
   {skip:!process.env.AKU_OFFLINE_CHROME&&'Set AKU_OFFLINE_CHROME for isolated real-DOM shadow parity.'},async()=>{

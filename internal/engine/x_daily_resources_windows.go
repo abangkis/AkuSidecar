@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/ownedprocess"
 	"github.com/abangkis/AkuSidecar/internal/ownedprofile"
 )
@@ -67,7 +68,7 @@ func ConfigureXDailyNativeRuntime(parent context.Context, e *Engine, ordinaryPro
 	bin := filepath.Dir(image)
 	nodeRoot := filepath.Join(bin, "node")
 	if _, err = os.Stat(filepath.Join(nodeRoot, "node.exe")); err != nil {
-		nodeRoot = filepath.Join(bin, "headless-worker")
+		nodeRoot = filepath.Join(bin, workerassets.Directory)
 	}
 	readAsset := func(path string) (xApplicationOwnerAsset, error) {
 		raw, err := os.ReadFile(path)

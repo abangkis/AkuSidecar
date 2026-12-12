@@ -6,10 +6,10 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { sourceAssets } from '../worker.mjs';
-import { sourceProvenance } from '../provenance.mjs';
-import { toObservation } from '../observation.mjs';
-import { resolveStructuredMedia } from '../structured-media.mjs';
-import { captureIsolated, NATIVE_CAPTURE_CAPABILITIES } from '../capture.mjs';
+import { sourceProvenance } from '../../../workerassets/shared/provenance.mjs';
+import { toObservation } from '../../../workerassets/shared/observation.mjs';
+import { resolveStructuredMedia } from '../../../workerassets/shared/structured-media.mjs';
+import { captureIsolated, NATIVE_CAPTURE_CAPABILITIES } from '../../../workerassets/shared/capture.mjs';
 
 const bridge = new URL('../../../../../../AkuBridge/', import.meta.url);
 const bridgePath = fileURLToPath(bridge);
@@ -17,8 +17,8 @@ const scripts = Object.fromEntries(await Promise.all([
   'capture-primitives.js', 'bounded-capture-policy.js', 'source-adapter-runtime.js',
   'adapters/x-adapter.js',
 ].map(async name => [name, await readFile(new URL(name, bridge), 'utf8')])));
-const extractor = await readFile(new URL('../vendor/x-extract.js', import.meta.url), 'utf8');
-const quoteIdentity = await readFile(new URL('../vendor/x-quote-identity.js', import.meta.url), 'utf8');
+const extractor = await readFile(new URL('../../../workerassets/shared/vendor/x-extract.js', import.meta.url), 'utf8');
+const quoteIdentity = await readFile(new URL('../../../workerassets/shared/vendor/x-quote-identity.js', import.meta.url), 'utf8');
 const ownID = '2106867448746021278';
 const quoteID = '2106867448746021279';
 const permalink = `https://x.com/owner/status/${ownID}`;

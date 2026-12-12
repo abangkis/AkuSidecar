@@ -13,7 +13,7 @@ $runId = [guid]::NewGuid().ToString('N')
 $taskRoot = Join-Path $qaParent ('run-concurrent-chrome-helper-' + $runId)
 New-Item -ItemType Directory -Path $taskRoot | Out-Null
 $log = Join-Path $qaParent ('concurrent-chrome-integration-' + $runId + '.log.txt')
-$node = Join-Path $projectRoot 'runtime\dev\headless-worker\node.exe'
+$node = Join-Path $projectRoot 'runtime\dev\capture-worker\node.exe'
 $chrome = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
 foreach ($path in @($node,$chrome)) { if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Configured official QA executable is unavailable.' } }
 $variables = @('TEMP','TMP','GOTMPDIR','GOCACHE','GOMODCACHE','GOWORK','GOPROXY','GOSUMDB','GOTOOLCHAIN','CGO_ENABLED','GOFLAGS')

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 
-const code=await readFile(new URL('../vendor/x-extract.js',import.meta.url),'utf8');
+const code=await readFile(new URL('../../../workerassets/shared/vendor/x-extract.js',import.meta.url),'utf8');
 const shared=await readFile(new URL('../../../../../../AkuBridge/capture-primitives.js',import.meta.url),'utf8');
 const policy=await readFile(new URL('../../../../../../AkuBridge/bounded-capture-policy.js',import.meta.url),'utf8');
 test('video-root avatar is excluded while native poster and photo are retained',async()=>{

@@ -27,7 +27,7 @@ foreach ($path in @($cache, $modules)) {
     New-Item -ItemType Directory -Path $path -Force | Out-Null
     if ((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Go cache must not be a reparse point.' }
 }
-$node = Join-Path $projectRoot 'runtime\dev\headless-worker\node.exe'
+$node = Join-Path $projectRoot 'runtime\dev\capture-worker\node.exe'
 $chrome = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
 if (!(Test-Path -LiteralPath $node -PathType Leaf) -or ($RunNativeQA -and !(Test-Path -LiteralPath $chrome -PathType Leaf))) { throw 'QA executable unavailable.' }
 $marker = Join-Path $taskRoot 'cleanup-verified.marker'

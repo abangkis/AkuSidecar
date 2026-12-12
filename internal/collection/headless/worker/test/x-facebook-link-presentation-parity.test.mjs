@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { sourceAssets } from '../worker.mjs';
-import { toObservation } from '../observation.mjs';
+import { toObservation } from '../../../workerassets/shared/observation.mjs';
 
 const bridgePath = fileURLToPath(new URL('../../../../../../AkuBridge/', import.meta.url));
 const [xAssets, facebookAssets] = await Promise.all([

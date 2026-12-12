@@ -70,9 +70,11 @@ command('go',['build','-trimpath','-tags','auth_session_dev','-o',image,'./cmd/a
 command('go',['build','-trimpath','-ldflags','-H=windowsgui','-o',join(bin,'aku-reader-broker.exe'),'./cmd/aku-reader-broker']);
 // Stage the non-X worker from reviewed source plus the already-pinned official
 // Node distribution. No downloader, build-dev hook or registration helper runs.
-const worker=join(bin,'headless-worker');
-await copyTree(join(project,'internal','collection','headless','worker'),worker);
-for(const name of ['node.exe','node.pin.json','LICENSE'])await copyFile(await ordinary(join(project,'runtime','dev','headless-worker',name)),join(worker,name));
+const worker=join(bin,'capture-worker');
+for (const relative of ['workerassets/shared','headless/worker']) {
+  await copyTree(join(project,'internal','collection',relative),join(worker,relative));
+}
+for(const name of ['node.exe','node.pin.json','LICENSE'])await copyFile(await ordinary(join(project,'runtime','dev','capture-worker',name)),join(worker,name));
 await copyFile(join(project,'LICENSE'),join(worker,'LICENSE-AkuSidecar'));
 const node=join(worker,'node.exe'),nodePin=JSON.parse(await readFile(join(worker,'node.pin.json'),'utf8'));
 if((await fileRecord(node)).sha256!==nodePin.nodeSha256||

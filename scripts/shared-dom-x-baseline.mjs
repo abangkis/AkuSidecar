@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { registeredScriptsForSources } from '../../AkuBridge/source-access-policy.js';
 import { sourceAssets } from '../internal/collection/headless/worker/worker.mjs';
-import { projectDOMShadow } from '../internal/collection/headless/worker/observation.mjs';
+import { projectDOMShadow } from '../internal/collection/workerassets/shared/observation.mjs';
 
 const workspace = fileURLToPath(new URL('../../', import.meta.url));
 const bridge = join(workspace, 'AkuBridge');

@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { emptyCaptureDiagnostics, facebookTargetUnavailable } from '../capture.mjs';
-import { projectDOMShadow } from '../observation.mjs';
+import { emptyCaptureDiagnostics, facebookTargetUnavailable } from '../../../workerassets/shared/capture.mjs';
+import { projectDOMShadow } from '../../../workerassets/shared/observation.mjs';
 
 test('native Facebook unavailable notice excludes live posts, loading shells and quoted prose',()=>{
   const probe=(text,{post=false,ready='complete',main=true}={})=>vm.runInNewContext(`(${facebookTargetUnavailable.toString()})()`,{

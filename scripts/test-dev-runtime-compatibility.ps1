@@ -40,7 +40,7 @@ function New-SyntheticService([string] $State, [object] $RootPid, [object[]] $Ow
 
 function New-SyntheticRuntimeBundle([string] $RuntimeRoot, [switch] $Candidate) {
     New-Item -ItemType Directory -Path $RuntimeRoot -Force | Out-Null
-    $directoryEntries = @('ui-reader-broker', 'headless-worker', 'main-browser-transport', 'x-daily-owner')
+    $directoryEntries = @('ui-reader-broker', 'capture-worker', 'main-browser-transport', 'x-daily-owner')
     $unicodeDirectory = 'nested space # % ' + [char]0x00E9
     $unicodeFile = 'marker # % ' + [char]0x6F22 + '.fixture'
 
@@ -65,13 +65,13 @@ function New-SyntheticRuntimeBundle([string] $RuntimeRoot, [switch] $Candidate) 
     if ($binary.Count -ne 1) { throw 'Synthetic inventory did not contain exactly one sidecar marker.' }
     $stateName = if ($Candidate) { 'aku-sidecar.next.exe.runtime-state.json' } else { 'aku-sidecar.exe.runtime-state.json' }
     $binaryFile = if ($Candidate) { 'aku-sidecar.next.exe' } else { 'aku-sidecar.exe' }
-    $workerName = if ($Candidate) { 'headless-worker.next' } else { 'headless-worker' }
+    $workerName = if ($Candidate) { 'capture-worker.next' } else { 'capture-worker' }
     $state = [ordered]@{
         bundleSchema = 'aku.dev-runtime-bundle.v1'
         buildTags = @('auth_session_dev')
         binaryFile = $binaryFile
         binarySha256 = $binary[0].sha256
-        headlessWorker = [ordered]@{ destinationDirectory = (Join-Path $RuntimeRoot $workerName) }
+        captureWorker = [ordered]@{ destinationDirectory = (Join-Path $RuntimeRoot $workerName) }
         artifacts = $artifacts
     }
     [IO.File]::WriteAllText((Join-Path $RuntimeRoot $stateName), (ConvertTo-CompactJson $state), [Text.UTF8Encoding]::new($false))
@@ -290,6 +290,22 @@ try {
     Test-SyntheticInventoryOrder $activeRoot
     Test-SyntheticInventoryOrder $candidateRoot -Candidate
 
+    # The previous dev bundle must remain restorable under its original name.
+    $oldRoot = Join-Path $fixtureRoot 'legacy-migration'
+    New-SyntheticRuntimeBundle $oldRoot
+    Rename-Item -LiteralPath (Join-Path $oldRoot 'capture-worker') -NewName 'headless-worker'
+    $oldState = Join-Path $oldRoot 'aku-sidecar.exe.runtime-state.json'
+    $legacyJson = [IO.File]::ReadAllText($oldState).Replace('capture-worker','headless-worker').Replace('captureWorker','headlessWorker')
+    [IO.File]::WriteAllText($oldState, $legacyJson, [Text.UTF8Encoding]::new($false))
+    $null = Assert-DevRuntimeBundle $oldRoot
+    New-SyntheticRuntimeBundle $oldRoot -Candidate
+    $oldBackup = Invoke-DevRuntimePromotion $oldRoot
+    $null = Assert-DevRuntimeBundle $oldBackup
+    $null = Assert-DevRuntimeBundle $oldRoot
+    Assert-True (Test-Path -LiteralPath (Join-Path $oldBackup 'headless-worker/fixture.marker')) 'Old worker missing from rollback.'
+    Assert-True (-not (Test-Path -LiteralPath (Join-Path $oldRoot 'headless-worker'))) 'Previous worker remained active after promotion.'
+    Assert-True (Test-Path -LiteralPath (Join-Path $oldRoot 'capture-worker/fixture.marker')) 'Shared worker missing from active bundle.'
+
     # The promotion rewrite must also retain UTF-8 names and exact provenance.
     New-SyntheticRuntimeBundle $activeRoot -Candidate
     $backupRoot = Invoke-DevRuntimePromotion $activeRoot
@@ -297,14 +313,14 @@ try {
     $backup = Assert-DevRuntimeBundle $backupRoot
     Assert-True ((ConvertTo-CompactJson @(Get-DevRuntimeInventory $activeRoot)) -ceq $activeInventoryJson) 'Promotion changed Unicode inventory paths or hashes.'
     Assert-True ($promoted.binaryFile -ceq 'aku-sidecar.exe') 'Promotion did not normalize the active binary name.'
-    Assert-True ($promoted.headlessWorker.destinationDirectory -ceq (Join-Path $activeRoot 'headless-worker')) 'Promotion retained a candidate worker destination.'
+    Assert-True ($promoted.captureWorker.destinationDirectory -ceq (Join-Path $activeRoot 'capture-worker')) 'Promotion retained a candidate worker destination.'
     Assert-True ($backup.binarySha256 -ceq $activeState.binarySha256) 'Promotion did not preserve the previous provenance.'
 
     # Reparse-point coverage is opportunistic because Windows may require Developer Mode or elevation to create a link.
     $linkRoot = Join-Path $fixtureRoot 'reparse-runtime'
     New-SyntheticRuntimeBundle $linkRoot
-    $linkSource = Join-Path (Join-Path $linkRoot 'headless-worker') 'fixture.marker'
-    $linkPath = Join-Path (Join-Path $linkRoot 'headless-worker') 'synthetic-link.marker'
+    $linkSource = Join-Path (Join-Path $linkRoot 'capture-worker') 'fixture.marker'
+    $linkPath = Join-Path (Join-Path $linkRoot 'capture-worker') 'synthetic-link.marker'
     try {
         New-Item -ItemType SymbolicLink -Path $linkPath -Target $linkSource -ErrorAction Stop | Out-Null
         Assert-Throws { Get-DevRuntimeInventory $linkRoot } 'Runtime inventory accepted a synthetic reparse point.'

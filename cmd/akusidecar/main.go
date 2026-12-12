@@ -645,11 +645,11 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 		fatal(logger, "split_profile_paths", profileErr)
 		executable, exeErr := os.Executable()
 		fatal(logger, "locate_executable", exeErr)
-		workerRoot := filepath.Join(filepath.Dir(executable), "headless-worker")
+		workerRoot := filepath.Join(filepath.Dir(executable), workerassets.Directory)
 		bridgePath, err := filepath.Abs(options.BridgeExtensionPath)
 		fatal(logger, "resolve_bridge_path", err)
 		workerPaths := workerassets.Paths{
-			Node: filepath.Join(workerRoot, "node.exe"), Worker: filepath.Join(workerRoot, quiet.WorkerEntry),
+			Node: filepath.Join(workerRoot, "node.exe"), Worker: workerassets.SharedEntry(workerRoot, quiet.WorkerEntry),
 			Pin: filepath.Join(workerRoot, "node.pin.json"), BridgePath: bridgePath,
 		}
 		diagnostics := workerdiagnostics.New(collectionCtx, logger)

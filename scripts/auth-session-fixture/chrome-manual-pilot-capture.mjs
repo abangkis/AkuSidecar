@@ -1,5 +1,5 @@
 // Fixed loopback fixture DOM capture. No caller URL, script, or source is accepted.
-import { toObservation } from '../../internal/collection/headless/worker/observation.mjs';
+import { toObservation } from '../../internal/collection/workerassets/shared/observation.mjs';
 
 export function fixtureDOMSnapshot() {
   const articles = [...document.querySelectorAll('article[data-fixture-post]')];

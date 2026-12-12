@@ -37,7 +37,7 @@ command('go',['build','-tags','auth_session_dev','-o',image,'./cmd/akusidecar'])
 command('go',['build','-ldflags','-H=windowsgui','-o',join(bin,'aku-reader-broker.exe'),'./cmd/aku-reader-broker']);
 // Copy only the owned Node distribution files, not any browser profile/worker state.
 const nodeRoot=join(bin,'node');await mkdir(nodeRoot);
-for(const name of ['node.exe','node.pin.json','LICENSE'])await copyFile(await ordinary(join(project,'runtime','dev','headless-worker',name)),join(nodeRoot,name));
+for(const name of ['node.exe','node.pin.json','LICENSE'])await copyFile(await ordinary(join(project,'runtime','dev','capture-worker',name)),join(nodeRoot,name));
 const node=join(nodeRoot,'node.exe');
 const nodePin=JSON.parse(await readFile(join(nodeRoot,'node.pin.json'),'utf8'));
 if((await fileRecord(node)).sha256!==nodePin.nodeSha256||

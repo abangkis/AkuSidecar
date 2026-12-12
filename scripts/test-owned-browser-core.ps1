@@ -22,7 +22,7 @@ try{
  $env:TEMP=$root;$env:TMP=$root;$env:GOTMPDIR=$root
  $env:GOCACHE=$sourceBuildCaches.GoBuild;$env:GOMODCACHE=Join-Path $project '.go-build\mod'
  $env:GOWORK='off';$env:GOPROXY='off';$env:GOSUMDB='off';$env:GOTOOLCHAIN='local';$env:CGO_ENABLED='0';$env:GOFLAGS=''
- $node=Join-Path $project 'runtime\dev\headless-worker\node.exe'
+ $node=Join-Path $project 'runtime\dev\capture-worker\node.exe'
  $env:AKU_NATIVE_MANUAL_PROJECT_ROOT=$project;$env:AKU_CHROME_FIXTURE_NODE=$node;$env:AKU_X_NATIVE_MANUAL_CAPTURE_OFFLINE='1'
  foreach($name in @('AKU_X_MANUAL_RETAINED_QA_ENABLED','AKU_X_MANUAL_RETAINED_TRANSFER_ONCE','AKU_X_QA_SHORT_TRANSFER_ALLOWED','AKU_X_NATIVE_MANUAL_STARTUP_ALLOWED','AKU_X_NATIVE_MANUAL_CAPTURE_ALLOWED','AKU_X_NATIVE_MANUAL_OWNER_OFFLINE')){[Environment]::SetEnvironmentVariable($name,'0','Process')}
  Write-Output ('Offline owned browser core: '+$id) | Tee-Object -FilePath $log

@@ -39,7 +39,7 @@ try{
  $env:TEMP=$root;$env:TMP=$root;$env:GOTMPDIR=$root
  $env:GOCACHE=Join-Path $project '.go-build\x-qa-entry';$env:GOMODCACHE=Join-Path $project '.go-build\mod'
  $env:GOWORK='off';$env:GOPROXY='off';$env:GOSUMDB='off';$env:GOTOOLCHAIN='local';$env:CGO_ENABLED='0';$env:GOFLAGS=''
- $env:AKU_CHROME_FIXTURE_NODE=Join-Path $project 'runtime\dev\headless-worker\node.exe'
+ $env:AKU_CHROME_FIXTURE_NODE=Join-Path $project 'runtime\dev\capture-worker\node.exe'
  $env:AKU_CHROME_FIXTURE_ROOT=$root
  Write-Output ('Offline isolated QA entry: '+$id) | Tee-Object -FilePath $log
  if($StagingOnly){Invoke-QAStagingCompile;Write-Output ('Evidence: '+$log);return}

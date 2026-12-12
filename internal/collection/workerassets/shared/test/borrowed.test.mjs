@@ -42,7 +42,7 @@ test('Quiet entry initializes without the owned Chrome launcher or Headless entr
   await mkdir(build, {recursive: true});
   const fixture = await mkdtemp(join(build, 'quiet-entry-'));
   t.after(() => rm(fixture, {recursive: true, force: true}));
-  const excluded = new Set(['chrome.mjs', 'worker.mjs', 'windowed-identity.mjs', 'native-pilot', 'test']);
+  const excluded = new Set(['test']);
   await cp(new URL('../', import.meta.url), fixture, {
     recursive: true,
     filter: path => !excluded.has(basename(path)),

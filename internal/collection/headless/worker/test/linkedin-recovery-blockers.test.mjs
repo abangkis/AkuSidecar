@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {projectLinkedInRecoveryBlockers, projectLinkedInPermalinkRecoveryFailures,
-  projectLinkedInAnchorMismatchPolls, projectLinkedInAnchorGeometrySamples, toObservation} from '../observation.mjs';
-import {emptyCaptureDiagnostics} from '../capture.mjs';
+  projectLinkedInAnchorMismatchPolls, projectLinkedInAnchorGeometrySamples, toObservation} from '../../../workerassets/shared/observation.mjs';
+import {emptyCaptureDiagnostics} from '../../../workerassets/shared/capture.mjs';
 
 const sample = {kind:'dialog',selector:'role_dialog',aria:{labelledBy:'absent',controls:'absent',owns:'absent'},guardVisible:true,
   hasArea:true,intersectsViewport:true,displayed:true,cssVisible:true,opacityPositive:true,hiddenAttribute:false,ariaHidden:false,inert:false,

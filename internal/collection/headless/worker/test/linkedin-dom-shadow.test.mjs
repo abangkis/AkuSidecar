@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runLinkedInShadowParity} from '../../../../../scripts/shared-dom-linkedin-shadow.mjs';
-import {projectDOMShadow,toObservation} from '../observation.mjs';
+import {projectDOMShadow,toObservation} from '../../../workerassets/shared/observation.mjs';
 
 test('LinkedIn offline Windowed/Headless DOM parity and menu ownership',
   {skip:!process.env.AKU_OFFLINE_CHROME&&'Set AKU_OFFLINE_CHROME for isolated real-DOM parity.'},async()=>{

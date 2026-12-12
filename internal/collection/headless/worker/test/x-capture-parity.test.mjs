@@ -2,12 +2,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFile } from 'node:fs/promises';
-import { capturePrimitivesFor } from '../capture-primitives.mjs';
+import { capturePrimitivesFor } from '../../../workerassets/shared/capture-primitives.mjs';
 
 const shared = await readFile(new URL('../../../../../../AkuBridge/capture-primitives.js', import.meta.url), 'utf8');
 const mediaPolicy = await readFile(new URL('../../../../../../AkuBridge/bounded-capture-policy.js', import.meta.url), 'utf8');
-const extractor = await readFile(new URL('../vendor/x-extract.js', import.meta.url), 'utf8');
-const quoteResolver = await readFile(new URL('../vendor/x-quote-identity.js', import.meta.url), 'utf8');
+const extractor = await readFile(new URL('../../../workerassets/shared/vendor/x-extract.js', import.meta.url), 'utf8');
+const quoteResolver = await readFile(new URL('../../../workerassets/shared/vendor/x-quote-identity.js', import.meta.url), 'utf8');
 
 function fixture({ detail = true, replaceRoute = false, pageNodes = [], challengeDom = false,
   loginRequired = false, emptyFeed = false, rejectCandidate = false, authenticated = false,

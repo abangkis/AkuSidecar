@@ -17,7 +17,7 @@ func TestOwnedChromeProfileReuseSmoke(t *testing.T) {
 	if runtime == "" || chrome == "" || bridge == "" {
 		t.Skip("explicit staged runtime, Chrome and Bridge paths required")
 	}
-	options := Options{Node: filepath.Join(runtime, "node.exe"), Worker: filepath.Join(runtime, "worker.mjs"), Pin: filepath.Join(runtime, "node.pin.json"), Chrome: chrome, BridgePath: bridge, Profile: filepath.Join(t.TempDir(), "capture-profile")}
+	options := Options{Node: filepath.Join(runtime, "node.exe"), Worker: filepath.Join(runtime, "headless", "worker", "worker.mjs"), Pin: filepath.Join(runtime, "node.pin.json"), Chrome: chrome, BridgePath: bridge, Profile: filepath.Join(t.TempDir(), "capture-profile")}
 	ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
 	defer cancel()
 	first, err := Launch(ctx, options)
@@ -66,7 +66,7 @@ func TestOwnedChromeSelectedSubprofileSmoke(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(profile, "Local State"), []byte(`{"profile":{"last_used":"Profile 2"}}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	options := Options{Node: filepath.Join(runtime, "node.exe"), Worker: filepath.Join(runtime, "worker.mjs"), Pin: filepath.Join(runtime, "node.pin.json"), Chrome: chrome, BridgePath: bridge, Profile: profile}
+	options := Options{Node: filepath.Join(runtime, "node.exe"), Worker: filepath.Join(runtime, "headless", "worker", "worker.mjs"), Pin: filepath.Join(runtime, "node.pin.json"), Chrome: chrome, BridgePath: bridge, Profile: profile}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	process, err := Launch(ctx, options)

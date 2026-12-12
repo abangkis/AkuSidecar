@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createResourceLifecycle } from '../resource-lifecycle.mjs';
+import { createResourceLifecycle } from '../../../workerassets/shared/resource-lifecycle.mjs';
 
 test('only a confirmed retirement links the next acquisition, once', () => {
   const ids = ['first', 'second', 'third'];

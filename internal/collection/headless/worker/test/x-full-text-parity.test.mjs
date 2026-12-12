@@ -5,7 +5,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {sourceAssets} from '../worker.mjs';
-import {captureIsolated,NATIVE_CAPTURE_CAPABILITIES} from '../capture.mjs';
+import {captureIsolated,NATIVE_CAPTURE_CAPABILITIES} from '../../../workerassets/shared/capture.mjs';
 
 const workspace=fileURLToPath(new URL('../../../../../../',import.meta.url));
 const bridge=join(workspace,'AkuBridge');

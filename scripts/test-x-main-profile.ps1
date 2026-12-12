@@ -10,7 +10,7 @@ try {
  $env:TEMP=$root;$env:TMP=$root;$env:GOTMPDIR=$root
  $env:GOCACHE=Join-Path $project '.go-build\x-development-entry';$env:GOMODCACHE=Join-Path $project '.go-build\mod'
  $env:GOWORK='off';$env:GOPROXY='off';$env:GOSUMDB='off';$env:GOTOOLCHAIN='local';$env:CGO_ENABLED='0';$env:GOFLAGS=''
- $env:AKU_CHROME_FIXTURE_NODE=Join-Path $project 'runtime\dev\headless-worker\node.exe';$env:AKU_X_APPLICATION_OWNER_OFFLINE='1'
+ $env:AKU_CHROME_FIXTURE_NODE=Join-Path $project 'runtime\dev\capture-worker\node.exe';$env:AKU_X_APPLICATION_OWNER_OFFLINE='1'
  $bundleText=& $env:AKU_CHROME_FIXTURE_NODE -e "import('./scripts/build-x-native-owner.mjs').then(m=>m.buildMainBrowserTransportPackage(process.argv[1])).then(x=>process.stdout.write(JSON.stringify(x)))" (Join-Path $root 'transport')
  if($LASTEXITCODE -ne 0){throw 'Main transport packaging failed'}
  $bundle=$bundleText | ConvertFrom-Json;$env:AKU_MAIN_TRANSPORT_DRIVER=$bundle.driver

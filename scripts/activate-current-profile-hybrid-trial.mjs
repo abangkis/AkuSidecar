@@ -59,7 +59,7 @@ async function main() {
   await mkdir(join(backupRoot, 'runtime'), {recursive: true});
   const report = {...plan, status: 'activating', backupRoot, databaseBackup: [], moved: [], activated: false, restored: false};
   let stopIssued = false;
-  const components = ['aku-sidecar.exe', 'aku-reader-broker.exe', 'com.akubrowser.reader_activation.json', 'headless-worker', 'ui-reader-broker'];
+  const components = ['aku-sidecar.exe', 'aku-reader-broker.exe', 'com.akubrowser.reader_activation.json', 'capture-worker', 'ui-reader-broker'];
   const installed = [];
   try {
     await preflight(registration);

@@ -4,10 +4,10 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {sourceAssets} from '../worker.mjs';
-import {linkedinCandidateQualityPolicyFor} from '../capture-primitives.mjs';
-import {toObservation} from '../observation.mjs';
-import {resolveAdditionalSourceMedia} from '../additional-source-media.mjs';
-import {captureIsolated} from '../capture.mjs';
+import {linkedinCandidateQualityPolicyFor} from '../../../workerassets/shared/capture-primitives.mjs';
+import {toObservation} from '../../../workerassets/shared/observation.mjs';
+import {resolveAdditionalSourceMedia} from '../../../workerassets/shared/additional-source-media.mjs';
+import {captureIsolated} from '../../../workerassets/shared/capture.mjs';
 
 const bridge=new URL('../../../../../../AkuBridge/',import.meta.url);
 const assets=await sourceAssets(fileURLToPath(bridge),'linkedin');

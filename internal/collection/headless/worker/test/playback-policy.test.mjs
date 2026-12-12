@@ -5,7 +5,7 @@ import {mkdir} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
 import {resolve} from 'node:path';
 import {launchChrome,CAPTURE_PLAYBACK_GUARD_SOURCE} from '../chrome.mjs';
-import {recoverHeadlessFreshness} from '../headless-freshness.mjs';
+import {recoverHeadlessFreshness} from '../../../workerassets/shared/headless-freshness.mjs';
 
 test('capture pauses repeated media attempts without replacing playback or media sources',()=>{
   const listeners=new Map();

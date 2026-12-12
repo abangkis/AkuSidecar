@@ -3,9 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,10 +12,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/appshell"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -198,35 +196,21 @@ func screenshotNode(root string, dev bool) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return screenshotNodeAt(filepath.Dir(executable), root, dev)
+}
+
+func screenshotNodeAt(bin, root string, dev bool) (string, error) {
 	name := "node"
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	dirs := []string{filepath.Join(filepath.Dir(executable), "headless-worker")}
+	dirs := []string{filepath.Join(bin, workerassets.Directory)}
 	if dev {
-		dirs = append(dirs, filepath.Join(root, "runtime", "dev", "headless-worker"))
+		dirs = append(dirs, filepath.Join(root, "runtime", "dev", workerassets.Directory))
 	}
 	for _, dir := range dirs {
-		var pin struct {
-			Protocol int    `json:"protocol"`
-			SHA      string `json:"nodeSha256"`
-		}
-		raw, e := os.ReadFile(filepath.Join(dir, "node.pin.json"))
-		if e != nil {
-			continue
-		}
-		if json.Unmarshal(raw, &pin) != nil || pin.Protocol != 1 || len(pin.SHA) != 64 {
-			continue
-		}
 		binary := filepath.Join(dir, name)
-		f, e := os.Open(binary)
-		if e != nil {
-			continue
-		}
-		h := sha256.New()
-		_, e = io.Copy(h, f)
-		f.Close()
-		if e == nil && strings.EqualFold(hex.EncodeToString(h.Sum(nil)), pin.SHA) {
+		if workerassets.ValidateNode(binary, filepath.Join(dir, "node.pin.json")) == nil {
 			return binary, nil
 		}
 	}

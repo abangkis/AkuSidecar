@@ -1,15 +1,12 @@
 package headless
 
 import (
-	_ "embed"
 	"encoding/json"
 	"slices"
 
+	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/collection/workerprotocol"
 )
-
-//go:embed worker/navigation-catalog.json
-var navigationCatalogJSON []byte
 
 type navigationDiagnosticCatalog struct {
 	ErrorCategories map[string]string `json:"errorCategories"`
@@ -18,7 +15,7 @@ type navigationDiagnosticCatalog struct {
 
 var navigationCatalog = func() navigationDiagnosticCatalog {
 	var catalog navigationDiagnosticCatalog
-	if err := json.Unmarshal(navigationCatalogJSON, &catalog); err != nil {
+	if err := json.Unmarshal([]byte(workerassets.NavigationCatalog()), &catalog); err != nil {
 		panic("invalid Headless navigation diagnostic catalog")
 	}
 	return catalog

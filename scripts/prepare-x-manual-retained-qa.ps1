@@ -11,7 +11,7 @@ foreach($relative in @('runtime','runtime\qa','runtime\qa\auth-session-sidecar',
  if(!(Test-Path -LiteralPath $path)){New-Item -ItemType Directory -Path $path | Out-Null}
  if((Get-Item -LiteralPath $path).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'QA paths must be ordinary project directories.'}
 }
-$node=Join-Path $project 'runtime\dev\headless-worker\node.exe'
+$node=Join-Path $project 'runtime\dev\capture-worker\node.exe'
 $chrome='C:\Program Files\Google\Chrome\Application\chrome.exe'
 foreach($path in @($node,$chrome)){if(!(Test-Path -LiteralPath $path -PathType Leaf)){throw 'Configured official QA executable unavailable.'}}
 if($RunPrepared){$root=[IO.Path]::GetFullPath($PreparedRoot)}else{$root=Join-Path $parent ('run-x-qa-source-'+[guid]::NewGuid().ToString('N'));New-Item -ItemType Directory -Path $root | Out-Null}

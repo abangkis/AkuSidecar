@@ -1,4 +1,4 @@
-import { canonicalSourceURL } from '../internal/collection/headless/worker/observation.mjs';
+import { canonicalSourceURL } from '../internal/collection/workerassets/shared/observation.mjs';
 
 const normalized = value => String(value || '').replace(/\s+/g, ' ').trim();
 const urlNormalizedProse = value => normalized(value).replace(/https?:\/\/[^\s<>"']+/giu, '[URL]');

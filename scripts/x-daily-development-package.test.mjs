@@ -46,11 +46,11 @@ async function fixture(t,readerSource='dedicated',capture={},packaged=false){
   baseline.push({...await fileRecord(provenance.path),backup:provenance.backup});
   const layout=dailyLayout(service,config,readerSource),configSHA256=(await fileRecord(layout.config)).sha256;
   for(const rel of ['bin/aku-sidecar.exe','bin/aku-reader-broker.exe','bin/ui-reader-broker/manifest.json',
-    'bin/ui-reader-broker/content.js','bin/ui-reader-broker/service-worker.js','bin/headless-worker/worker.mjs',
-    'bin/headless-worker/LICENSE-AkuSidecar','ACTIVATION.md','preflight.ps1','tools/verify-x-daily-development.mjs',
+    'bin/ui-reader-broker/content.js','bin/ui-reader-broker/service-worker.js','bin/capture-worker/workerassets/shared/quiet-worker.mjs','bin/capture-worker/workerassets/shared/worker-runtime.mjs','bin/capture-worker/headless/worker/worker.mjs',
+    'bin/capture-worker/LICENSE-AkuSidecar','ACTIVATION.md','preflight.ps1','tools/verify-x-daily-development.mjs',
     'tools/x-daily-development-package.mjs','tools/x-development-pilot-package.mjs'])await write(join(root,rel),'synthetic');
-  await write(join(root,'bin/headless-worker/node.exe'),'synthetic node');await write(join(root,'bin/headless-worker/LICENSE'),'synthetic license');
-  await write(join(root,'bin/headless-worker/node.pin.json'),{protocol:1,nodeSha256:digest('synthetic node'),licenseSha256:digest('synthetic license')});
+  await write(join(root,'bin/capture-worker/node.exe'),'synthetic node');await write(join(root,'bin/capture-worker/LICENSE'),'synthetic license');
+  await write(join(root,'bin/capture-worker/node.pin.json'),{protocol:1,nodeSha256:digest('synthetic node'),licenseSha256:digest('synthetic license')});
   await write(join(root,'bin',reader.directory,reader.driver),'synthetic daily driver');
   await write(join(root,'bin',reader.directory,'manifest.json'),{schema:'aku.x.application-owner-package.v1',[reader.lifecycle]:true,
     entry:reader.entry,driver:{file:reader.driver,sha256:digest('synthetic daily driver')},captureAssets:[]});

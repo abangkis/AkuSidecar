@@ -160,7 +160,7 @@ func TestHostOnlyHandoffRetainsPopupWindowsSmoke(t *testing.T) {
 	}
 	defer manager.Terminate()
 	options := headless.Options{
-		Node: node, Worker: filepath.Join(runtimeRoot, "worker.mjs"), Pin: filepath.Join(runtimeRoot, "node.pin.json"),
+		Node: node, Worker: filepath.Join(runtimeRoot, "headless", "worker", "worker.mjs"), Pin: filepath.Join(runtimeRoot, "node.pin.json"),
 		Chrome: chrome, Profile: profile, BridgePath: bridge,
 	}
 	launch := func(nextCtx context.Context, mode string, _ uint64) (captureruntime.Process, error) {

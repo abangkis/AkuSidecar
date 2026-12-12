@@ -5,12 +5,12 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {sourceAssets} from '../worker.mjs';
-import {instagramCandidateQualityPolicyFor} from '../capture-primitives.mjs';
-import {sourceFreshnessContractFor} from '../source-freshness-contract.mjs';
-import {recoverHeadlessFreshness} from '../headless-freshness.mjs';
+import {instagramCandidateQualityPolicyFor} from '../../../workerassets/shared/capture-primitives.mjs';
+import {sourceFreshnessContractFor} from '../../../workerassets/shared/source-freshness-contract.mjs';
+import {recoverHeadlessFreshness} from '../../../workerassets/shared/headless-freshness.mjs';
 import {recoverSourceFreshness} from '../../../../../../AkuBridge/source-freshness-recovery.js';
-import {captureIsolated} from '../capture.mjs';
-import {toObservation} from '../observation.mjs';
+import {captureIsolated} from '../../../workerassets/shared/capture.mjs';
+import {toObservation} from '../../../workerassets/shared/observation.mjs';
 
 const bridge=new URL('../../../../../../AkuBridge/',import.meta.url);
 const assets=await sourceAssets(fileURLToPath(bridge),'instagram');

@@ -6,9 +6,9 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {sourceAssets} from '../worker.mjs';
-import {toObservation} from '../observation.mjs';
-import {xCandidateQualityPolicyFor} from '../capture-primitives.mjs';
-import {captureIsolated,NATIVE_CAPTURE_CAPABILITIES} from '../capture.mjs';
+import {toObservation} from '../../../workerassets/shared/observation.mjs';
+import {xCandidateQualityPolicyFor} from '../../../workerassets/shared/capture-primitives.mjs';
+import {captureIsolated,NATIVE_CAPTURE_CAPABILITIES} from '../../../workerassets/shared/capture.mjs';
 
 const bridge=new URL('../../../../../../AkuBridge/',import.meta.url);
 const assets=await sourceAssets(fileURLToPath(bridge),'x');

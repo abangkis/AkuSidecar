@@ -15,12 +15,12 @@ function New-FixtureBundle([string] $Root, [string] $Marker) {
     $null = New-Item -ItemType Directory -Path $Root
     foreach ($entry in Get-DevRuntimeEntries) {
         $path = Join-Path $Root $entry.Target
-        if ($entry.Target -in @('headless-worker','ui-reader-broker','main-browser-transport','x-daily-owner')) {
+        if ($entry.Target -in @('capture-worker','ui-reader-broker','main-browser-transport','x-daily-owner')) {
             $null = New-Item -ItemType Directory -Path $path
             [IO.File]::WriteAllText((Join-Path $path 'fixture.mjs'), $Marker)
         } else { [IO.File]::WriteAllText($path, $Marker) }
     }
-    $worker = Join-Path $Root 'headless-worker'
+    $worker = Join-Path $Root 'capture-worker'
     foreach ($name in @('node.exe','LICENSE','LICENSE-AkuSidecar')) { [IO.File]::WriteAllText((Join-Path $worker $name), "$Marker-$name") }
     $pin = @{protocol=1;nodeSha256=(Get-FileHash -LiteralPath (Join-Path $worker 'node.exe')).Hash;
         licenseFile='LICENSE';licenseSha256=(Get-FileHash -LiteralPath (Join-Path $worker 'LICENSE')).Hash}
@@ -28,7 +28,7 @@ function New-FixtureBundle([string] $Root, [string] $Marker) {
     $artifacts = @(Get-DevRuntimeInventory $Root)
     $state = @{version='fixture';bundleSchema='aku.dev-runtime-bundle.v1';buildTags=@('auth_session_dev');binaryFile='aku-sidecar.exe';
         binarySha256=($artifacts | Where-Object path -eq 'aku-sidecar.exe').sha256;
-        headlessWorker=@{destinationDirectory=$worker};artifacts=$artifacts}
+        captureWorker=@{destinationDirectory=$worker};artifacts=$artifacts}
     [IO.File]::WriteAllText((Join-Path $Root 'aku-sidecar.exe.runtime-state.json'),($state | ConvertTo-Json -Depth 8))
 }
 try {

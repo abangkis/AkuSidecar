@@ -7,7 +7,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {registeredScriptsForSources} from '../../AkuBridge/source-access-policy.js';
 import {sourceAssets} from '../internal/collection/headless/worker/worker.mjs';
 import {projectLinkedInRecoveryBlockers,projectLinkedInPermalinkRecoveryFailures,
-  projectLinkedInAnchorMismatchPolls,projectLinkedInAnchorGeometrySamples,toObservation} from '../internal/collection/headless/worker/observation.mjs';
+  projectLinkedInAnchorMismatchPolls,projectLinkedInAnchorGeometrySamples,toObservation} from '../internal/collection/workerassets/shared/observation.mjs';
 import {primaryMediaMissing} from '../internal/httpapi/web/video-recapture-policy.js';
 
 const workspace=fileURLToPath(new URL('../../',import.meta.url));

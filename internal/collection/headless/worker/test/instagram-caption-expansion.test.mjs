@@ -72,7 +72,9 @@ test('real offline DOM uses one guarded Instagram primary-caption implementation
     const scratch=await mkdtemp(join(root,'fixture-'));
     const assets=await sourceAssets(join(workspace,'AkuBridge'),'instagram');
     const content=await readFile(join(workspace,'AkuBridge','content-script.js'),'utf8');
-    const expand=content.match(/^  async function expandSourceContent\([\s\S]*?^  }/m)?.[0];assert.ok(expand);
+    const readText=content.match(/^  function readExpansionText\([\s\S]*?^  }/m)?.[0];assert.ok(readText);
+    const expandContent=content.match(/^  async function expandSourceContent\([\s\S]*?^  }/m)?.[0];assert.ok(expandContent);
+    const expand=readText+'\n'+expandContent;
     const script='('+browserFixture.toString()+')('+JSON.stringify({assets:assets.filter(a=>a.execute).map(a=>a.content),expand})+').then(r=>document.getElementById("result").textContent=JSON.stringify(r)).catch(e=>document.getElementById("result").textContent=JSON.stringify({error:String(e.stack||e)}));';
     const file=join(scratch,'fixture.html');
     await writeFile(file,'<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; script-src \'unsafe-inline\' \'unsafe-eval\'; style-src \'unsafe-inline\'"><base href="https://www.instagram.com/"><style>article{width:600px;min-height:100px}span{display:block}</style><main></main><pre id="result"></pre><script>'+script.replaceAll('</script','<\\/script')+'</script>');

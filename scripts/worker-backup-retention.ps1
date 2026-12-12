@@ -131,6 +131,9 @@ function Assert-WorkerBackupCopyReady {
         throw "Worker backup owner prefix is invalid: $BackupPrefix"
     }
     $ownedPrefixes = @(
+        '.build-dev-capture-worker-rollback-',
+        '.build-dev-capture-worker.next-rollback-',
+        '.restart-dev-capture-worker-rollback-',
         '.build-dev-headless-worker-rollback-',
         '.build-dev-headless-worker.next-rollback-',
         '.restart-dev-headless-worker-rollback-'
@@ -183,6 +186,9 @@ function Remove-WorkerBackupAfterSuccess {
 
     try {
         $ownedPrefixes = @(
+            '.build-dev-capture-worker-rollback-',
+            '.build-dev-capture-worker.next-rollback-',
+            '.restart-dev-capture-worker-rollback-',
             '.build-dev-headless-worker-rollback-',
             '.build-dev-headless-worker.next-rollback-',
             '.restart-dev-headless-worker-rollback-'

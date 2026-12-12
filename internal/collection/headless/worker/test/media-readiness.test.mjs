@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { capture } from '../capture.mjs';
+import { capture } from '../../../workerassets/shared/capture.mjs';
 
 const linkedinPermalink='https://www.linkedin.com/feed/update/urn:li:activity:1234567890/';
 

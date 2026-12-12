@@ -9,7 +9,7 @@ foreach ($relative in @('runtime', 'runtime\qa', 'runtime\qa\auth-session-sideca
     if (!(Test-Path -LiteralPath $directory -PathType Container)) { New-Item -ItemType Directory -Path $directory | Out-Null }
     if ((Get-Item -LiteralPath $directory).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Chrome QA paths must not be reparse points.' }
 }
-$node = Join-Path $projectRoot 'runtime\dev\headless-worker\node.exe'
+$node = Join-Path $projectRoot 'runtime\dev\capture-worker\node.exe'
 $chrome = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
 foreach ($path in @($node, $chrome)) { if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw 'Official QA executable unavailable.' } }
 $runId = [guid]::NewGuid().ToString('N')

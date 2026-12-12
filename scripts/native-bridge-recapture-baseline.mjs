@@ -1,4 +1,4 @@
-import {canonicalSourceURL} from '../internal/collection/headless/worker/observation.mjs';
+import {canonicalSourceURL} from '../internal/collection/workerassets/shared/observation.mjs';
 import {nativeIdentity} from './authenticated-parity-comparison.mjs';
 
 // Project observed acquisition rows only; never fill missing identity, author,

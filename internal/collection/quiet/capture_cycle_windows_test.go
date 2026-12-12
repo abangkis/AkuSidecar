@@ -42,7 +42,7 @@ func (p localFeedProtocol) Call(ctx context.Context, method string, params any, 
 
 func isolatedQuietEntry(t *testing.T) string {
 	t.Helper()
-	src := filepath.Join("..", "headless", "worker")
+	src := filepath.Join("..", "workerassets", "shared")
 	dst := t.TempDir()
 	files, err := os.ReadDir(src)
 	if err != nil {
@@ -50,8 +50,6 @@ func isolatedQuietEntry(t *testing.T) string {
 	}
 	for _, f := range files {
 		switch f.Name() {
-		case "chrome.mjs", "worker.mjs", "windowed-identity.mjs":
-			continue
 		case "vendor":
 			if err := os.CopyFS(filepath.Join(dst, "vendor"), os.DirFS(filepath.Join(src, "vendor"))); err != nil {
 				t.Fatal(err)
@@ -77,7 +75,13 @@ func TestQuietCaptureCycleWithoutHeadlessLauncher(t *testing.T) {
 	if root == "" || chrome == "" || bridge == "" {
 		t.Skip("set AKU_QUIET_SMOKE_RUNTIME, AKU_QUIET_SMOKE_CHROME and AKU_QUIET_SMOKE_BRIDGE for the disposable browser fixture")
 	}
-	paths := workerassets.Paths{Node: filepath.Join(root, "node.exe"), Pin: filepath.Join(root, "node.pin.json"), Worker: isolatedQuietEntry(t), BridgePath: bridge}
+	var entry string
+	if os.Getenv("AKU_QUIET_SMOKE_PACKAGED") == "1" {
+		entry = workerassets.SharedEntry(root, WorkerEntry)
+	} else {
+		entry = isolatedQuietEntry(t)
+	}
+	paths := workerassets.Paths{Node: filepath.Join(root, "node.exe"), Pin: filepath.Join(root, "node.pin.json"), Worker: entry, BridgePath: bridge}
 	const fixtureText = "Quiet capture cycle fixture post"
 	hostLoads := make(chan struct{}, 8)
 	mux := http.NewServeMux()

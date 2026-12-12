@@ -16,7 +16,7 @@ try {
     foreach ($scenario in @('success', 'rollback')) {
         $runtimeDir = Join-Path $fixture $scenario
         $workerBackupPrefix = '.test-staging-rollback-'
-        $workerDestination = Join-Path $runtimeDir 'headless-worker.next'
+        $workerDestination = Join-Path $runtimeDir 'capture-worker.next'
         $workerStage = Join-Path $runtimeDir 'staged-worker'
         New-Item -ItemType Directory -Path $workerDestination -Force | Out-Null
         Set-Content -LiteralPath (Join-Path $workerDestination 'marker') -Value 'old'

@@ -12,7 +12,7 @@ import {DAILY_OWNER_SCHEMA} from '../internal/collection/headless/worker/native-
 import {MAIN_TRANSPORT_SCHEMA} from '../internal/collection/headless/worker/native-pilot/main-browser-transport-protocol.mjs';
 
 const project=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const catalog='internal/collection/headless/worker/navigation-catalog.json';
+const catalog='internal/collection/workerassets/shared/navigation-catalog.json';
 const hash=bytes=>createHash('sha256').update(bytes).digest('hex');
 
 async function until(check,child,stderr,label){

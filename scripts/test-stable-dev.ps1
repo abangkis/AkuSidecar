@@ -27,7 +27,7 @@ try {
         & go @arguments 2>&1 | Tee-Object -FilePath $log -Append
         if ($LASTEXITCODE -ne 0) { throw "Development main/CLI regression failed: $mode" }
     }
-    & (Join-Path $project 'runtime\dev\headless-worker\node.exe') scripts/stage-dev-x-assets.mjs (Join-Path $root 'native-capabilities') 2>&1 | Tee-Object -FilePath $log -Append
+    & (Join-Path $project 'runtime\dev\capture-worker\node.exe') scripts/stage-dev-x-assets.mjs (Join-Path $root 'native-capabilities') 2>&1 | Tee-Object -FilePath $log -Append
     if ($LASTEXITCODE -ne 0) { throw 'Source-only native capability staging failed.' }
     & (Join-Path $PSScriptRoot 'test-dev-worker-promotion.ps1') -DiagnosticImage (Join-Path $root 'dev-diagnostic.exe') 2>&1 | Tee-Object -FilePath $log -Append
     & (Join-Path $PSScriptRoot 'test-dev-graceful-shutdown.ps1') -ResultPath (Join-Path $root 'graceful-shutdown.json') 2>&1 | Tee-Object -FilePath $log -Append

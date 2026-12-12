@@ -14,7 +14,7 @@ const sources=['state-core.js','recorder.js','bridge-contract.js','chrome-transp
 const plain=value=>JSON.parse(JSON.stringify(value));
 test('the standalone worker ships the shared diagnostic modules and reason catalog', () => {
   const internal = new URL('../internal/', import.meta.url);
-  const worker = new URL('collection/headless/worker/', internal);
+  const worker = new URL('collection/workerassets/shared/', internal);
   for (const [source, shipped] of [
     ['diagnostics/eventstream/diagnostic-stream.mjs', 'diagnostic-stream.mjs'],
     ['diagnostics/resourcelifecycle/resource-lifecycle.mjs', 'resource-lifecycle.mjs'],
@@ -27,7 +27,7 @@ test('the standalone worker ships the shared diagnostic modules and reason catal
 test('UI and Headless ship the same core and recorder as AkuBridge', () => {
   for (const [canonical, packaged] of [['state-core.js', 'diagnostic-state-core.js'], ['recorder.js', 'diagnostic-recorder.js']]) {
     const expected = readFileSync(new URL(canonical, bridge));
-    for (const dir of ['httpapi/web', 'collection/headless/worker/vendor']) {
+    for (const dir of ['httpapi/web', 'collection/workerassets/shared/vendor']) {
       assert.deepEqual(readFileSync(new URL('../internal/' + dir + '/' + packaged, import.meta.url)), expected);
     }
   }
@@ -43,7 +43,7 @@ function pair({sequenceLimit=10000,throwProgress=false}={}){
 
 test('native runtime core is byte-identical and a packaging mismatch fails closed',async()=>{
  const canonical=readFileSync(new URL('state-core.js',bridge));
- const runtime=readFileSync(new URL('../internal/collection/headless/worker/vendor/diagnostic-state-core.js',import.meta.url));
+ const runtime=readFileSync(new URL('../internal/collection/workerassets/shared/vendor/diagnostic-state-core.js',import.meta.url));
  assert.deepEqual(runtime,canonical);
  assert.equal(await verifySharedDiagnosticCore(),createHash('sha256').update(canonical).digest('hex'));
  await assert.rejects(verifySharedDiagnosticCore(async file=>{

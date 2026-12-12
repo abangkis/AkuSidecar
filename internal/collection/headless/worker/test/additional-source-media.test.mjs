@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {resolveAdditionalSourceMedia,resolveInstagramNativeTarget} from '../additional-source-media.mjs';
-import {toObservation} from '../observation.mjs';
+import {resolveAdditionalSourceMedia,resolveInstagramNativeTarget} from '../../../workerassets/shared/additional-source-media.mjs';
+import {toObservation} from '../../../workerassets/shared/observation.mjs';
 
 const fixtures=[
   {source:'instagram',id:'instagram:p:AbC_123',candidateId:'instagram:post:AbC_123',permalink:'https://www.instagram.com/p/AbC_123/',

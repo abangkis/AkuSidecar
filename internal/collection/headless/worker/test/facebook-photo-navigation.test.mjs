@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {capture} from '../capture.mjs';
+import {capture} from '../../../workerassets/shared/capture.mjs';
 const photoUrl='https://www.facebook.com/photo?fbid=123';
 const url='https://www.facebook.com/fixture/posts/pfbidABC';
 const media={kind:'image',url:'https://media.fbcdn.net/image.jpg',loaded:true};

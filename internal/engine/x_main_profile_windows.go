@@ -14,6 +14,7 @@ import (
 
 	"github.com/abangkis/AkuSidecar/internal/appshell"
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
+	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/ownedprocess"
 	"github.com/abangkis/AkuSidecar/internal/ownedprofile"
@@ -40,14 +41,14 @@ func MainBrowserTransportOptions(cfg config.Config) (*appshell.MainBrowserTransp
 		return nil, err
 	}
 	bin := filepath.Dir(image)
-	node, err := mainProfileAsset(filepath.Join(bin, "headless-worker", "node.exe"))
+	node, err := mainProfileAsset(filepath.Join(bin, workerassets.Directory, "node.exe"))
 	if err != nil {
 		return nil, err
 	}
 	var pin struct {
 		NodeSHA256 string `json:"nodeSha256"`
 	}
-	raw, err := os.ReadFile(filepath.Join(bin, "headless-worker", "node.pin.json"))
+	raw, err := os.ReadFile(filepath.Join(bin, workerassets.Directory, "node.pin.json"))
 	if err != nil || json.Unmarshal(raw, &pin) != nil || pin.NodeSHA256 != node.digest {
 		return nil, errors.New("main-profile Node pin rejected")
 	}

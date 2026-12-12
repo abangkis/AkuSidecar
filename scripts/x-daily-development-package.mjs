@@ -166,8 +166,8 @@ export async function verifyDailyPackage(path){
   }
   const required=['bin/aku-sidecar.exe','bin/aku-reader-broker.exe','bin/ui-reader-broker/manifest.json',
     'bin/ui-reader-broker/content.js','bin/ui-reader-broker/service-worker.js',
-    'bin/headless-worker/node.exe','bin/headless-worker/node.pin.json','bin/headless-worker/LICENSE','bin/headless-worker/LICENSE-AkuSidecar',
-    'bin/headless-worker/worker.mjs',`bin/${reader.directory}/manifest.json`,`bin/${reader.directory}/${reader.driver}`,
+    'bin/capture-worker/node.exe','bin/capture-worker/node.pin.json','bin/capture-worker/LICENSE','bin/capture-worker/LICENSE-AkuSidecar',
+    'bin/capture-worker/workerassets/shared/quiet-worker.mjs','bin/capture-worker/workerassets/shared/worker-runtime.mjs','bin/capture-worker/headless/worker/worker.mjs',`bin/${reader.directory}/manifest.json`,`bin/${reader.directory}/${reader.driver}`,
     'bin/com.akubrowser.reader_activation.json','config-proposal.json','service-proposal.json',
     'rollback/service.json','rollback/sidecar.json','rollback/native-hosts.json','ACTIVATION.md',
     'preflight.ps1','tools/verify-x-daily-development.mjs','tools/x-daily-development-package.mjs','tools/x-development-pilot-package.mjs'];
@@ -191,9 +191,9 @@ export async function verifyDailyPackage(path){
     (main?owner.dailyLifecycle===undefined:owner.mainLifecycle===undefined)&&
     owner.entry===reader.entry&&owner.driver?.file===reader.driver&&
     owner.driver.sha256===digest(await readFile(join(root,'bin',reader.directory,reader.driver))), 'daily_owner_pin_rejected');
-  const pin=await read('bin/headless-worker/node.pin.json');
-  reject(pin.protocol===1&&pin.nodeSha256===digest(await readFile(join(root,'bin/headless-worker/node.exe')))&&
-    pin.licenseSha256===digest(await readFile(join(root,'bin/headless-worker/LICENSE'))),'daily_node_pin_rejected');
+  const pin=await read('bin/capture-worker/node.pin.json');
+  reject(pin.protocol===1&&pin.nodeSha256===digest(await readFile(join(root,'bin/capture-worker/node.exe')))&&
+    pin.licenseSha256===digest(await readFile(join(root,'bin/capture-worker/LICENSE'))),'daily_node_pin_rejected');
   const host=await read('bin/com.akubrowser.reader_activation.json');
   reject(equal(host,{name:'com.akubrowser.reader_activation',description:'Explicit Windows AkuBrowser reader activation',
     path:join(root,'bin','aku-reader-broker.exe'),type:'stdio',allowed_origins:['chrome-extension://dlibmmlopdahibfniinemhnghlifiple/']}),'daily_native_host_changed');
