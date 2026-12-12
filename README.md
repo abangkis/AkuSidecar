@@ -1,6 +1,11 @@
 # AkuSidecar
 
-Current release candidate line: **`0.9.0`** (RC8 in preparation).
+For installation and repair, use the [Windows guide](https://github.com/abangkis/AkuBrowser/blob/main/docs/windows-installation.md).
+The launcher owns the installed process. Sidecar handles onboarding and
+provider readiness. The internal Bridge reports capture capabilities over
+loopback. Only the dedicated reader extension uses its native helper.
+If the installed Bridge is missing, verify the complete app installation.
+The manual extension setup below applies only to development.
 
 AkuSidecar is the Go local runtime for AkuBrowser. It owns the loopback HTTP
 API, embedded browser UI, fresh SQLite state, bounded X, LinkedIn, Facebook, and Instagram session
