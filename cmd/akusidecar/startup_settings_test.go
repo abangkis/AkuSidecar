@@ -11,7 +11,6 @@ import (
 
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
 	"github.com/abangkis/AkuSidecar/internal/collection"
-	"github.com/abangkis/AkuSidecar/internal/collection/workerassets"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/engine"
@@ -59,10 +58,6 @@ func TestStartupCollectionPreference(t *testing.T) {
 		}
 	}
 	check(true, false, saved)
-	if legacyHeadlessEnabled {
-		check(false, false, saved)
-		return
-	}
 	saved.CollectionMode = "browser"
 	check(false, true, saved)
 	check(false, false, saved)
@@ -88,8 +83,7 @@ func TestStartupCollectionPreference(t *testing.T) {
 	if err := runtime.AttachCaptureRuntime(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
-	launcher := newLegacyHeadlessLauncher(workerassets.Paths{}, "", "", "", nil)
-	coordinator := collection.NewCoordinator(owner, nil, launcher.validate)
+	coordinator := collection.NewBrowserCoordinator(owner, nil)
 	runtime.AttachCollectionCoordinator(coordinator)
 	restored, err := runtime.Settings(ctx)
 	if err != nil {

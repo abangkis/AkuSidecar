@@ -38,7 +38,7 @@ async function fixture(t,readerSource='dedicated',capture={},packaged=false){
     for(const name of ['aku-sidecar.exe','aku-reader-broker.exe','com.akubrowser.reader_activation.json'])
       files.push({file:'bin/'+name,sha256:(await fileRecord(join(runtime,name))).sha256});
     await write(join(dirname(runtime),'daily-package.json'),{schema:dailyReaderContract('main').schema,readerSource:'main',
-      packageId:'a'.repeat(32),sourceCommit:'b'.repeat(40),preparationOnly:true,buildTags:['auth_session_dev'],files});
+      packageId:'a'.repeat(32),sourceCommit:'b'.repeat(40),preparationOnly:true,buildTags:['auth_session_dev','without_legacy_headless'],files});
     await write(join(dirname(runtime),'activation-receipt.json'),{historical:true});
   }else await write(service.command+'.runtime-state.json','synthetic provenance');
   const provenance=await dailyRollbackProvenance(service,{allowPackaged:readerSource==='main'});
@@ -69,7 +69,7 @@ async function fixture(t,readerSource='dedicated',capture={},packaged=false){
   }
   const externalAssets=[];
   for(const path of [layout.chrome,layout.uiChrome,join(dirname(dirname(layout.uiChrome)),'pin.json')]){await write(path,'synthetic code');externalAssets.push(await fileRecord(path));}
-  const manifest={schema:reader.schema,buildTags:['auth_session_dev','without_legacy_headless'],...(readerSource==='main'?{readerSource}:{}),packageId:'synthetic',sourceCommit:'synthetic',preparationOnly:true,executionApproved:false,
+  const manifest={schema:reader.schema,buildTags:['auth_session_dev'],...(readerSource==='main'?{readerSource}:{}),packageId:'synthetic',sourceCommit:'synthetic',preparationOnly:true,executionApproved:false,
     activationReady:false,processConsentGranted:false,defaultOff:true,authorization:{scope:'sidecar-process',maxBatchMS:60000,retryFailedBatch:false,cookieNames:['auth_token','ct0']},
     ordinary:layout,configSHA256,configProbe:{status:'ok',databaseSchemaVersion:30},reader:dailyReaderSelection(readerSource),prerequisites:dailyPrerequisites(readerSource),
     baseline,sourceInputs,externalAssets,preparationInputs,files:await inventory(root)};
@@ -304,7 +304,7 @@ test('Daily package requires the isolated build and rejects legacy payloads even
   for(const source of ['main','dedicated']){
     const f=await fixture(t,source);
     const tags=f.manifest.buildTags;
-    f.manifest.buildTags=['auth_session_dev'];
+    f.manifest.buildTags=['auth_session_dev','without_legacy_headless'];
     await f.save();
     await assert.rejects(verifyDailyPackage(f.path),/daily_build_tags_rejected/);
     f.manifest.buildTags=tags;

@@ -102,7 +102,7 @@ Existing prepared artifacts remain immutable. Do not relabel a v1 package as v2.
 This package targets ordinary AkuBrowser development on port 11122, its existing
 database, effective persisted provider/settings, Timeline and Auto Update. It is
 not the isolated one-transfer QA package. Preparation builds the Sidecar with
-`auth_session_dev,without_legacy_headless`, the reader helper, pinned Node,
+`auth_session_dev`, the reader helper, pinned Node,
 the shared Quiet worker, sealed reader transport
 and UI broker into `build/x-daily-development-prepared/<id>/bin/`. It does not
 overwrite runtime/dev, launch Chrome, open a database/profile, connect to the
@@ -305,7 +305,7 @@ signed-in main-profile acceptance.
 
 ## Daily package isolation
 
-The dedicated Daily preparation script uses `auth_session_dev,without_legacy_headless`.
+The dedicated Daily preparation script uses `auth_session_dev`.
 It stages the shared Quiet worker and pinned Node runtime. X Daily and the main
 browser transport load capture assets directly from `workerassets/shared`.
 The main transport embeds the owned Chrome module for Instagram. Neither

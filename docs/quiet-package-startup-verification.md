@@ -41,45 +41,39 @@ The adapter fixtures use the shared asset loader with Quiet's entry module.
 Historical `headless` labels in DOM comparisons identify the in-page execution path.
 The owned Chrome launcher remains necessary for disposable UI, playback and screenshot tests.
 
-### Legacy test inventory
+### Compatibility coverage
 
-- Keep the collector's Go process tests and its Node machine, idle, window identity
-  and concurrent adapter fixtures under `internal/collection/headless` until removal.
-- Seven Go test files outside that directory require the `legacy_headless` build tag.
-  They cover the app shell host handoff, the legacy diagnostics launcher, engine
-  navigation and scheduled browser lifecycle, and three HTTP handoff/recapture suites.
-  Find them with `git grep -l 'legacy_headless && !without_legacy_headless' -- '*_test.go'`.
-- Keep the shared diagnostics fixture in `internal/collection/quiet/testdata` and
-  the Quiet tests when retiring the legacy launcher. The authenticated parity script
-  also has a distinct `--quiet-probe` path. Offline checks do not run authenticated probes.
+- The Browser coordinator rejects direct Headless requests before releasing the active owner.
+- Quiet diagnostics use the shared protocol and a synthetic capture in `internal/collection/quiet/testdata`.
+- `scripts/test-authenticated-quiet-parity.mjs` requires a Quiet probe. Offline checks
+  never run authenticated probes or stop the registered runtime.
 
 ## Verifying the Go executable independently
 
-Plain Go and development builds exclude the legacy Go backend. Both Windows builders explicitly set `without_legacy_headless`, which wins even if `legacy_headless` is also supplied. The earlier Windows startup receipt covers the original executable.
+The standard, development and Windows builds use the same Browser coordinator. The earlier Windows startup receipt covers the original executable.
 
 Run these checks from the AkuSidecar module root with a project-local build directory.
 
 ```powershell
 go test -count=1 ./cmd/akusidecar ./internal/collection
-go test -count=1 -tags without_legacy_headless ./cmd/akusidecar ./internal/collection
+go test -count=1 -tags auth_session_dev ./cmd/akusidecar ./internal/collection
 go build -o build/AkuSidecar-standard.exe ./cmd/akusidecar
-go build -tags without_legacy_headless -o build/AkuSidecar-without-legacy.exe ./cmd/akusidecar
+go build -tags auth_session_dev -o build/AkuSidecar-dev.exe ./cmd/akusidecar
 go list -deps ./cmd/akusidecar | Select-String '/internal/collection/headless$'
 go list -deps -tags auth_session_dev ./cmd/akusidecar | Select-String '/internal/collection/headless$'
-go list -deps -tags legacy_headless ./cmd/akusidecar | Select-String '/internal/collection/headless$'
 ```
 
-Only the explicit `legacy_headless` dependency list should match. By default the coordinator rejects a new Headless selection. At normal startup a build without the legacy collector saves Browser in place of an old global Headless preference before resuming work. Manual development databases and explicit legacy builds retain their original settings. Existing session drivers, Timeline items and per-source Daily routes are independent of this preference. Rolling back the binary retains the new Browser preference. Quiet and screenshots still require the shared Node assets. These checks do not exercise a packaged browser.
+Both dependency checks should return no matches. Normal startup replaces an old global Headless preference with Browser before resuming work. Manual development databases retain their original settings. Existing session drivers, Timeline items and per-source Daily routes are independent of this preference. Rolling back the binary retains the new Browser preference. Quiet and screenshots still require the shared Node assets. These checks do not exercise a packaged browser.
 
-Run `go test -count=1 ./cmd/akusidecar -run TestStartupCollectionPreference` to reopen a database with an archived hybrid session and verify that a new Update reaches Browser after a compatible Bridge heartbeat. The fixture uses temporary data. Legacy launcher tests require `-tags legacy_headless`.
+Run `go test -count=1 ./cmd/akusidecar -run TestStartupCollectionPreference` to reopen a database with an archived hybrid session and verify that a new Update reaches Browser after a compatible Bridge heartbeat. The fixture uses temporary data.
 
 ## Shared Node and worker layout
 
-The shared source directory is `internal/collection/workerassets/shared`. The Windows stager in `AkuBrowser/scripts/stage-capture-worker.ps1` takes the collection directory as its source root. The default stages only shared assets. Use `-IncludeLegacyHeadless` with the stager only for a legacy test fixture. This adds `headless/worker` and `workerassets/owned` with their relative module paths intact.
+The Windows stager in `AkuBrowser/scripts/stage-capture-worker.ps1` copies only `workerassets/shared` from `internal/collection`. Run `AkuBrowser/scripts/test-capture-worker-packaging.ps1` to check the exact inventory, excluded files and archive pin.
 
 - `capture-worker/node.exe` and `capture-worker/node.pin.json` sit beside the worker subtrees. Quiet and screenshot rendering validate Node via `workerassets.ValidateNode`. Screenshot rendering does not require either capture entry point.
 - `capture-worker/workerassets/shared/quiet-worker.mjs` borrows the existing browser.
-- `capture-worker/headless/worker/worker.mjs` is the optional legacy entry. Its code and the native pilot are absent from the verification package.
+- Owned Chrome and native-pilot fixtures use their own test or development assets.
 
 The launcher still accepts earlier manifests. Development promotion preserves the previous worker directory name in the rollback bundle. Activate a new developer build only with the matching AkuBrowser stager and AkuSidecar changes together.
 
@@ -95,7 +89,7 @@ $env:AKU_QUIET_SMOKE_PACKAGED = '1'
 $env:AKU_POST_SCREENSHOT_SMOKE = '1'
 $env:AKU_POST_SCREENSHOT_SMOKE_BIN = $bin
 $env:AKU_POST_SCREENSHOT_CHROME = $env:AKU_QUIET_SMOKE_CHROME
-go test -count=1 -tags without_legacy_headless -run 'TestQuietCaptureCycleWithoutHeadlessLauncher|TestPostScreenshotChromeOfflineSmoke|TestScreenshotUsesOnlyPinnedSharedNode' ./internal/collection/quiet ./internal/httpapi
+go test -count=1 -run 'TestQuietCaptureCycleWithoutHeadlessLauncher|TestPostScreenshotChromeOfflineSmoke|TestScreenshotUsesOnlyPinnedSharedNode' ./internal/collection/quiet ./internal/httpapi
 ```
 
 On 2026-12-12 the Windows verification package passed the 465-file inventory check, the loopback Quiet capture cycle, and whole-post and multipart screenshot tests using its own Chromium and Node. The six separate DOM dump fixtures timed out under the bundled Chromium and passed with locally installed Chrome. These component tests do not establish full application startup, reader behavior, Timeline compatibility or live collection.
@@ -104,7 +98,7 @@ On 2026-12-12 the Windows verification package passed the 465-file inventory che
 
 Use matching AkuBridge and AkuSidecar checkouts. The adapter supplies `feedIdentity` independently of the optional `freshness.verification` policy. The worker keeps existing version strings for diagnostics. Deploy the two parts together.
 
-From AkuSidecar, use Node 24 to run the adapter fixtures with filesystem reads limited to the shared worker and AkuBridge. The legacy collector directory is outside both roots.
+From AkuSidecar, use Node 24 to run the adapter fixtures with filesystem reads limited to the shared worker and AkuBridge.
 
 ```powershell
 $shared=(Resolve-Path -LiteralPath 'internal/collection/workerassets/shared').ProviderPath
@@ -119,7 +113,7 @@ For the Windows offline Daily tests, set `$bin` as above. The helper runs a synt
 ```powershell
 $env:AKU_CHROME_FIXTURE_NODE = Join-Path $bin 'capture-worker/node.exe'
 $env:AKU_X_APPLICATION_OWNER_OFFLINE = '1'
-go test -count=1 -tags auth_session_dev,without_legacy_headless ./internal/store ./internal/engine ./internal/collection -run 'InstagramOnlyRoute|Daily|Hybrid|CollectionPlan|BrowserSessionKeeps|RunBackend|QuietCollector'
+go test -count=1 -tags auth_session_dev ./internal/store ./internal/engine ./internal/collection -run 'InstagramOnlyRoute|Daily|Hybrid|CollectionPlan|BrowserSessionKeeps|RunBackend|QuietCollector'
 ```
 
 The history fixture reopens a disposable database containing literal `hybrid_headless_v1` coverage and checks both session and Timeline views. Daily on Browser changes only selected source drivers. If Instagram alone uses Daily, an existing Browser X command can retain Quiet across recovery and later rounds. Hybrid Facebook still requires Bridge. The tests do not migrate an installed database or exercise live accounts.

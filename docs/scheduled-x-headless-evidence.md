@@ -1,5 +1,7 @@
 # Reading one scheduled Headless X run
 
+> Historical evidence only. The legacy collector and its scheduled qualification fixtures were retired. Use [Quiet verification](quiet-package-startup-verification.md) for current checks.
+
 Use this checklist during the separately authorized X idle qualification pilot.
 It follows one ordinary scheduled X home-feed capture from a verified Chrome
 exit to the result recorded for its Timeline batch. The fixture invokes the

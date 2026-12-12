@@ -1265,14 +1265,8 @@ func (e *Engine) ownedCapturePayload(run domain.Run, leaseID string, settings do
 	return payload, nil
 }
 
-// SetHeadlessFailureEnricher binds optional Headless diagnostics during startup,
-// before the engine begins processing commands.
-func (e *Engine) SetHeadlessFailureEnricher(enrich collection.FailureEnricher) {
-	e.enrichHeadlessFailure = enrich
-}
-
 func (e *Engine) classifyCaptureFailure(err error, collector string, source domain.Source, id string) domain.Failure {
-	failure := collection.ClassifyFailure(err, collector, e.enrichHeadlessFailure)
+	failure := collection.ClassifyFailure(err, collector)
 	// Worker codes may come from external processes. Log only recognized outcomes.
 	code := strings.TrimPrefix(strings.TrimPrefix(failure.Code, "headless_"), "quiet_")
 	switch code {

@@ -8,14 +8,13 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   loadRegistration, preflight, supervisor, verifyTuple, waitForStopped, restoreOriginal,
-} from './test-authenticated-headless-parity.mjs';
+} from './test-authenticated-quiet-parity.mjs';
 
 const execFile = promisify(execFileCallback);
 const sidecarRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const workspaceRoot = dirname(sidecarRoot);
 const browserRoot = join(workspaceRoot, 'AkuBrowser');
 const browserBuildRoot = join(browserRoot, 'build');
-const defaultCandidate = join(browserBuildRoot, 'headless-hybrid-collection-20261004-8354db7d', 'AkuBrowser-0.9.0-windows-x64-installed-app');
 const pause = milliseconds => new Promise(resolveDelay => setTimeout(resolveDelay, milliseconds));
 const MAX_BOOTSTRAP_MS = 120_000;
 const CANDIDATE_DRAIN_MS = 20_000;
@@ -47,17 +46,15 @@ export class BootstrapError extends Error {
 }
 
 export function parseArguments(values) {
-  let candidate = defaultCandidate;
-  let candidateSeen = false;
+  let candidate = null;
   let allowRuntimeStop = false;
   let allowForeground = false;
   let manualTrial = false;
   for (let index = 0; index < values.length; index++) {
     const value = values[index];
     if (value === '--candidate') {
-      if (candidateSeen || !isAbsolute(values[index + 1] || '')) throw new BootstrapError('invalid_arguments');
+      if (candidate || !isAbsolute(values[index + 1] || '')) throw new BootstrapError('invalid_arguments');
       candidate = values[++index];
-      candidateSeen = true;
     } else if (value === '--manual-trial') {
       if (manualTrial) throw new BootstrapError('invalid_arguments');
       manualTrial = true;
@@ -564,6 +561,7 @@ async function stage(code, operation) {
 }
 
 async function prepare(args) {
+  if (!args.candidate) throw new BootstrapError('candidate_required');
   const candidate = await stage('candidate_load_failed', () => loadCandidate(args.candidate));
   await stage('candidate_tuple_verification_failed', () => verifyTuple(candidate.candidateRoot));
   const registration = await stage('registered_runtime_load_failed', async () => {
@@ -573,7 +571,7 @@ async function prepare(args) {
   });
   const before = await stage('registered_runtime_preflight_failed', () => preflight(registration));
   const projection = await stage('original_projection_failed', () => originalProjection(registration));
-  const acceptanceRoot = join(browserBuildRoot, `headless-hybrid-bootstrap-${Date.now()}-${randomUUID()}`);
+  const acceptanceRoot = join(browserBuildRoot, `capture-bootstrap-${Date.now()}-${randomUUID()}`);
   if (isInside(candidate.candidateRoot, acceptanceRoot) || isInside(acceptanceRoot, candidate.candidateRoot)) {
     throw new BootstrapError('candidate_and_acceptance_roots_overlap');
   }

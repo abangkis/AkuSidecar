@@ -35,7 +35,6 @@ export function parseArguments(values) {
   let artifact = null;
   let baseline = null;
   let allowRuntimeStop = false;
-  let diagnosticWorker = null;
   let targetsOnly = false;
   let feedOnly = false;
   let selectedSource = null;
@@ -62,9 +61,6 @@ export function parseArguments(values) {
     } else if (value === '--native-observer') {
       if (nativeObserver || !isAbsolute(values[index + 1] || '')) throw new HarnessError('invalid_arguments');
       nativeObserver = values[++index];
-    } else if (value === '--diagnostic-worker') {
-      if (diagnosticWorker || !isAbsolute(values[index + 1] || '')) throw new HarnessError('invalid_arguments');
-      diagnosticWorker = values[++index];
     } else if (value === '--allow-runtime-stop') {
       if (allowRuntimeStop) throw new HarnessError('invalid_arguments');
       allowRuntimeStop = true;
@@ -84,8 +80,8 @@ export function parseArguments(values) {
   }
   if (!artifact || !baseline) throw new HarnessError('invalid_arguments');
   if (targetsOnly && feedOnly) throw new HarnessError('conflicting_capture_scopes');
-  if (quietProbe && diagnosticWorker) throw new HarnessError('conflicting_worker_modes');
-  return {artifact, baseline, allowRuntimeStop, diagnosticWorker, targetsOnly, feedOnly, selectedSource, nativeObserver, quietProbe, targetIndex: targetIndex ?? 0};
+  if (!quietProbe) throw new HarnessError('quiet_probe_required');
+  return {artifact, baseline, allowRuntimeStop, targetsOnly, feedOnly, selectedSource, nativeObserver, quietProbe, targetIndex: targetIndex ?? 0};
 }
 
 // Select and verify before stopping any runtime. A second baseline entry must
@@ -175,7 +171,7 @@ async function containedRealpath(root, path, label, allowEqual = false) {
   return resolvedPath;
 }
 
-export async function loadCandidate(artifactArgument, {quiet = false} = {}) {
+export async function loadCandidate(artifactArgument) {
   const allowedRoot = await realpath(join(browserRepo, 'build'));
   const artifactRoot = await containedRealpath(allowedRoot, artifactArgument, 'candidate');
   const pointer = JSON.parse(await readFile(join(artifactRoot, 'runtime', 'current.json'), 'utf8'));
@@ -186,7 +182,7 @@ export async function loadCandidate(artifactArgument, {quiet = false} = {}) {
   const versionRoot = await containedRealpath(artifactRoot, join(artifactRoot, 'runtime', 'versions', pointer.version), 'candidate_version');
   const workerRoot = join(versionRoot, 'capture-worker');
   const nodeExe = await containedRealpath(versionRoot, join(workerRoot, 'node.exe'), 'candidate_node');
-  const worker = await containedRealpath(versionRoot, join(workerRoot, quiet ? 'workerassets/shared/quiet-worker.mjs' : 'headless/worker/worker.mjs'), 'candidate_worker');
+  const worker = await containedRealpath(versionRoot, join(workerRoot, 'workerassets/shared/quiet-worker.mjs'), 'candidate_worker');
   const bridgePath = await containedRealpath(versionRoot, join(versionRoot, 'AkuBridge'), 'candidate_bridge');
   const [nodeInfo, workerInfo, bridgeInfo] = await Promise.all([stat(nodeExe), stat(worker), stat(bridgePath)]);
   if (!nodeInfo.isFile() || !workerInfo.isFile() || !bridgeInfo.isDirectory()) throw new HarnessError('candidate_runtime_incomplete');
@@ -323,7 +319,7 @@ export async function verifyTuple(artifactRoot) {
 }
 
 function workerClient(candidate) {
-  const child = spawn(candidate.quietProbe || candidate.nodeExe, candidate.quietProbe ? [] : [candidate.worker], {
+  const child = spawn(candidate.quietProbe, [], {
     cwd: candidate.versionRoot,
     windowsHide: true,
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -591,11 +587,9 @@ async function main() {
   const baselinePath = await containedRealpath(join(sidecar, 'build'), args.baseline, 'baseline');
   const baseline = validateBaseline(JSON.parse(await readFile(baselinePath, 'utf8')));
   currentStage = 'candidate';
-  const candidate = await loadCandidate(args.artifact, {quiet: Boolean(args.quietProbe)});
-  if (args.quietProbe) {
-    candidate.quietProbe = await containedRealpath(join(sidecar,'build'),args.quietProbe,'quiet_probe');
-    if (!(await stat(candidate.quietProbe)).isFile() || !candidate.quietProbe.endsWith('.exe')) throw new HarnessError('invalid_quiet_probe');
-  }
+  const candidate = await loadCandidate(args.artifact);
+  candidate.quietProbe = await containedRealpath(join(sidecar,'build'),args.quietProbe,'quiet_probe');
+  if (!(await stat(candidate.quietProbe)).isFile() || !candidate.quietProbe.endsWith('.exe')) throw new HarnessError('invalid_quiet_probe');
   const observerExe = args.nativeObserver ? await containedRealpath(join(sidecar,'build'),args.nativeObserver,'native_observer') : null;
   if (observerExe && !(await stat(observerExe)).isFile()) throw new HarnessError('invalid_native_observer');
   const operatorTools = [];
@@ -604,14 +598,9 @@ async function main() {
     if ((await stat(path)).size > 64 * 1024 * 1024) throw new HarnessError('operator_tool_too_large');
     operatorTools.push({role,path:relative(sidecar,path),sha256:createHash('sha256').update(await readFile(path)).digest('hex')});
   }
-  if (args.diagnosticWorker) {
-    candidate.worker = await containedRealpath(join(sidecar,'build'),args.diagnosticWorker,'diagnostic_worker');
-    const info = await stat(candidate.worker);
-    if (!info.isFile() || info.size > 256 * 1024 || !candidate.worker.endsWith('.mjs')) throw new HarnessError('invalid_diagnostic_worker');
-  }
   const selectedSources = args.selectedSource ? [args.selectedSource] : baseline.scope==='new_source_headless_qualification_baseline'
     ? SUPPORTED_SOURCES.filter(source=>baseline.targets.some(t=>t.source===source)) : SOURCES;
-  if (args.quietProbe && selectedSources.some(source=>!SOURCES.includes(source))) throw new HarnessError('unsupported_quiet_source');
+  if (selectedSources.some(source=>!SOURCES.includes(source))) throw new HarnessError('unsupported_quiet_source');
   const selectedTargets = new Map(selectedSources.map(source => [source, selectTarget(baseline, source, args.targetIndex)]));
   const feedSources = args.targetsOnly ? [] : selectedSources;
   currentStage = 'registration';
@@ -636,8 +625,8 @@ async function main() {
     captures: [],
     workerIdentity: null,
     execution: {
-      scope: comparisonScope(baseline, Boolean(args.quietProbe)),
-      workerMode:args.quietProbe ? 'production_quiet_driver_packaged_worker' : (args.diagnosticWorker ? 'instrumented_diagnostic' : 'packaged_worker'),
+      scope: comparisonScope(baseline, true),
+      workerMode: 'production_quiet_driver_packaged_worker',
       operatorTools,
       selectedSources, targetsOnly:args.targetsOnly, feedOnly:args.feedOnly, targetIndex:args.targetIndex,
       sourceHydrationTimeoutMs: Object.fromEntries(selectedSources.map(source => [source, SOURCE_HYDRATION_MS[source]])),
@@ -720,7 +709,7 @@ async function main() {
       try {
         const trace = await nativeObserver.close();
         await writeFile(join(receiptRoot,'native-window-trace.json'), JSON.stringify(trace,null,2), 'utf8');
-        report.execution.nativeVisibility = summarizeNativeVisibility(trace, report.workerIdentity?.pid, args.quietProbe ? 'quiet' : 'headless');
+        report.execution.nativeVisibility = summarizeNativeVisibility(trace, report.workerIdentity?.pid, 'quiet');
       } catch {
         report.execution.nativeVisibility = {status:'unavailable',reason:'observer_close_or_receipt_failed'};
       }

@@ -49,7 +49,7 @@ func requiresDatabaseDecision(deployment config.DeploymentConfig) bool {
 // database deliberately uses its own driver. Never rewrite frozen session plans.
 func loadStartupSettings(ctx context.Context, state *store.Store, manual bool) (domain.Settings, bool, error) {
 	settings, err := state.GetSettings(ctx)
-	if err != nil || manual || legacyHeadlessEnabled || settings.CollectionMode != collection.BackendHeadless {
+	if err != nil || manual || settings.CollectionMode != collection.BackendHeadless {
 		return settings, false, err
 	}
 	settings.CollectionMode = "browser"
@@ -236,7 +236,6 @@ func main() {
 	}
 	eventRuntime := semanticengine.New(state, eventResolver)
 	runtime := engine.New(state, provider, cfg, logger, eventRuntime)
-	configureLegacyHeadlessFailures(runtime)
 	if options.DevGLMPlanningShadow {
 		shadow, shadowErr := reasoning.NewGLMPlanningShadow(cfg)
 		if shadowErr != nil {
@@ -329,12 +328,7 @@ func main() {
 			startupErr := initializeCapture(startupCtx)
 			cancelStartup()
 			fatal(logger, "capture_readiness", startupErr)
-			fatal(logger, "transition_readiness", capture.SetTransitionReadiness(func(ctx context.Context) error {
-				if capture.Snapshot().Driver == collection.BackendHeadless {
-					return ctx.Err()
-				}
-				return server.SplitCaptureReplacementReadiness(ctx)
-			}))
+			fatal(logger, "transition_readiness", capture.SetTransitionReadiness(server.SplitCaptureReplacementReadiness))
 			runtime.AttachCollectionCoordinator(collector)
 			settings, settingsErr := runtime.Settings(collectionCtx)
 			fatal(logger, "read_capture_settings", settingsErr)
@@ -670,8 +664,7 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 			Pin: filepath.Join(workerRoot, "node.pin.json"), BridgePath: bridgePath,
 		}
 		diagnostics := workerdiagnostics.New(collectionCtx, logger)
-		legacyHeadless := newLegacyHeadlessLauncher(workerPaths, result.Executable, captureProfile, captureProfileDirectory, diagnostics)
-		bindQuiet := func(ctx context.Context, window *appshell.Window, generation uint64, hostURL string) error {
+		bindQuiet := func(ctx context.Context, window *appshell.Window, generation uint64) error {
 			targets, err := quiet.NewTargets(ctx, window.CaptureProtocol())
 			if err != nil {
 				if targets != nil {
@@ -685,31 +678,28 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 				return err
 			}
 			worker := quiet.NewWorker(targets, quiet.Options{Paths: workerPaths, Stderr: diagnostics.QuietStderr()})
-			sampleIdentity := legacyHeadless.identitySampler(window, hostURL)
 			if err := window.SetCaptureHandoff(func(ctx context.Context) error {
 				if err := worker.Retire(ctx); err != nil {
 					return err
 				}
-				sampleIdentity(ctx)
 				return server.CloseSplitCaptureHost(ctx)
 			}); err != nil {
 				_ = worker.Retire(ctx)
 				return err
 			}
-			legacyHeadless.resetIdentity()
 			collector.SetBrowserCollector(generation, worker)
 			return nil
 		}
-		collector = collection.NewCoordinator(captureManager, func(ctx context.Context, mode string, generation uint64) (captureruntime.Process, error) {
+		collector = collection.NewBrowserCoordinator(captureManager, func(ctx context.Context, mode string, generation uint64) (captureruntime.Process, error) {
+			if mode != "browser" && mode != "native_reader" {
+				return nil, fmt.Errorf("unsupported capture runtime %q", mode)
+			}
 			if mode != "native_reader" {
 				server.SetSplitDirectNativeReader(nil, nil)
 				server.SetNativeReaderCloseAction(nil)
 			}
 			if err := server.RotateSplitCapture(); err != nil {
 				return nil, err
-			}
-			if mode == collection.BackendHeadless {
-				return legacyHeadless.launch(ctx)
 			}
 			if mode == "native_reader" {
 				origin := strings.TrimRight(target, "/")
@@ -740,7 +730,7 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 			if err != nil {
 				return process, err
 			}
-			if err := bindQuiet(ctx, process, generation, url); err != nil {
+			if err := bindQuiet(ctx, process, generation); err != nil {
 				return process, err
 			}
 			containment, err := process.StartCaptureContainment(logger)
@@ -769,7 +759,7 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 				case <-tick.C:
 				}
 			}
-		}, legacyHeadless.validate)
+		})
 		collector.SetTimingObserver(func(stage string, elapsed time.Duration) {
 			captureactivity.Transition(logger, stage, elapsed, nil)
 		})
@@ -779,7 +769,7 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 				return err
 			}
 			if !cfg.Capture.XUsesMainProfile() {
-				if err := bindQuiet(ctx, capture, captureManager.Snapshot().Generation, url); err != nil {
+				if err := bindQuiet(ctx, capture, captureManager.Snapshot().Generation); err != nil {
 					return err
 				}
 			}

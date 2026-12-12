@@ -129,6 +129,15 @@ func (c *Coordinator) BrowserCollectorAvailable(source domain.Source) bool {
 	return (source == "x" || source == "facebook") && captureBackendAvailable(backend) && generation == s.Generation && s.State == captureruntime.Ready && s.Driver == "browser"
 }
 
+var ErrHeadlessUnavailable = errors.New("legacy Headless collection is unavailable")
+
+// NewBrowserCoordinator keeps historical settings readable while rejecting
+// Headless selection before a healthy Browser owner can be retired.
+func NewBrowserCoordinator(owner *captureruntime.Manager, launch func(context.Context, string, uint64) (captureruntime.Process, error)) *Coordinator {
+	return NewCoordinator(owner, launch, func() error { return ErrHeadlessUnavailable })
+}
+
+// NewCoordinator also supports injected development and native-pilot backends.
 func NewCoordinator(owner *captureruntime.Manager, launch func(context.Context, string, uint64) (captureruntime.Process, error), validate func() error) *Coordinator {
 	return &Coordinator{owner: owner, requested: "browser", launch: launch, validate: validate, headlessAvailable: validate() == nil, wake: make(chan struct{}, 1)}
 }

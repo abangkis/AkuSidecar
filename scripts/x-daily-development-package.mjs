@@ -8,7 +8,7 @@ const schema='aku.x.daily-development-package.v1';
 const mainSchema='aku.x.daily-development-package.v2';
 const equal=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export const dailyPackageSchema=schema;
-export const dailyBuildTags=Object.freeze(['auth_session_dev','without_legacy_headless']);
+export const dailyBuildTags=Object.freeze(['auth_session_dev']);
 // Retain verification of historical X-only schema-30 packages. New source-bound
 // authority uses schema 31; neither value grants runtime compatibility itself.
 export const dailyDatabaseSchemas=Object.freeze([30,31]);
@@ -138,7 +138,8 @@ export async function dailyRollbackProvenance(service,{allowPackaged=false}={}){
   const previous=JSON.parse(await readFile(path,'utf8'));
   reject(previous.schema===mainSchema&&previous.readerSource==='main'&&previous.packageId===basename(root)&&
     /^[a-f0-9]{40}$/u.test(previous.sourceCommit)&&previous.preparationOnly===true&&
-    (equal(previous.buildTags,['auth_session_dev'])||equal(previous.buildTags,dailyBuildTags))&&Array.isArray(previous.files),'daily_previous_package_contract_rejected');
+    (equal(previous.buildTags,dailyBuildTags)||equal(previous.buildTags,['auth_session_dev','without_legacy_headless']))&&
+    Array.isArray(previous.files),'daily_previous_package_contract_rejected');
   for(const file of ['bin/aku-sidecar.exe','bin/aku-reader-broker.exe','bin/com.akubrowser.reader_activation.json']){
     const rows=previous.files.filter(row=>row.file===file);
     reject(rows.length===1&&/^[a-f0-9]{64}$/u.test(rows[0].sha256),'daily_previous_package_inventory_rejected');

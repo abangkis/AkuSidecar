@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compareReport, comparisonScope, permalinkEvidence } from './authenticated-parity-comparison.mjs';
-import { selectTarget, makeCapturePayload, validateBaseline, parseArguments } from './test-authenticated-headless-parity.mjs';
+import { selectTarget, makeCapturePayload, validateBaseline, parseArguments } from './test-authenticated-quiet-parity.mjs';
 import { sourceDefinition } from '../../AkuBridge/source-catalog.js';
 
 const target = {source:'x',platformId:'x:status:123',permalink:'https://x.com/fixture/status/123',author:'Fixture',text:'Original text'};
@@ -27,7 +27,10 @@ test('paired freshness derives from actual capture times rather than a saved bas
 });
 
 test('feed-only qualification rejects conflicting scope before runtime access',()=>{
-  const args=['--artifact',import.meta.filename,'--baseline',import.meta.filename,'--source','instagram','--feed-only'];
+  const base=['--artifact',import.meta.filename,'--baseline',import.meta.filename,'--source','x','--feed-only'];
+  assert.throws(()=>parseArguments(base),{code:'quiet_probe_required'});
+  assert.throws(()=>parseArguments([...base,'--diagnostic-worker',import.meta.filename]),{code:'invalid_arguments'});
+  const args=[...base,'--quiet-probe',import.meta.filename];
   assert.equal(parseArguments(args).feedOnly,true);
   assert.throws(()=>parseArguments([...args,'--targets-only']),{code:'conflicting_capture_scopes'});
   assert.throws(()=>parseArguments([...args,'--feed-only']),{code:'invalid_arguments'});

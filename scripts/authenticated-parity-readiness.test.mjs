@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {validateCollectionReadiness} from './test-authenticated-headless-parity.mjs';
+import {validateCollectionReadiness} from './test-authenticated-quiet-parity.mjs';
 const headless = {available:true,state:'ready',pending:false,activeLeases:0,effective:'headless',headlessAvailable:true,authorizedSources:['x']};
 const offline = {compatible:false,authorizedSources:[]};
 test('idle authorized headless accepts an absent browser heartbeat',()=>{
