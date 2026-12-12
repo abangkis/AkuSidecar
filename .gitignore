@@ -36,3 +36,7 @@ Desktop.ini
 
 # Local shared source-cache location (machine-specific)
 /.cache/source-build-cache.json
+
+# Local data retained from the retired capture experiment
+/experiments/x-headless/profile/
+/experiments/x-headless/runs/
