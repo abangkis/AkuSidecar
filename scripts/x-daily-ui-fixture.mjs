@@ -22,14 +22,23 @@ qa.visits=0;
 qa.controls=createXDailyControls({panel:$('#x-daily-controls'),status:$('#x-daily-status'),detail:$('#x-daily-detail'),consent:$('#x-daily-consent'),startButton:$('#x-daily-start'),stopButton:$('#x-daily-stop'),feedback:$('#x-daily-feedback'),readContext:()=>qa.ctx,readActiveSources:()=>['x'],onReviewSettings:()=>qa.visits++,notices:['timeline','inbox'].map(surface=>({panel:$('#x-daily-'+surface+'-notice'),title:$('#x-daily-'+surface+'-notice-title'),detail:$('#x-daily-'+surface+'-notice-detail'),button:$('#x-daily-'+surface+'-notice-settings')})),api:async(path,options)=>{qa.calls.push({path,options});return {xCapture:{...disabled,cleanup:'verified',...(path.endsWith('/start')?{state:'ready',reason:'',derivationAuthorized:true}:{state:'stopped',reason:'opted-out'})}}}});
 qa.controls.reset(disabled);window.qaReady=true;
 </script></body></html>`;
-const allowed = new Set(['/styles.css', '/x-daily-controls.js', '/settings-render.js']);
+const allowed = new Set(['/styles.css', '/x-daily-controls.js', '/settings-render.js', '/operational-banner.js']);
+let assetError;
 const server = createServer(async(req,res)=>{
   try {
     if(req.url==='/'){res.setHeader('Content-Type','text/html');return res.end(fixture);}
-    if(!allowed.has(req.url)){res.writeHead(404);return res.end();}
+    if(!allowed.has(req.url)){
+      if (/\.(?:m?js|css)(?:\?|$)/.test(req.url)) assetError ??= new Error(`Daily fixture asset not allowed: ${req.url}`);
+      res.writeHead(404);
+      return res.end();
+    }
     res.setHeader('Content-Type',req.url.endsWith('.css')?'text/css':'text/javascript');
     res.end(await readFile(join(web,req.url.slice(1))));
-  }catch{res.writeHead(500);res.end();}
+  }catch(error){
+    assetError ??= new Error(`Daily fixture failed to serve ${req.url}`, {cause:error});
+    res.writeHead(500);
+    res.end();
+  }
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 let browser;
@@ -37,7 +46,14 @@ try {
   browser=await launchChrome({chromePath,profilePath:join(root,'profile')});
   const page=await browser.createTemporaryPage();
   await page.navigate(`http://127.0.0.1:${server.address().port}/`);
-  async function until(expression){for(let i=0;i<80;i++){if(await page.evaluate(expression))return;await new Promise(r=>setTimeout(r,50));}throw Error('Synthetic UI state timeout');}
+  async function until(expression){
+    for(let i=0;i<80;i++){
+      if(assetError) throw assetError;
+      if(await page.evaluate(expression)) return;
+      await new Promise(r=>setTimeout(r,50));
+    }
+    throw new Error(`Synthetic UI state timeout waiting for ${expression}`);
+  }
   async function click(selector){const point=await page.evaluate(`(()=>{const e=document.querySelector(${JSON.stringify(selector)});e.scrollIntoView({block:'center',behavior:'instant'});const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);await page.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...point});await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...point});}
   async function screenshot(name){await writeFile(join(artifacts,name+'.png'),Buffer.from((await page.send('Page.captureScreenshot',{format:'png'})).data,'base64'));}
   for(const [label,width,height] of [['desktop',1100,900],['mobile',390,844]]) {
