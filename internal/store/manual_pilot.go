@@ -141,6 +141,10 @@ func revokeManualPilotSessionTx(ctx context.Context, tx *sql.Tx, id string) erro
 	return writeManualState(ctx, tx, v, raw)
 }
 func (s *Store) liveManualPilot(ctx context.Context, tx *sql.Tx, p *ManualPilotPermit) error {
+	return s.liveManualPilotForDriver(ctx, tx, p, "")
+}
+
+func (s *Store) liveManualPilotForDriver(ctx context.Context, tx *sql.Tx, p *ManualPilotPermit, commandDriver string) error {
 	if p == nil || p.store != s || p.revoked.Load() || !s.Now().Before(p.deadline) || s.manualPilots[manualScopeID(p.state.SessionID, p.state.Source)] != p {
 		return errManualPilot
 	}
@@ -171,7 +175,23 @@ func (s *Store) liveManualPilot(ctx context.Context, tx *sql.Tx, p *ManualPilotP
 		Policy  string            `json:"collectionPolicy"`
 		Drivers map[string]string `json:"collectionSourceDrivers"`
 	}
-	if json.Unmarshal([]byte(coverage), &plan) != nil || plan.Policy != domain.SessionCollectionPolicyHybridHeadlessV1 || plan.Drivers[string(v.Source)] != "headless" {
+	if json.Unmarshal([]byte(coverage), &plan) != nil {
+		return errManualPilot
+	}
+	driver := plan.Drivers[string(v.Source)]
+	if commandDriver != "" && driver != commandDriver {
+		return errManualPilot
+	}
+	switch plan.Policy {
+	case domain.SessionCollectionPolicyHybridHeadlessV1:
+		if driver != "headless" {
+			return errManualPilot
+		}
+	case domain.SessionCollectionPolicyNativeDailyV1, domain.SessionCollectionPolicyNativePilotV1:
+		if driver != domain.CaptureDriverNativePilot || v.RunScoped != (plan.Policy == domain.SessionCollectionPolicyNativeDailyV1) {
+			return errManualPilot
+		}
+	default:
 		return errManualPilot
 	}
 	// SQLite reads can wait. Recheck elapsed authority after the last database
@@ -310,11 +330,11 @@ func (s *Store) ClaimManualPilotWithBehavior(ctx context.Context, p *ManualPilot
 		return result, e
 	}
 	collector, e := CaptureCollector(cmd.Payload)
-	if e != nil || collector != "headless" {
+	if e != nil || (collector != "headless" && collector != domain.CaptureDriverNativePilot) {
 		return result, errManualPilot
 	}
 	runtime, ok := cmd.Payload["captureRuntime"].(map[string]any)
-	if !ok || runtime["driver"] != "headless" {
+	if !ok || runtime["driver"] != collector {
 		return result, errManualPilot
 	}
 	{
@@ -338,14 +358,14 @@ func (s *Store) ClaimManualPilotWithBehavior(ctx context.Context, p *ManualPilot
 		if s.manualPilotBeforeCommit != nil {
 			s.manualPilotBeforeCommit()
 		}
-		if e = s.liveManualPilot(ctx, tx, p); e != nil {
+		if e = s.liveManualPilotForDriver(ctx, tx, p, collector); e != nil {
 			return result, e
 		}
 		op.DecisionAt = s.Now().UTC().Format(time.RFC3339Nano)
 		if e = writeManualOp(ctx, tx, op); e != nil {
 			return result, e
 		}
-		if e = s.liveManualPilot(ctx, tx, p); e != nil {
+		if e = s.liveManualPilotForDriver(ctx, tx, p, collector); e != nil {
 			return result, e
 		}
 		result.Outcome, e = s.finishManualTx(ctx, tx, op)

@@ -335,7 +335,6 @@ func main() {
 			fatal(logger, "read_capture_settings", settingsErr)
 			collector.Request(settings.CollectionMode)
 			collector.Start(collectionCtx)
-			dispatchDone = runtime.StartCaptureDispatch(collectionCtx)
 			server.SetOpenExtensionsAction(capture.OpenExtensionsPage)
 			server.SetAppShellPID(capture.PID)
 		} else {
@@ -352,6 +351,9 @@ func main() {
 		fatal(logger, "configure_native_daily", engine.ConfigureXDailyNativeRuntime(collectionCtx, runtime, ordinaryProfile, options.ChromiumPath))
 	}
 	fatal(logger, "resume_daily_scheduler", runtime.ResumeXDailyScheduling(collectionCtx))
+	if capture != nil {
+		dispatchDone = runtime.StartCaptureDispatch(collectionCtx)
+	}
 	runtime.StartAutoUpdateScheduler()
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)

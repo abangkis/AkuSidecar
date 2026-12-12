@@ -77,7 +77,14 @@ type nativeStoreFixture struct {
 	clock      *nativeStoreClock
 }
 
-func newNativeStoreFixture(t *testing.T, trusted bool, beforeStart func(*manualRuntimeFixture), sources ...domain.Source) *nativeStoreFixture {
+func newNativeStoreFixture(t *testing.T, trusted bool, beforeStart func(*manualRuntimeFixture)) *nativeStoreFixture {
+	t.Helper()
+	return nativeStoreFixtureWithPlan(t, trusted, beforeStart, nil)
+}
+
+// Two application admission tests need an ordinary, claimable legacy command.
+// New pilot work cannot be claimed by a regular worker, even before binding.
+func nativeStoreFixtureWithPlan(t *testing.T, trusted bool, beforeStart func(*manualRuntimeFixture), legacySources []domain.Source) *nativeStoreFixture {
 	t.Helper()
 	f, err := newManualRuntimeFixture(false)
 	if err != nil {
@@ -106,16 +113,21 @@ func newNativeStoreFixture(t *testing.T, trusted bool, beforeStart func(*manualR
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings.CollectionMode = "headless"
+	settings.CollectionMode = "browser"
 	settings.ActiveSources = []domain.Source{domain.SourceX}
-	if len(sources) > 0 {
-		settings.ActiveSources = sources
+	createSession := s.CreateManualPilotSession
+	payload := map[string]any{"captureRuntime": map[string]any{"driver": "native_pilot"}, "captureCollector": collectorStamp("native_pilot")}
+	if len(legacySources) > 0 {
+		settings.ActiveSources = legacySources
+		settings.CollectionMode = "headless"
+		createSession = s.CreateUpdateSession
+		payload = map[string]any{"captureRuntime": map[string]any{"driver": "headless"}}
 	}
-	session, err := s.CreateUpdateSession(context.Background(), "synthetic Store integration", settings, domain.UpdatePolicy{Trigger: domain.UpdateTriggerUser, Delivery: domain.UpdateDeliveryVisible, BudgetAuthority: domain.BudgetAuthorityUser})
+	session, err := createSession(context.Background(), "synthetic Store integration", settings, domain.UpdatePolicy{Trigger: domain.UpdateTriggerUser, Delivery: domain.UpdateDeliveryVisible, BudgetAuthority: domain.BudgetAuthorityUser})
 	if err != nil {
 		t.Fatal(err)
 	}
-	command, err := s.StartRun(context.Background(), session.Runs[0].ID, map[string]any{"captureRuntime": map[string]any{"driver": "headless"}})
+	command, err := s.StartRun(context.Background(), session.Runs[0].ID, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +348,7 @@ func TestNativePilotStoreFollowupFreshClaimAndOriginalDeadline(t *testing.T) {
 		t.Fatalf("first %+v", got)
 	}
 	ctx := context.Background()
-	next, err := x.s.QueueFollowUp(ctx, x.command.RunID, map[string]any{"captureRuntime": map[string]any{"driver": "headless"}})
+	next, err := x.s.QueueFollowUp(ctx, x.command.RunID, map[string]any{"captureRuntime": map[string]any{"driver": "native_pilot"}, "captureCollector": collectorStamp("native_pilot")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +356,7 @@ func TestNativePilotStoreFollowupFreshClaimAndOriginalDeadline(t *testing.T) {
 		t.Fatalf("followup %+v", got)
 	}
 	x.count(t, 2)
-	last, err := x.s.QueueFollowUp(ctx, x.command.RunID, map[string]any{"captureRuntime": map[string]any{"driver": "headless"}})
+	last, err := x.s.QueueFollowUp(ctx, x.command.RunID, map[string]any{"captureRuntime": map[string]any{"driver": "native_pilot"}, "captureCollector": collectorStamp("native_pilot")})
 	if err != nil {
 		t.Fatal(err)
 	}

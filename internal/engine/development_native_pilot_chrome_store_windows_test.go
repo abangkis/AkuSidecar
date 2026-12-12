@@ -315,7 +315,7 @@ func TestNativePilotChromeStore(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			collector, err := captureruntime.New(records["collector"].process)
+			collector, err := captureruntime.New(nativeChromePilotProcess{records["collector"].process})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -418,3 +418,7 @@ func TestNativePilotChromeStore(t *testing.T) {
 		})
 	}
 }
+
+type nativeChromePilotProcess struct{ *chromeFixtureProcess }
+
+func (nativeChromePilotProcess) Driver() string { return domain.CaptureDriverNativePilot }

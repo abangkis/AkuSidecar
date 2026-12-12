@@ -12,6 +12,10 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/store"
 )
 
+type recapturePilotProcess struct{ *runtimeTestProcess }
+
+func (*recapturePilotProcess) Driver() string { return domain.CaptureDriverNativePilot }
+
 type recaptureReaderFixtureProcess struct{ *runtimeTestProcess }
 
 func (*recaptureReaderFixtureProcess) PID() int { return 124 }
@@ -20,7 +24,7 @@ func TestEngineMediaRecaptureCharacterizationHoldFailureKeepsWaitingJob(t *testi
 	f := newRecaptureEngineFixture(t, domain.SourceFacebook)
 	manager := attachTestCapture(t, f.e)
 	if err := manager.Replace(context.Background(), func(context.Context, uint64) (captureruntime.Process, error) {
-		return &headlessTestProcess{&runtimeTestProcess{done: make(chan error, 1)}}, nil
+		return &recapturePilotProcess{&runtimeTestProcess{done: make(chan error, 1)}}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}

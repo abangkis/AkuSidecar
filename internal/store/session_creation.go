@@ -11,13 +11,13 @@ import (
 )
 
 func (s *Store) CreateUpdateSession(ctx context.Context, intent string, settings domain.Settings, policy domain.UpdatePolicy) (domain.Session, error) {
-	return s.createUpdateSession(ctx, intent, settings, policy, nil)
+	return s.createUpdateSession(ctx, intent, settings, policy, nil, "")
 }
 
 // The daily X route changes only X's frozen driver, never saved preferences or
 // the ordinary routing decisions for the other selected sources.
 func (s *Store) CreateDailyXUpdateSession(ctx context.Context, intent string, settings domain.Settings, policy domain.UpdatePolicy) (domain.Session, error) {
-	return s.createUpdateSession(ctx, intent, settings, policy, []domain.Source{domain.SourceX})
+	return s.CreateDailySourceUpdateSession(ctx, intent, settings, policy, []domain.Source{domain.SourceX})
 }
 
 func (s *Store) CreateDailySourceUpdateSession(ctx context.Context, intent string, settings domain.Settings, policy domain.UpdatePolicy, sources []domain.Source) (domain.Session, error) {
@@ -26,10 +26,10 @@ func (s *Store) CreateDailySourceUpdateSession(ctx context.Context, intent strin
 			return domain.Session{}, errManualPilot
 		}
 	}
-	return s.createUpdateSession(ctx, intent, settings, policy, sources)
+	return s.createUpdateSession(ctx, intent, settings, policy, sources, domain.SessionCollectionPolicyNativeDailyV1)
 }
 
-func (s *Store) createUpdateSession(ctx context.Context, intent string, settings domain.Settings, policy domain.UpdatePolicy, dailySources []domain.Source) (domain.Session, error) {
+func (s *Store) createUpdateSession(ctx context.Context, intent string, settings domain.Settings, policy domain.UpdatePolicy, nativeSources []domain.Source, nativePolicy string) (domain.Session, error) {
 	if err := domain.ValidateIntent(intent); err != nil {
 		return domain.Session{}, err
 	}
@@ -37,7 +37,7 @@ func (s *Store) createUpdateSession(ctx context.Context, intent string, settings
 		return domain.Session{}, err
 	}
 	if target := policy.CaptureTarget; target != nil {
-		if len(dailySources) != 0 || len(settings.ActiveSources) != 1 || settings.ActiveSources[0] != target.Source {
+		if len(nativeSources) != 0 || len(settings.ActiveSources) != 1 || settings.ActiveSources[0] != target.Source {
 			return domain.Session{}, errors.New("targeted capture requires one ordinary source")
 		}
 		settings.MaxItemsPerSource, settings.MaxItemsTotal = 1, 1
@@ -62,7 +62,7 @@ func (s *Store) createUpdateSession(ctx context.Context, intent string, settings
 	if policy.CaptureTarget != nil {
 		coverageValue["captureTarget"] = policy.CaptureTarget
 	}
-	if settings.CollectionMode == "headless" {
+	if settings.CollectionMode == "headless" && len(nativeSources) == 0 {
 		// Freeze the experimental hybrid source plan with the session. Facebook
 		// remains a Bridge capture; all other admitted sources use headless.
 		ordered := make([]domain.Source, 0, len(sources))
@@ -89,20 +89,17 @@ func (s *Store) createUpdateSession(ctx context.Context, intent string, settings
 		coverageValue["collectionSourceDrivers"] = drivers
 		coverageValue["collectionSources"] = configuredSources
 	}
-	if len(dailySources) > 0 {
-		drivers, ok := coverageValue["collectionSourceDrivers"].(map[string]string)
-		if !ok {
-			drivers = map[string]string{}
-			for _, source := range sources {
-				drivers[string(source)] = "browser"
-			}
+	if len(nativeSources) > 0 {
+		drivers := make(map[string]string, len(sources))
+		for _, source := range sources {
+			drivers[string(source)] = "browser"
 		}
-		for _, source := range dailySources {
+		for _, source := range nativeSources {
 			if _, ok := drivers[string(source)]; ok {
-				drivers[string(source)] = "headless"
+				drivers[string(source)] = domain.CaptureDriverNativePilot
 			}
 		}
-		coverageValue["collectionPolicy"] = domain.SessionCollectionPolicyHybridHeadlessV1
+		coverageValue["collectionPolicy"] = nativePolicy
 		coverageValue["collectionSourceDrivers"] = drivers
 		coverageValue["collectionSources"] = configuredSources
 	}

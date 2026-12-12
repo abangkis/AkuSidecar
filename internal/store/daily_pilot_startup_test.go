@@ -21,11 +21,11 @@ func TestDailyPilotRunScopePreservesOtherSources(t *testing.T) {
 		t.Fatal(err)
 	}
 	drivers := session.Coverage["collectionSourceDrivers"].(map[string]any)
-	if drivers["x"] != "headless" || drivers["linkedin"] != "browser" {
+	if drivers["x"] != "native_pilot" || drivers["linkedin"] != "browser" {
 		t.Fatalf("routing changed %+v", drivers)
 	}
 	x, other := session.Runs[0], session.Runs[1]
-	command, err := s.StartRun(ctx, x.ID, map[string]any{"captureRuntime": map[string]any{"driver": "headless"}})
+	command, err := s.StartRun(ctx, x.ID, map[string]any{"captureRuntime": map[string]any{"driver": "native_pilot"}, "captureCollector": map[string]any{"version": 1, "backend": "native_pilot"}})
 	if err != nil {
 		t.Fatal(err)
 	}

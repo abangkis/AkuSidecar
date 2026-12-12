@@ -89,11 +89,14 @@ type Coordinator struct {
 	developmentSources        []domain.Source
 	fixtureHeadless           CaptureBackend
 	fixtureHeadlessGeneration uint64
-	concurrentSession         *syntheticConcurrentHooks
+	concurrentSession         *fixedConcurrentHooks
 }
 
 // Only explicit development wiring can populate this default-nil route.
-type syntheticConcurrentHooks struct {
+type fixedConcurrentHooks struct {
+	driver        string
+	generation    uint64
+	backend       CaptureBackend
 	reader        *captureruntime.Manager
 	beforeReader  func(context.Context) error
 	beforeCapture func(context.Context) error
@@ -151,6 +154,15 @@ func (c *Coordinator) notify() {
 }
 
 func (c *Coordinator) ValidateSelection(mode string, sources []domain.Source) error {
+	c.mu.Lock()
+	fixed := c.concurrentSession
+	c.mu.Unlock()
+	if fixed != nil {
+		if mode != fixed.driver || len(sources) != 1 || sources[0] != domain.SourceX {
+			return errors.New("fixed collector requires its bound X route")
+		}
+		return nil
+	}
 	if c.injected == nil {
 		if mode == "browser" {
 			return nil
@@ -162,6 +174,15 @@ func (c *Coordinator) ValidateSelection(mode string, sources []domain.Source) er
 
 func (c *Coordinator) Request(mode string) {
 	c.mu.Lock()
+	if fixed := c.concurrentSession; fixed != nil {
+		if mode != fixed.driver {
+			c.failure = "fixed collector cannot switch driver"
+		} else {
+			c.failure = ""
+		}
+		c.mu.Unlock()
+		return
+	}
 	// Direct requests must not change desired ownership or stall dispatch.
 	if c.injected == nil && mode != "browser" {
 		c.failure = browserModeError(mode).Error()
@@ -173,7 +194,7 @@ func (c *Coordinator) Request(mode string) {
 		c.mu.Unlock()
 		return
 	}
-	if (c.developmentSession || c.concurrentSession != nil) && mode != "headless" {
+	if c.developmentSession && mode != "headless" {
 		c.failure = "development session requires headless collection"
 		c.mu.Unlock()
 		return
@@ -538,7 +559,7 @@ func (c *Coordinator) Capture(ctx context.Context, source domain.Source, payload
 	c.mu.Unlock()
 	if concurrent != nil {
 		if source != domain.SourceX {
-			return domain.Observation{}, errors.New("synthetic concurrency requires X")
+			return domain.Observation{}, errors.New("fixed collector requires X")
 		}
 		if err := concurrent.beforeCapture(ctx); err != nil {
 			return domain.Observation{}, err
@@ -549,12 +570,16 @@ func (c *Coordinator) Capture(ctx context.Context, source domain.Source, payload
 	var process CaptureBackend
 	if s.State == captureruntime.Ready {
 		switch {
+		case concurrent != nil:
+			if s.Driver == concurrent.driver && s.Generation == concurrent.generation {
+				process = concurrent.backend
+			}
 		case s.Driver == "browser" && c.browserGeneration == s.Generation && (source == domain.SourceX || source == domain.SourceFacebook):
 			process = c.browserCollector
 		case s.Driver == BackendHeadless && c.injected != nil:
 			if c.injected.generation == s.Generation && c.injected.backend != nil {
 				process = c.injected.backend
-			} else if (c.fixtureHooks != nil || concurrent != nil) && c.fixtureHeadlessGeneration == s.Generation {
+			} else if c.fixtureHooks != nil && c.fixtureHeadlessGeneration == s.Generation {
 				process = c.fixtureHeadless
 			}
 		}

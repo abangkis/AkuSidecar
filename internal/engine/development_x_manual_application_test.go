@@ -196,7 +196,7 @@ func TestXApplicationRouteUncertainCleanupStaysFenced(t *testing.T) {
 }
 
 func TestXApplicationRouteBusyBeforeFactory(t *testing.T) {
-	x := newNativeStoreFixture(t, true, nil)
+	x := nativeStoreFixtureWithPlan(t, true, nil, []domain.Source{domain.SourceX})
 	if cmd, err := x.s.ClaimCommandForCollector(context.Background(), x.command.RunID, "ordinary", collection.BackendHeadless); err != nil || cmd == nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestXApplicationRoutePartialFactoryCleanup(t *testing.T) {
 }
 
 func TestXApplicationRoutePendingSelectionPreservesOtherSources(t *testing.T) {
-	x := newNativeStoreFixture(t, true, nil, domain.SourceX, domain.SourceLinkedIn)
+	x := nativeStoreFixtureWithPlan(t, true, nil, []domain.Source{domain.SourceX, domain.SourceLinkedIn})
 	var runID string
 	for _, run := range x.session.Runs {
 		if run.Source == domain.SourceLinkedIn {

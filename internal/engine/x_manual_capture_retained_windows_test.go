@@ -36,7 +36,7 @@ func (p *retainedCaptureProcess) Driver() string {
 	if p.role.role == "reader" {
 		return "browser"
 	}
-	return "headless"
+	return domain.CaptureDriverNativePilot
 }
 func (p *retainedCaptureProcess) PID() int           { return int(p.role.chrome.PID) }
 func (p *retainedCaptureProcess) Done() <-chan error { return p.done }

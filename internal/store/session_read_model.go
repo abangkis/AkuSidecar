@@ -92,7 +92,7 @@ func (s *Store) GetSession(ctx context.Context, id string) (domain.Session, erro
 }
 
 func (s *Store) listRuns(ctx context.Context, sessionID string) ([]domain.Run, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT runs.id,runs.session_id,runs.source,runs.ordinal,runs.status,runs.stage,runs.created_at,runs.started_at,runs.completed_at,runs.summary,runs.coverage_json,runs.error_json,(SELECT bridge_commands.status FROM bridge_commands WHERE bridge_commands.run_id=runs.id ORDER BY bridge_commands.created_at DESC LIMIT 1),(SELECT payload_json FROM bridge_commands WHERE bridge_commands.run_id=runs.id ORDER BY created_at,rowid LIMIT 1) FROM runs WHERE runs.session_id=? ORDER BY runs.ordinal`, sessionID)
+	rows, err := s.db.QueryContext(ctx, `SELECT runs.id,runs.session_id,runs.source,runs.ordinal,runs.status,runs.stage,runs.created_at,runs.started_at,runs.completed_at,runs.summary,runs.coverage_json,runs.error_json,(SELECT bridge_commands.status FROM bridge_commands WHERE bridge_commands.run_id=runs.id ORDER BY bridge_commands.created_at DESC LIMIT 1),(SELECT payload_json FROM bridge_commands WHERE bridge_commands.run_id=runs.id ORDER BY created_at,rowid LIMIT 1),sessions.coverage_json FROM runs JOIN sessions ON sessions.id=runs.session_id WHERE runs.session_id=? ORDER BY runs.ordinal`, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -100,8 +100,8 @@ func (s *Store) listRuns(ctx context.Context, sessionID string) ([]domain.Run, e
 	var runs []domain.Run
 	for rows.Next() {
 		var run domain.Run
-		var started, completed, coverageRaw, errorRaw, commandStatus, commandPayload sql.NullString
-		if err := rows.Scan(&run.ID, &run.SessionID, &run.Source, &run.Ordinal, &run.Status, &run.Stage, &run.CreatedAt, &started, &completed, &run.Summary, &coverageRaw, &errorRaw, &commandStatus, &commandPayload); err != nil {
+		var started, completed, coverageRaw, errorRaw, commandStatus, commandPayload, plan sql.NullString
+		if err := rows.Scan(&run.ID, &run.SessionID, &run.Source, &run.Ordinal, &run.Status, &run.Stage, &run.CreatedAt, &started, &completed, &run.Summary, &coverageRaw, &errorRaw, &commandStatus, &commandPayload, &plan); err != nil {
 			return nil, err
 		}
 		if started.Valid {
@@ -113,11 +113,8 @@ func (s *Store) listRuns(ctx context.Context, sessionID string) ([]domain.Run, e
 		if commandStatus.Valid {
 			run.BridgeCommandStatus = commandStatus.String
 		}
-		run.CaptureCollector = projectedCaptureCollector(commandPayload)
 		decodeJSON(coverageRaw.String, &run.Coverage)
-		if !commandPayload.Valid && run.Coverage["captureLifecycleOwner"] == "native_daily_v1" {
-			run.CaptureCollector = "headless"
-		}
+		run.CaptureCollector = projectedRunCollector(run, commandPayload, plan)
 		if errorRaw.Valid {
 			var failure domain.Failure
 			decodeJSON(errorRaw.String, &failure)
@@ -130,8 +127,8 @@ func (s *Store) listRuns(ctx context.Context, sessionID string) ([]domain.Run, e
 
 func (s *Store) GetRun(ctx context.Context, id string) (domain.Run, error) {
 	var run domain.Run
-	var started, completed, coverageRaw, errorRaw, commandStatus, commandPayload sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT runs.id,runs.session_id,runs.source,runs.ordinal,runs.status,runs.stage,runs.created_at,runs.started_at,runs.completed_at,runs.summary,runs.coverage_json,runs.error_json,(SELECT bridge_commands.status FROM bridge_commands WHERE bridge_commands.run_id=runs.id ORDER BY bridge_commands.created_at DESC LIMIT 1),(SELECT payload_json FROM bridge_commands WHERE bridge_commands.run_id=runs.id ORDER BY created_at,rowid LIMIT 1) FROM runs WHERE runs.id=?`, id).Scan(&run.ID, &run.SessionID, &run.Source, &run.Ordinal, &run.Status, &run.Stage, &run.CreatedAt, &started, &completed, &run.Summary, &coverageRaw, &errorRaw, &commandStatus, &commandPayload)
+	var started, completed, coverageRaw, errorRaw, commandStatus, commandPayload, plan sql.NullString
+	err := s.db.QueryRowContext(ctx, `SELECT runs.id,runs.session_id,runs.source,runs.ordinal,runs.status,runs.stage,runs.created_at,runs.started_at,runs.completed_at,runs.summary,runs.coverage_json,runs.error_json,(SELECT bridge_commands.status FROM bridge_commands WHERE bridge_commands.run_id=runs.id ORDER BY bridge_commands.created_at DESC LIMIT 1),(SELECT payload_json FROM bridge_commands WHERE bridge_commands.run_id=runs.id ORDER BY created_at,rowid LIMIT 1),sessions.coverage_json FROM runs JOIN sessions ON sessions.id=runs.session_id WHERE runs.id=?`, id).Scan(&run.ID, &run.SessionID, &run.Source, &run.Ordinal, &run.Status, &run.Stage, &run.CreatedAt, &started, &completed, &run.Summary, &coverageRaw, &errorRaw, &commandStatus, &commandPayload, &plan)
 	if err != nil {
 		return domain.Run{}, err
 	}
@@ -144,17 +141,36 @@ func (s *Store) GetRun(ctx context.Context, id string) (domain.Run, error) {
 	if commandStatus.Valid {
 		run.BridgeCommandStatus = commandStatus.String
 	}
-	run.CaptureCollector = projectedCaptureCollector(commandPayload)
 	decodeJSON(coverageRaw.String, &run.Coverage)
-	if !commandPayload.Valid && run.Coverage["captureLifecycleOwner"] == "native_daily_v1" {
-		run.CaptureCollector = "headless"
-	}
+	run.CaptureCollector = projectedRunCollector(run, commandPayload, plan)
 	if errorRaw.Valid {
 		var failure domain.Failure
 		decodeJSON(errorRaw.String, &failure)
 		run.Error = &failure
 	}
 	return run, nil
+}
+
+// A native run can fail before its first command. The UI must never close an
+// unrelated Browser surface in response to that run.
+func projectedRunCollector(run domain.Run, command, plan sql.NullString) string {
+	if command.Valid {
+		return projectedCaptureCollector(command)
+	}
+	if supportedDailySource(run.Source) {
+		var coverage map[string]any
+		decodeJSON(plan.String, &coverage)
+		policy, _ := coverage["collectionPolicy"].(string)
+		drivers, _ := coverage["collectionSourceDrivers"].(map[string]any)
+		if (policy == domain.SessionCollectionPolicyNativeDailyV1 || policy == domain.SessionCollectionPolicyNativePilotV1) &&
+			drivers[string(run.Source)] == domain.CaptureDriverNativePilot {
+			return domain.CaptureDriverNativePilot
+		}
+	}
+	if run.Coverage["captureLifecycleOwner"] == "native_daily_v1" {
+		return "headless"
+	}
+	return ""
 }
 
 // projectedCaptureCollector is lifecycle metadata, never proof or authority.

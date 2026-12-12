@@ -273,9 +273,8 @@ func (v *xManualDevelopmentEntry) start(ctx context.Context, request XManualStar
 	if err != nil {
 		return v.failStart("settings-unavailable")
 	}
-	settings.CollectionMode = "headless"
 	settings.ActiveSources = []domain.Source{domain.SourceX}
-	session, err := e.store.CreateUpdateSession(call, "Manual X development pilot", settings, domain.UpdatePolicy{Trigger: domain.UpdateTriggerUser, Delivery: domain.UpdateDeliveryVisible, BudgetAuthority: domain.BudgetAuthorityUser})
+	session, err := e.store.CreateManualPilotSession(call, "Manual X development pilot", settings, domain.UpdatePolicy{Trigger: domain.UpdateTriggerUser, Delivery: domain.UpdateDeliveryVisible, BudgetAuthority: domain.BudgetAuthorityUser})
 	if err != nil {
 		return v.failStart("session-unavailable")
 	}
@@ -283,7 +282,7 @@ func (v *xManualDevelopmentEntry) start(ctx context.Context, request XManualStar
 		_ = e.CancelSession(context.Background(), session.ID)
 		return v.failStart(reason)
 	}
-	command, err := e.store.StartRun(call, session.Runs[0].ID, map[string]any{"captureRuntime": map[string]any{"driver": "headless"}, "scrolls": 1, "maxBlocksPerSnapshot": 5})
+	command, err := e.store.StartRun(call, session.Runs[0].ID, map[string]any{"captureRuntime": map[string]any{"driver": domain.CaptureDriverNativePilot}, "captureCollector": collectorStamp(domain.CaptureDriverNativePilot), "scrolls": 1, "maxBlocksPerSnapshot": 5})
 	if err != nil {
 		return fail("command-unavailable")
 	}

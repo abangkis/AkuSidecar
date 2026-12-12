@@ -23,9 +23,15 @@ func TestSourceDailyPermitRejectsCrossSourceClaimAndResult(t *testing.T) {
 	}
 	commands := make(map[domain.Source]domain.BridgeCommand)
 	for _, run := range session.Runs {
-		command, err := s.StartRun(ctx, run.ID, map[string]any{"captureRuntime": map[string]any{"driver": "headless"}})
+		command, err := s.StartRun(ctx, run.ID, map[string]any{"captureRuntime": map[string]any{"driver": "native_pilot"}, "captureCollector": map[string]any{"version": 1, "backend": "native_pilot"}})
 		if err != nil {
 			t.Fatal(err)
+		}
+		// No consumer can race the period before permit issuance.
+		for _, collector := range []string{"", "headless", "bridge", "browser_quiet_hidden", "native_pilot"} {
+			if c, err := s.ClaimCommandForCollector(ctx, run.ID, "ordinary", collector); err != nil || c != nil {
+				t.Fatalf("premature %q claim: %+v %v", collector, c, err)
+			}
 		}
 		commands[run.Source] = command
 	}

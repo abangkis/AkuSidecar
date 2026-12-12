@@ -39,6 +39,8 @@ func SelectBackend(driver, visibility string, quietReady func() bool) string {
 // Hybrid Facebook always uses Bridge, even when ordinary Facebook supports Quiet.
 func MatchesHybridPlan(source domain.Source, driver, backend string) bool {
 	switch driver {
+	case domain.CaptureDriverNativePilot:
+		return (source == domain.SourceX || source == domain.SourceInstagram) && backend == domain.CaptureDriverNativePilot
 	case "headless":
 		return backend == BackendHeadless
 	case "browser":
@@ -59,6 +61,8 @@ func RunBackend(source domain.Source, plannedDriver, pinned string, hasPin bool,
 		return pinned, nil
 	}
 	switch {
+	case plannedDriver == domain.CaptureDriverNativePilot:
+		return "", errors.New("native pilot requires its private capture owner")
 	case plannedDriver == "headless":
 		return BackendHeadless, nil
 	case plannedDriver == "browser" && source == domain.SourceFacebook:

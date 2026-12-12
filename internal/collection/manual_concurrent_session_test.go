@@ -39,7 +39,7 @@ func (b *manualConcurrentBackend) Capture(context.Context, domain.Source, map[st
 }
 
 func TestManualConcurrentBindingAndFixedOwner(t *testing.T) {
-	collector, _ := captureruntime.New(&manualConcurrentProcess{"headless", 1001, make(chan error), false})
+	collector, _ := captureruntime.New(&manualConcurrentProcess{domain.CaptureDriverNativePilot, 1001, make(chan error), false})
 	defer collector.Terminate()
 	reader, _ := captureruntime.New(&manualConcurrentProcess{"browser", 1002, make(chan error), false})
 	defer reader.Terminate()
@@ -55,6 +55,18 @@ func TestManualConcurrentBindingAndFixedOwner(t *testing.T) {
 	}
 	if err := c.BindManualConcurrentSession(reader, 1, backend, gate, gate); err != nil {
 		t.Fatal(err)
+	}
+	if got := c.Status(); got.Requested != "native_pilot" || got.Effective != "native_pilot" || got.Pending {
+		t.Fatalf("fixed owner identity: %+v", got)
+	}
+	if _, ok := c.WorkerRoute(); ok {
+		t.Fatal("manual pilot published as ordinary worker")
+	}
+	if err := c.ValidateSelection("native_pilot", []domain.Source{domain.SourceX}); err != nil {
+		t.Fatal(err)
+	}
+	if c.ValidateSelection("headless", []domain.Source{domain.SourceX}) == nil {
+		t.Fatal("legacy route admitted for a native owner")
 	}
 	if c.BindManualConcurrentSession(reader, 1, backend, gate, gate) == nil {
 		t.Fatal("rebinding accepted")
@@ -93,7 +105,7 @@ func TestManualConcurrentBindingAndFixedOwner(t *testing.T) {
 }
 
 func TestManualConcurrentAdmissionRejection(t *testing.T) {
-	collector, _ := captureruntime.New(&manualConcurrentProcess{"headless", 2001, make(chan error), false})
+	collector, _ := captureruntime.New(&manualConcurrentProcess{domain.CaptureDriverNativePilot, 2001, make(chan error), false})
 	defer collector.Terminate()
 	reader, _ := captureruntime.New(&manualConcurrentProcess{"browser", 2002, make(chan error), false})
 	defer reader.Terminate()

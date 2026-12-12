@@ -78,7 +78,7 @@ func TestInstagramTrialPermissionSurvivesDatabaseReopenWithFreshVerification(t *
 	if !restored.ready() || !status.RememberedPermission || restored.state.owner == firstOwner || checks != 1 || f.derivations != 0 {
 		t.Fatalf("restart did not verify a fresh owner without deriving: status=%+v checks=%d", status, checks)
 	}
-	if err := restored.resume(ctx); err != nil || checks != 1 {
+	if err := restored.restorePermission(ctx); err != nil || checks != 1 {
 		t.Fatalf("restore repeated: checks=%d err=%v", checks, err)
 	}
 	if err := restarted.RevokeInstagramDailyPermission(ctx); err != nil {
@@ -106,7 +106,7 @@ func TestInstagramTrialRestoreRejectsOtherProfileAndFreshProofFailure(t *testing
 			if err := state.SaveDailySourcePermission(ctx, domain.SourceInstagram, scope, true); err != nil {
 				t.Fatal(err)
 			}
-			if err := d.resume(ctx); err != nil {
+			if err := d.restorePermission(ctx); err != nil {
 				t.Fatal(err)
 			}
 			if d.ready() || f.derivations != 0 {

@@ -128,7 +128,7 @@ func (m *Manager) watch(value *owner) {
 	unexpected := m.current == value && !value.intentional && !m.stopped
 	if unexpected {
 		m.state = Failed
-		if value.driver == "headless" || m.generation > 1 {
+		if value.driver != "browser" || m.generation > 1 {
 			m.launchBlocked = true
 		} else {
 			m.stopped = true

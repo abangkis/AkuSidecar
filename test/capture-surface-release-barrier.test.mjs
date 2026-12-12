@@ -87,7 +87,7 @@ test("unknown collector keeps the conservative Browser release barrier", () => {
 test("UI and Bridge share the same lifecycle decisions for both providers", async () => {
  const ui = await import("../internal/httpapi/web/capture-surface-release-barrier.js");
  const bridge = await import("../../AkuBridge/capture-surface-lifecycle-policy.js");
- for (const source of ["x", "instagram", "linkedin"]) for (const captureCollector of [undefined,"bridge","headless","browser_quiet_hidden","unknown"]) for (const status of ["queued","waiting_for_bridge","reasoning","completed","partial","failed","cancelled"]) {
+ for (const source of ["x", "instagram", "linkedin"]) for (const captureCollector of [undefined,"bridge","native_pilot","headless","browser_quiet_hidden","unknown"]) for (const status of ["queued","waiting_for_bridge","reasoning","completed","partial","failed","cancelled"]) {
   const run={source,captureCollector,status,stage:"candidate_evaluation"};
   assert.equal(ui.sourceCaptureSurfaceReleasable(run),bridge.sourceCaptureSurfaceReleasable(run));
   assert.equal(ui.sessionUsesBrowserCapture({runs:[run]}),bridge.sessionUsesBrowserCapture({runs:[run]}));

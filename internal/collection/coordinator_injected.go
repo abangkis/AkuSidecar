@@ -58,13 +58,7 @@ func (c *Coordinator) validateInjectedSelection(mode string, sources []domain.So
 	}
 	c.mu.Lock()
 	development := c.developmentSession
-	concurrent := c.concurrentSession != nil
 	c.mu.Unlock()
-	if concurrent {
-		if mode != BackendHeadless || len(sources) != 1 || sources[0] != domain.SourceX {
-			return errors.New("synthetic concurrency requires X headless collection")
-		}
-	}
 	if development && mode != BackendHeadless {
 		return errors.New("development session requires headless collection")
 	}

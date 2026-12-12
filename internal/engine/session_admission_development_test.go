@@ -28,7 +28,7 @@ func TestEngineSessionAdmissionCharacterizationDailyPlan(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if session.Coverage["collectionPolicy"] != domain.SessionCollectionPolicyHybridHeadlessV1 {
+			if session.Coverage["collectionPolicy"] != domain.SessionCollectionPolicyNativeDailyV1 {
 				t.Fatal("ready daily route did not freeze hybrid plan")
 			}
 			if session.Runs[0].Source != domain.SourceLinkedIn {
@@ -45,7 +45,7 @@ func TestEngineSessionAdmissionCharacterizationDailyPlan(t *testing.T) {
 			if !ok || drivers["linkedin"] != "browser" {
 				t.Fatalf("frozen drivers=%v", drivers)
 			}
-			if selectedX && drivers["x"] != "headless" {
+			if selectedX && drivers["x"] != "native_pilot" {
 				t.Fatal("daily owner did not retain its source driver")
 			}
 			saved, err := e.Settings(context.Background())

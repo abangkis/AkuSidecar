@@ -1049,14 +1049,14 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 				return apiError{Status: 409, Code: "reader_broker_cancelled", Message: "Native reader click was canceled before queue admission."}
 			}
 		}
-		// A browser-owned Quiet command is consumed by the internal pump. The
+		// Quiet and native pilot commands have their own consumers. The
 		// Bridge still owns heartbeat, permissions and other browser sources.
 		if a.Type == "dispatch" {
 			route, err := s.engine.RunCaptureCollector(r.Context(), a.RunID)
 			if err != nil {
 				return err
 			}
-			if route == collection.BackendQuiet {
+			if route == collection.BackendQuiet || route == domain.CaptureDriverNativePilot {
 				return writeJSON(w, 200, splitActionResult{OK: true, Result: json.RawMessage(`{}`)})
 			}
 		}

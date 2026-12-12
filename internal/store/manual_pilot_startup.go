@@ -73,3 +73,12 @@ func (s *Store) newSourceDevelopmentPilotIssuer(source domain.Source, validate f
 		return p, nil
 	}
 }
+
+// CreateManualPilotSession records a fixed X owner without changing saved preferences.
+// The session plan is not a permit to claim a command.
+func (s *Store) CreateManualPilotSession(ctx context.Context, intent string, settings domain.Settings, policy domain.UpdatePolicy) (domain.Session, error) {
+	if len(settings.ActiveSources) != 1 || settings.ActiveSources[0] != domain.SourceX {
+		return domain.Session{}, errManualPilot
+	}
+	return s.createUpdateSession(ctx, intent, settings, policy, settings.ActiveSources, domain.SessionCollectionPolicyNativePilotV1)
+}

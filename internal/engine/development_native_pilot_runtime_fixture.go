@@ -44,7 +44,7 @@ func (*manualRuntimeFixtureProcess) ReplacementReadiness(context.Context) error 
 	return errors.New("offline replacement forbidden")
 }
 func (p *manualRuntimeFixtureProcess) Capture(ctx context.Context, source domain.Source, _ map[string]any) (domain.Observation, error) {
-	if p.driver != "headless" || source != domain.SourceX {
+	if p.driver != domain.CaptureDriverNativePilot || source != domain.SourceX {
 		return domain.Observation{}, errors.New("offline capture rejected")
 	}
 	if p.probe != nil {
@@ -86,7 +86,7 @@ func newManualRuntimeFixture(prepareFailure bool) (*manualRuntimeFixture, error)
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &manualRuntimeFixture{now: time.Date(2026, 10, 24, 0, 0, 0, 0, time.UTC), actual: map[string]nativePilotOwner{}, prepared: map[string]nativePilotPreparedRole{}, acquired: map[string]int{}, cancel: cancel, prepareFailure: prepareFailure}
 	rp := &manualRuntimeFixtureProcess{driver: "browser", pid: 4101, done: make(chan error)}
-	f.backend = &manualRuntimeFixtureProcess{driver: "headless", pid: 4102, done: make(chan error), entered: make(chan struct{}, 1), release: make(chan struct{})}
+	f.backend = &manualRuntimeFixtureProcess{driver: domain.CaptureDriverNativePilot, pid: 4102, done: make(chan error), entered: make(chan struct{}, 1), release: make(chan struct{})}
 	var err error
 	if f.reader, err = captureruntime.New(rp); err != nil {
 		cancel()
@@ -265,7 +265,7 @@ func (f *manualRuntimeFixture) run(ctx context.Context, scenario string) error {
 		return ctx.Err()
 	}
 	before, pid := f.collector.Snapshot(), f.collector.PID()
-	if before.ActiveLeases != 1 || before.Driver != "headless" {
+	if before.ActiveLeases != 1 || before.Driver != domain.CaptureDriverNativePilot {
 		return errors.New("collector lease missing")
 	}
 	if err := f.route(ctx, request); err != nil {

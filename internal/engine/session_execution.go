@@ -9,6 +9,12 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+// Never substitute an ordinary collector if Daily was disabled after enqueue.
+func (e *Engine) dailyRouteUnavailable(session domain.Session, source domain.Source) bool {
+	driver, _ := hybridDriverForRun(session, source)
+	return e.xDailyUnavailable(source) || (driver == domain.CaptureDriverNativePilot && !e.dailySourceReady(source))
+}
+
 func (e *Engine) startNext(ctx context.Context, sessionID string) (*domain.Run, error) {
 	if !e.fixtureAdmissionAllowed() {
 		return nil, nil
@@ -34,11 +40,15 @@ func (e *Engine) startNextLocked(ctx context.Context, sessionID string) (*domain
 	if err != nil {
 		return run, err
 	}
-	// A durable pre-restart X run must not strand later non-X work or fall
+	// Manual entry starts its own run. Normal finalization still runs after it ends.
+	if run != nil && session.Coverage["collectionPolicy"] == domain.SessionCollectionPolicyNativePilotV1 {
+		return nil, nil
+	}
+	// A durable pre-restart Daily run must not strand other sources or fall
 	// through to the ordinary collector while the daily adapter is unavailable.
-	skippedDailyX := false
-	for run != nil && e.xDailyUnavailable(run.Source) {
-		skippedDailyX = true
+	skippedDaily := false
+	for run != nil && e.dailyRouteUnavailable(session, run.Source) {
+		skippedDaily = true
 		failure := domain.Failure{Code: "x_concurrent_not_ready", Stage: "capture", Message: "X concurrent capture is not ready: batch-adapter-required", Retryable: true}
 		if run.Source == domain.SourceInstagram {
 			failure.Code = "instagram_concurrent_not_ready"
@@ -52,7 +62,7 @@ func (e *Engine) startNextLocked(ctx context.Context, sessionID string) (*domain
 			return nil, err
 		}
 	}
-	if skippedDailyX {
+	if skippedDaily {
 		session, err = e.store.GetSession(ctx, sessionID)
 		if err != nil {
 			return nil, err
@@ -69,6 +79,10 @@ func (e *Engine) startNextLocked(ctx context.Context, sessionID string) (*domain
 		return nil, e.finalizeSessionLocked(ctx, sessionID)
 	}
 	if e.dailySourceReady(run.Source) {
+		driver, ok := hybridDriverForRun(session, run.Source)
+		if !ok || (driver != domain.CaptureDriverNativePilot && driver != "headless") {
+			return nil, errors.New("Daily capture conflicts with the frozen source plan")
+		}
 		target, targetErr := domain.SessionCaptureTarget(session)
 		if targetErr != nil {
 			return nil, targetErr
@@ -92,8 +106,8 @@ func (e *Engine) startNextLocked(ctx context.Context, sessionID string) (*domain
 			return nil, err
 		}
 		payload := capturePayload(*run, session.ID, settings, 1, nil, "")
-		payload["captureRuntime"] = map[string]any{"driver": "headless"}
-		payload["captureCollector"] = collectorStamp("headless")
+		payload["captureRuntime"] = map[string]any{"driver": driver}
+		payload["captureCollector"] = collectorStamp(driver)
 		if behavior := e.config.Capture.Behavior.Effective(); behavior.Enabled {
 			payload["scrollFraction"] = behavior.ScrollFraction
 			payload["scrollSettleMs"] = behavior.ScrollSettleMS

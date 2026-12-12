@@ -297,6 +297,78 @@ func awaitSourceBatch(t *testing.T, e *Engine, id string) {
 	s, _ := e.store.GetSession(context.Background(), id)
 	t.Fatalf("source batch did not finish: %+v X=%+v IG=%+v", s, e.XCaptureStatus(), e.SourceCaptureStatus(domain.SourceInstagram))
 }
+func TestDailyResumeUnstartedNativePlan(t *testing.T) {
+	for _, first := range []domain.Source{domain.SourceX, domain.SourceInstagram} {
+		t.Run(string(first), func(t *testing.T) {
+			ctx := context.Background()
+			previous, state := testEngine(t)
+			scope := strings.Repeat("d", 64)
+			for source, profile := range map[domain.Source]string{domain.SourceX: scope, domain.SourceInstagram: strings.Repeat("b", 64)} {
+				if err := state.SaveDailySourcePermission(ctx, source, profile, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			settings, err := state.GetSettings(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sources := []domain.Source{domain.SourceX, domain.SourceInstagram}
+			if first == domain.SourceInstagram {
+				sources[0], sources[1] = sources[1], sources[0]
+			}
+			settings.ActiveSources = sources
+			settings.CalibrationEnabled, settings.AIDetectionEnabled = false, false
+			if err := state.SaveSettings(ctx, settings); err != nil {
+				t.Fatal(err)
+			}
+			session, err := state.CreateDailySourceUpdateSession(ctx, "resume native plan", settings, domain.UpdatePolicy{Trigger: domain.UpdateTriggerUser, Delivery: domain.UpdateDeliveryVisible, BudgetAuthority: domain.BudgetAuthorityUser}, sources)
+			if err != nil {
+				t.Fatal(err)
+			}
+			path := state.Path()
+			previous.Shutdown()
+			if err := state.Close(); err != nil {
+				t.Fatal(err)
+			}
+			reopened, err := store.Open(path, settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = reopened.Close() })
+			e := New(reopened, previous.provider, previous.config, previous.logger)
+			t.Cleanup(e.Shutdown)
+			attachDailyPermissionRuntime(t, e, reopened, scope, &syntheticDailyOwner{})
+			attachInstagramOffline(t, e)
+			for _, run := range session.Runs {
+				if route, err := e.RunCaptureCollector(ctx, run.ID); err != nil || route != "native_pilot" {
+					t.Fatalf("before start: %q %v", route, err)
+				}
+			}
+			if err := e.ReconcileXDailyStartup(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := e.ResumeXDailyScheduling(ctx); err != nil {
+				t.Fatal(err)
+			}
+			awaitSourceBatch(t, e, session.ID)
+			got, err := e.store.GetSession(ctx, session.ID)
+			if err != nil || got.Status != "completed" || len(got.Runs) != 2 || got.Coverage["collectionPolicy"] != "native_daily_v1" {
+				t.Fatalf("resume: %+v %v", got, err)
+			}
+			for _, run := range got.Runs {
+				driver, present, err := e.store.FirstCommandCaptureDriver(ctx, run.ID)
+				if err != nil || !present || driver != "native_pilot" || run.CaptureCollector != "native_pilot" {
+					t.Fatalf("route: %+v %q %v", run, driver, err)
+				}
+				rows, err := e.store.Observations(ctx, run.ID)
+				if err != nil || len(rows) != 1 || rows[0].Source != run.Source {
+					t.Fatalf("unexpected observations for %s: %d %v", run.Source, len(rows), err)
+				}
+			}
+		})
+	}
+}
+
 func TestSourceDailyMixedSessionUsesSharedCoreAndIsolatedReceipts(t *testing.T) {
 	for _, order := range [][]domain.Source{{domain.SourceX, domain.SourceInstagram}, {domain.SourceInstagram, domain.SourceX}} {
 		t.Run(string(order[0]), func(t *testing.T) {

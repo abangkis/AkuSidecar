@@ -266,7 +266,7 @@ func (e *Engine) captureNativePilotOnce(ctx context.Context, l *nativePilotStore
 	}
 	defer lease.Release()
 	ownerOK := func() bool {
-		return nativePilotRuntimeOwner(r.collector, lease, ticket.collector, "headless") && r.backend.nativePilotCollectorOwner() == ticket.collector
+		return nativePilotRuntimeOwner(r.collector, lease, ticket.collector, domain.CaptureDriverNativePilot) && r.backend.nativePilotCollectorOwner() == ticket.collector
 	}
 	if !ownerOK() {
 		b.invalidate("owner-or-policy-changed")

@@ -14,6 +14,9 @@ func TestCaptureCollectorClaimsFenceRoutesBeforeMutation(t *testing.T) {
 		route   string
 	}{
 		{"legacy_null", nil, "bridge"},
+		{"native_missing_stamp", map[string]any{"captureRuntime": map[string]any{"driver": "native_pilot"}}, ""},
+		{"native_mismatched_owner", map[string]any{"captureRuntime": map[string]any{"driver": "browser"}, "captureCollector": map[string]any{"backend": "native_pilot", "version": 1}}, ""},
+		{"native_mismatched_consumer", map[string]any{"captureRuntime": map[string]any{"driver": "native_pilot"}, "captureCollector": map[string]any{"backend": "bridge", "version": 1}}, ""},
 		{"legacy", map[string]any{}, "bridge"},
 		{"legacy_headless", map[string]any{"captureRuntime": map[string]any{"driver": "headless"}}, "headless"},
 		{"quiet", map[string]any{"captureCollector": map[string]any{"backend": "browser_quiet_hidden", "version": 1}}, "browser_quiet_hidden"},

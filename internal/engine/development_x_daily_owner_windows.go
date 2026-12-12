@@ -662,7 +662,7 @@ func (p *xDailyRoleProcess) Driver() string {
 	if p.role.role == "reader" {
 		return "browser"
 	}
-	return "headless"
+	return domain.CaptureDriverNativePilot
 }
 func (p *xDailyRoleProcess) PID() int           { return int(p.role.chrome.PID) }
 func (p *xDailyRoleProcess) Done() <-chan error { return p.done }

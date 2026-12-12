@@ -109,6 +109,12 @@ func TestMaintenanceReleaseStillRequiresFreshReaderVerification(t *testing.T) {
 }
 
 func TestMaintenanceColdOpenDoesNotResumeQueuedNativeRun(t *testing.T) {
+	for _, plan := range []string{"ordinary", "native_daily_v1"} {
+		t.Run(plan, func(t *testing.T) { checkMaintenanceColdOpen(t, plan) })
+	}
+}
+
+func checkMaintenanceColdOpen(t *testing.T, plan string) {
 	e, state := testEngine(t)
 	if err := e.BindNativeDerivationHold(nativeHoldFixture(t)); err != nil {
 		t.Fatal(err)
@@ -123,7 +129,11 @@ func TestMaintenanceColdOpenDoesNotResumeQueuedNativeRun(t *testing.T) {
 	settings.ActiveSources = []domain.Source{domain.SourceX}
 	settings.CalibrationEnabled = false
 	settings.AIDetectionEnabled = false
-	session, err := state.CreateUpdateSession(ctx, "synthetic queued cold-open", settings, domain.UpdatePolicy{Trigger: domain.UpdateTriggerScheduler, Delivery: domain.UpdateDeliveryPrepared, BudgetAuthority: domain.BudgetAuthorityAutomatic})
+	createSession := state.CreateUpdateSession
+	if plan == "native_daily_v1" {
+		createSession = state.CreateDailyXUpdateSession
+	}
+	session, err := createSession(ctx, "synthetic queued cold-open", settings, domain.UpdatePolicy{Trigger: domain.UpdateTriggerScheduler, Delivery: domain.UpdateDeliveryPrepared, BudgetAuthority: domain.BudgetAuthorityAutomatic})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -58,6 +58,10 @@ func TestHybridHeadlessV1HistorySurvivesReopen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var saved string
+	if err := reopened.db.QueryRowContext(ctx, "SELECT coverage_json FROM sessions WHERE id=?", session.ID).Scan(&saved); err != nil || saved != archived {
+		t.Fatalf("archived coverage was rewritten: %q %v", saved, err)
+	}
 	var want map[string]any
 	if err := json.Unmarshal([]byte(archived), &want); err != nil {
 		t.Fatal(err)
@@ -89,6 +93,46 @@ func TestHybridHeadlessV1HistorySurvivesReopen(t *testing.T) {
 	}
 }
 
+func TestHybridRecaptureHistorySurvivesReopen(t *testing.T) {
+	ctx := context.Background()
+	state := openTestStore(t)
+	path := state.Path()
+	settings, err := state.GetSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _, _ := insertFacebookPlaybackFixture(t, state)
+	job, err := state.CreateOwnedMediaRecaptureWithAdmission(ctx, id, domain.MediaRecaptureBackground, domain.MediaRecapturePlaybackError, "bridge", domain.MediaRecaptureCaptureAdmission{Policy: "hybrid_headless_v1", Driver: "browser", Phase: "waiting"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := func(s *Store) string {
+		t.Helper()
+		var value string
+		if err := s.db.QueryRowContext(ctx, "SELECT payload_json FROM media_recaptures WHERE id=?", job.ID).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	before := raw(state)
+	if err := state.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(path, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	stored, err := reopened.MediaRecapture(ctx, job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admission, ok, err := MediaRecaptureAdmission(stored.Payload)
+	if err != nil || !ok || admission.Policy != "hybrid_headless_v1" || admission.Phase != "waiting" || admission.Driver != "browser" || raw(reopened) != before {
+		t.Fatalf("legacy recapture changed: %+v %v", admission, err)
+	}
+}
+
 func TestDailySourcePlansStayDistinctFromGlobalHeadless(t *testing.T) {
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -96,10 +140,10 @@ func TestDailySourcePlansStayDistinctFromGlobalHeadless(t *testing.T) {
 		daily                  []domain.Source
 		x, instagram, linkedin string
 	}{
-		{"X", "browser", []domain.Source{domain.SourceX}, "headless", "browser", "browser"},
-		{"Instagram", "browser", []domain.Source{domain.SourceInstagram}, "browser", "headless", "browser"},
-		{"both", "browser", []domain.Source{domain.SourceX, domain.SourceInstagram}, "headless", "headless", "browser"},
-		{"global with Daily", "headless", []domain.Source{domain.SourceX}, "headless", "headless", "headless"},
+		{"X", "browser", []domain.Source{domain.SourceX}, "native_pilot", "browser", "browser"},
+		{"Instagram", "browser", []domain.Source{domain.SourceInstagram}, "browser", "native_pilot", "browser"},
+		{"both", "browser", []domain.Source{domain.SourceX, domain.SourceInstagram}, "native_pilot", "native_pilot", "browser"},
+		{"legacy preference with Daily", "headless", []domain.Source{domain.SourceX}, "native_pilot", "browser", "browser"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			state := openTestStore(t)
@@ -119,7 +163,7 @@ func TestDailySourcePlansStayDistinctFromGlobalHeadless(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := map[string]any{"x": tc.x, "instagram": tc.instagram, "linkedin": tc.linkedin, "facebook": "browser"}
-			if got.Coverage["collectionPolicy"] != "hybrid_headless_v1" || !reflect.DeepEqual(got.Coverage["collectionSourceDrivers"], want) {
+			if got.Coverage["collectionPolicy"] != "native_daily_v1" || !reflect.DeepEqual(got.Coverage["collectionSourceDrivers"], want) {
 				t.Fatalf("unexpected plan: %+v want %v", got.Coverage, want)
 			}
 			after, err := state.GetSettings(ctx)

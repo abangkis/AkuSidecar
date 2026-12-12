@@ -162,14 +162,14 @@ func (s *Store) ClaimCommandWithDecision(ctx context.Context, runID, bridgeID, c
 			return nil, batchbehavior.Decision{}, nil
 		}
 	}
-	if collector != "" {
-		route, err := CaptureCollector(command.Payload)
-		if err != nil {
-			return nil, batchbehavior.Decision{}, err
-		}
-		if route != collector {
-			return nil, batchbehavior.Decision{}, nil
-		}
+	route, err := CaptureCollector(command.Payload)
+	if err != nil {
+		return nil, batchbehavior.Decision{}, err
+	}
+	// The native owner registers its private permit after StartRun. No ordinary
+	// claim (including an unfiltered one) may race that registration.
+	if route == domain.CaptureDriverNativePilot || (collector != "" && route != collector) {
+		return nil, batchbehavior.Decision{}, nil
 	}
 	if expiredQueuedBridgeCommand(command, s.Now()) {
 		return nil, batchbehavior.Decision{}, nil
@@ -201,20 +201,28 @@ func (s *Store) ClaimCommandWithDecision(ctx context.Context, runID, bridgeID, c
 // CaptureCollector preserves legacy routing while rejecting unknown stamped
 // contracts. The runtime driver identifies the profile owner, not its consumer.
 func CaptureCollector(payload map[string]any) (string, error) {
+	runtime, _ := payload["captureRuntime"].(map[string]any)
+	driver, _ := runtime["driver"].(string)
 	if value, exists := payload["captureCollector"]; exists {
 		stamp, ok := value.(map[string]any)
 		if !ok || (stamp["version"] != 1 && stamp["version"] != float64(1)) {
 			return "", errors.New("unsupported capture collector stamp")
 		}
 		backend, _ := stamp["backend"].(string)
+		if (backend == domain.CaptureDriverNativePilot) != (driver == domain.CaptureDriverNativePilot) {
+			return "", errors.New("native pilot requires matching runtime and collector")
+		}
 		switch backend {
-		case "bridge", "browser_quiet_hidden", "headless":
+		case "bridge", "browser_quiet_hidden", "headless", domain.CaptureDriverNativePilot:
 			return backend, nil
 		default:
 			return "", errors.New("unsupported capture collector backend")
 		}
 	}
-	if runtime, ok := payload["captureRuntime"].(map[string]any); ok && runtime["driver"] == "headless" {
+	if driver == domain.CaptureDriverNativePilot {
+		return "", errors.New("missing native pilot collector stamp")
+	}
+	if driver == "headless" {
 		return "headless", nil
 	}
 	return "bridge", nil
@@ -271,7 +279,7 @@ func (s *Store) FirstCommandCaptureDriver(ctx context.Context, runID string) (st
 		return "", true, errors.New("invalid durable capture runtime stamp")
 	}
 	driver, ok := identity["driver"].(string)
-	if !ok || (driver != "browser" && driver != "headless") {
+	if !ok || (driver != "browser" && driver != "headless" && driver != domain.CaptureDriverNativePilot) {
 		return "", true, errors.New("invalid durable capture runtime driver")
 	}
 	return driver, true, nil

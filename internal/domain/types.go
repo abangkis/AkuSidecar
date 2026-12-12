@@ -43,6 +43,9 @@ const (
 	AIHideConfirmationPhrase                = "HIDE STRONG AI SIGNALS"
 	CurrentAIDeepDetectorVersion            = "codex-deep-v5"
 	SessionCollectionPolicyHybridHeadlessV1 = "hybrid_headless_v1"
+	SessionCollectionPolicyNativeDailyV1    = "native_daily_v1"
+	SessionCollectionPolicyNativePilotV1    = "native_pilot_v1"
+	CaptureDriverNativePilot                = "native_pilot"
 )
 
 type Source string

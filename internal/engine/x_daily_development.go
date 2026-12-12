@@ -272,7 +272,15 @@ func (e *Engine) ReconcileXDailyStartup(ctx context.Context) error {
 		if fenceErr != nil {
 			return fenceErr
 		}
-		if e.dailySourceConfigured(run.Source) || fenced {
+		driver, _ := hybridDriverForRun(*session, run.Source)
+		nativeDaily := session.Coverage["collectionPolicy"] == domain.SessionCollectionPolicyNativeDailyV1 && driver == domain.CaptureDriverNativePilot
+		// An untouched run can wait for fresh admission. A prior worker, command,
+		// or durable fence must instead be reconciled without replaying capture.
+		if nativeDaily && e.dailySourceConfigured(run.Source) && !fenced && run.Status == "queued" &&
+			run.StartedAt == nil && run.BridgeCommandStatus == "" && run.Coverage["captureLifecycleOwner"] == nil {
+			continue
+		}
+		if e.dailySourceConfigured(run.Source) || fenced || nativeDaily {
 			if err = e.store.ReconcileClosedDailySourceCapture(ctx, run.Source, run.ID); err != nil {
 				return err
 			}
@@ -284,17 +292,28 @@ func (e *Engine) ReconcileXDailyStartup(ctx context.Context) error {
 // Continue only after main's ordinary capture composition is installed. This
 // also finalizes an X-only session whose unavailable capture was rejected.
 func (e *Engine) ResumeXDailyScheduling(ctx context.Context) error {
+	// Restore both owner decisions before advancing a mixed source queue.
+	configured := false
 	for _, source := range dailySources {
 		if e.dailySourceConfigured(source) {
-			if err := e.dailyController(source).resume(ctx); err != nil {
+			configured = true
+			if err := e.dailyController(source).restorePermission(ctx); err != nil {
 				return err
 			}
 		}
 	}
-	return nil
+	if !configured {
+		return nil
+	}
+	session, err := e.store.ActiveSession(ctx)
+	if err != nil || session == nil {
+		return err
+	}
+	_, err = e.startNext(ctx, session.ID)
+	return err
 }
 
-func (d dailyController) resume(ctx context.Context) error {
+func (d dailyController) restorePermission(ctx context.Context) error {
 	e := d.engine
 	if !d.configured() {
 		return nil
@@ -340,12 +359,7 @@ func (d dailyController) resume(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
-	session, err := e.store.ActiveSession(ctx)
-	if err != nil || session == nil {
-		return err
-	}
-	_, err = e.startNext(ctx, session.ID)
-	return err
+	return nil
 }
 
 func (e *Engine) restoreXDailyStart(ctx context.Context, revision uint64) {

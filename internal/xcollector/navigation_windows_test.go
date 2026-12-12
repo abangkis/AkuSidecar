@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,9 +22,25 @@ func TestHomeNavigationLocalChrome(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) }))
 	defer server.Close()
 	manager := Manager{Chromium: chrome, BatchRoot: t.TempDir()}
+	// A sibling profile is not owned by this batch, even under the same root.
+	sibling := filepath.Join(manager.BatchRoot, "batch-other")
+	if err := os.Mkdir(sibling, 0700); err != nil {
+		t.Fatal(err)
+	}
+	var owned *appshell.Window
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	err := manager.run(ctx, func(ctx context.Context, window *appshell.Window) error {
+		owned = window
+		profiles, err := os.ReadDir(manager.BatchRoot)
+		if err != nil || len(profiles) != 2 || window.PID() <= 0 {
+			t.Fatalf("expected a separate owned batch process and profile: %+v %v", profiles, err)
+		}
+		for _, profile := range profiles {
+			if !profile.IsDir() || !strings.HasPrefix(profile.Name(), "batch-") {
+				t.Fatalf("unexpected batch profile %s", profile.Name())
+			}
+		}
 		for _, fixture := range []struct {
 			code   string
 			status int
@@ -40,5 +58,14 @@ func TestHomeNavigationLocalChrome(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	select {
+	case <-owned.Closed():
+	default:
+		t.Fatal("collector still running after batch cleanup")
+	}
+	profiles, err := os.ReadDir(manager.BatchRoot)
+	if err != nil || len(profiles) != 1 || profiles[0].Name() != filepath.Base(sibling) {
+		t.Fatalf("cleanup crossed batch boundary or leaked profile: %+v %v", profiles, err)
 	}
 }

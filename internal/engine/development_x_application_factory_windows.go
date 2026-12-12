@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
+	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/readerbroker"
 	"golang.org/x/sys/windows"
 )
@@ -116,7 +117,7 @@ func (p *xApplicationRoleProcess) Driver() string {
 	if p.role.role == "reader" {
 		return "browser"
 	}
-	return "headless"
+	return domain.CaptureDriverNativePilot
 }
 func (p *xApplicationRoleProcess) PID() int           { return int(p.role.chrome.PID) }
 func (p *xApplicationRoleProcess) Done() <-chan error { return p.done }

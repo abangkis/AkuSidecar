@@ -50,9 +50,9 @@ func newNativePilotRuntime(b *nativePilotBroker, reader, collector *capturerunti
 		return nil, errors.New("manual backend owner mismatch")
 	}
 	r := &nativePilotRuntime{broker: b, reader: reader, collector: collector, backend: backend, open: open, requests: map[string]bool{}, results: map[string]domain.Observation{}}
-	r.coordinator = collection.NewCoordinator(collector, func(context.Context, string, uint64) (captureruntime.Process, error) {
+	r.coordinator = collection.NewBrowserCoordinator(collector, func(context.Context, string, uint64) (captureruntime.Process, error) {
 		return nil, errors.New("manual runtime replacement forbidden")
-	}, func() error { return nil })
+	})
 	check := func(ctx context.Context) error {
 		if !nativePilotRuntimeAllowed(b.check(ctx)) {
 			return errors.New("manual admission closed")
@@ -147,7 +147,7 @@ func (r *nativePilotRuntime) capture(ctx context.Context, work string, source do
 		return ticket, err
 	}
 	defer lease.Release()
-	if !nativePilotRuntimeOwner(r.collector, lease, ticket.collector, "headless") || r.backend.nativePilotCollectorOwner() != ticket.collector {
+	if !nativePilotRuntimeOwner(r.collector, lease, ticket.collector, domain.CaptureDriverNativePilot) || r.backend.nativePilotCollectorOwner() != ticket.collector {
 		r.broker.invalidate("owner-or-policy-changed")
 		return ticket, errors.New("manual collector owner changed")
 	}
@@ -155,7 +155,7 @@ func (r *nativePilotRuntime) capture(ctx context.Context, work string, source do
 	if err != nil {
 		return ticket, err
 	}
-	if !nativePilotRuntimeOwner(r.collector, lease, ticket.collector, "headless") || r.backend.nativePilotCollectorOwner() != ticket.collector {
+	if !nativePilotRuntimeOwner(r.collector, lease, ticket.collector, domain.CaptureDriverNativePilot) || r.backend.nativePilotCollectorOwner() != ticket.collector {
 		r.broker.invalidate("owner-or-policy-changed")
 		return ticket, errors.New("manual collector owner changed")
 	}
@@ -176,7 +176,7 @@ func (r *nativePilotRuntime) complete(ctx context.Context, ticket *nativePilotMa
 		return errors.New("manual result ticket rejected")
 	}
 	s := r.collector.Snapshot()
-	if s.State != captureruntime.Ready || s.Driver != "headless" || s.Generation != ticket.collector.generation || r.collector.PID() != ticket.collector.pid || r.backend.nativePilotCollectorOwner() != ticket.collector {
+	if s.State != captureruntime.Ready || s.Driver != domain.CaptureDriverNativePilot || s.Generation != ticket.collector.generation || r.collector.PID() != ticket.collector.pid || r.backend.nativePilotCollectorOwner() != ticket.collector {
 		return errors.New("manual result owner rejected")
 	}
 	d := r.broker.complete(ctx, ticket, func() bool {

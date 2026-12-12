@@ -109,7 +109,7 @@ func (e *Engine) AttachCollectionCoordinator(runtime *collection.Coordinator) {
 	}
 	// Restore the temporary Browser hold for a persisted hybrid Facebook run
 	// before the coordinator can reconcile back to the saved headless mode.
-	if active, err := e.store.ActiveSession(context.Background()); err == nil && active != nil && hybridCollectionSession(*active) {
+	if active, err := e.store.ActiveSession(context.Background()); err == nil && active != nil && active.Coverage["collectionPolicy"] == domain.SessionCollectionPolicyHybridHeadlessV1 {
 		restored := false
 		for _, run := range active.Runs {
 			switch run.Status {
@@ -479,7 +479,7 @@ func (e *Engine) AttachCaptureRuntime(ctx context.Context, owner *captureruntime
 		return err
 	}
 	if active != nil {
-		adopt := true
+		adopt := active.Coverage["collectionPolicy"] != domain.SessionCollectionPolicyNativePilotV1
 		if hybridCollectionSession(*active) {
 			decided := false
 			for _, run := range active.Runs {
@@ -635,7 +635,7 @@ func (e *Engine) ensureHybridSessionLease(sessionID string, driver string) error
 
 func hybridCollectionSession(session domain.Session) bool {
 	policy, _ := session.Coverage["collectionPolicy"].(string)
-	return policy == domain.SessionCollectionPolicyHybridHeadlessV1
+	return policy == domain.SessionCollectionPolicyHybridHeadlessV1 || policy == domain.SessionCollectionPolicyNativeDailyV1
 }
 
 func hybridDriverForRun(session domain.Session, source domain.Source) (string, bool) {
@@ -647,6 +647,12 @@ func hybridDriverForRun(session domain.Session, source domain.Source) (string, b
 		return "", false
 	}
 	driver, ok := drivers[string(source)].(string)
+	if session.Coverage["collectionPolicy"] == domain.SessionCollectionPolicyNativeDailyV1 {
+		if driver == domain.CaptureDriverNativePilot && (source == domain.SourceX || source == domain.SourceInstagram) {
+			return driver, true
+		}
+		return driver, ok && driver == "browser"
+	}
 	if !ok || (driver != "headless" && driver != "browser") {
 		return "", false
 	}
@@ -704,11 +710,15 @@ func (e *Engine) admitHybridRun(ctx context.Context, session domain.Session, run
 	if !ok {
 		return false, errors.New("hybrid session source plan is missing or invalid")
 	}
-	// Daily-X freezes Browser for ordinary sources while only X uses a separate
+	if desired == domain.CaptureDriverNativePilot {
+		return false, errors.New("native pilot requires its private capture owner")
+	}
+	// Daily freezes Browser for ordinary sources while native runs use a separate
 	// collector. A requested Browser owner needs no temporary Facebook borrow;
 	// that exception belongs to the legacy common-headless route. Keep the
 	// predecessor, lease and generation checks below for both admission paths.
-	ordinaryDailyBrowser := (e.XDailyConfigured() || e.dailySourceConfigured(domain.SourceInstagram)) && !e.dailySourceConfigured(run.Source) &&
+	legacyDaily := (e.XDailyConfigured() || e.dailySourceConfigured(domain.SourceInstagram)) && !e.dailySourceConfigured(run.Source)
+	ordinaryDailyBrowser := (session.Coverage["collectionPolicy"] == domain.SessionCollectionPolicyNativeDailyV1 || legacyDaily) &&
 		e.collectionRuntime != nil && e.collectionRuntime.Status().Requested == "browser"
 	if desired == "browser" && !ordinaryDailyBrowser {
 		if err := e.beginHybridBrowserCollection(session.ID, run.Source); err != nil {
@@ -1197,6 +1207,9 @@ func (e *Engine) RunCaptureCollector(ctx context.Context, runID string) (string,
 		return "", err
 	}
 	if !exists {
+		if run, readErr := e.store.GetRun(ctx, runID); readErr == nil && run.CaptureCollector == domain.CaptureDriverNativePilot {
+			return domain.CaptureDriverNativePilot, nil
+		}
 		// Preserve the existing Bridge action path when there is no durable
 		// command yet; it still cannot claim or execute nonexistent work.
 		return collection.BackendBridge, nil

@@ -160,13 +160,12 @@ func (q *XApplicationQAPilot) Start(ctx context.Context, acknowledgeLimitations,
 	if err != nil {
 		return q.fail("session", "unavailable", err)
 	}
-	settings.CollectionMode = "headless"
 	settings.ActiveSources = []domain.Source{domain.SourceX}
-	session, err := q.state.CreateUpdateSession(ctx, "Isolated manual X QA pilot", settings, domain.UpdatePolicy{Trigger: domain.UpdateTriggerUser, Delivery: domain.UpdateDeliveryVisible, BudgetAuthority: domain.BudgetAuthorityUser})
+	session, err := q.state.CreateManualPilotSession(ctx, "Isolated manual X QA pilot", settings, domain.UpdatePolicy{Trigger: domain.UpdateTriggerUser, Delivery: domain.UpdateDeliveryVisible, BudgetAuthority: domain.BudgetAuthorityUser})
 	if err != nil {
 		return q.fail("session", "unavailable", err)
 	}
-	command, err := q.state.StartRun(ctx, session.Runs[0].ID, map[string]any{"captureRuntime": map[string]any{"driver": "headless"}, "scrolls": 1, "maxBlocksPerSnapshot": 5})
+	command, err := q.state.StartRun(ctx, session.Runs[0].ID, map[string]any{"captureRuntime": map[string]any{"driver": domain.CaptureDriverNativePilot}, "captureCollector": collectorStamp(domain.CaptureDriverNativePilot), "scrolls": 1, "maxBlocksPerSnapshot": 5})
 	if err != nil {
 		_ = q.e.CancelSession(context.Background(), session.ID)
 		return q.fail("command", "unavailable", err)

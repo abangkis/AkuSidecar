@@ -6,7 +6,8 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { isVerifiedSurfaceCleanupReceipt } from "../internal/httpapi/web/capture-surface-cleanup-receipt.js";
 import { releaseCompletedSourceSurfaces, sessionUsesBrowserCapture, runUsesBrowserCapture } from "../internal/httpapi/web/capture-surface-release-barrier.js";
-import { isVerifiedSurfaceCleanupReceipt as isVerifiedBridgeCleanupReceipt } from "../../AkuBridge/surface-cleanup-receipt.js";
+import { createBackgroundLeaseReleaser } from "../../AkuBridge/background-lease-release.js";
+import { createSingleFlightSessionPump } from "../../AkuBridge/background-session-pump.js";
 
 const appSource = readFrontendAppSource();
 const workerSource = readFileSync(new URL("../../AkuBridge/service-worker.js", import.meta.url), "utf8");
@@ -260,19 +261,17 @@ function createWorkerHarness(releaseOutcomes) {
     },
   };
   const calls = { pendingCommands: 0, release: 0 };
-  const functions = [
-    extractRegion(workerSource, "async function releaseTerminalBackgroundLease(config)", "async function refreshBackgroundHeartbeat(config)"),
-    extractRegion(workerSource, "async function pollBackgroundDispatch()", "function backgroundDispatchStageError("),
-  ].join("\n");
+  const functions = extractRegion(workerSource, "async function pollBackgroundDispatch(", "async function releaseCaptureSurfaceWithTelemetry(");
   const context = {
     BACKGROUND_DISPATCH_CONFIG_KEY: backgroundConfigKey,
     BACKGROUND_DISPATCH_ALARM: "background-dispatch-alarm",
     backgroundDispatching: false,
-    isVerifiedSurfaceCleanupReceipt: isVerifiedBridgeCleanupReceipt,
-    sessionUsesBrowserCapture,
-    runUsesBrowserCapture,
+    createSingleFlightSessionPump, AbortSignal, BACKGROUND_RELEASE_PUMP_MS: 55000,
+    splitCaptureClient: { headers: () => ({}) },
+    reportDispatch() {},
+    measureBridge: (_, call) => call(),
     bridgeHeaders: () => ({}),
-    refreshBackgroundHeartbeat: async () => true,
+    refreshBackgroundHeartbeat: async () => "recorded",
     managedCaptureWindow: {
       release: async () => {
         calls.release += 1;
@@ -290,7 +289,7 @@ function createWorkerHarness(releaseOutcomes) {
     },
     fetch: async (url) => {
       if (url.includes("/api/sessions/")) {
-        return { status: 200, ok: true, async json() { return { session: { status: "completed", runs: [] } }; } };
+        return { status: 200, ok: true, async json() { return { session: { id: "lease-3", status: "completed", runs: [] } }; } };
       }
       if (url.endsWith("/api/bridge/commands/pending")) {
         calls.pendingCommands += 1;
@@ -299,6 +298,11 @@ function createWorkerHarness(releaseOutcomes) {
       throw new Error(`Unexpected worker fetch ${url}`);
     },
   };
+  context.releaseTerminalBackgroundLease = createBackgroundLeaseReleaser({
+    chrome: context.chrome, configKey: backgroundConfigKey, alarmName: context.BACKGROUND_DISPATCH_ALARM,
+    managedCaptureWindow: context.managedCaptureWindow, bridgeHeaders: context.bridgeHeaders,
+    postCaptureSurfaceEvents: context.postCaptureSurfaceEvents, request: context.fetch,
+  });
   vm.runInNewContext(functions, context, { filename: "AkuBridge background cleanup functions" });
   return { context, storage, calls, backgroundConfigKey };
 }
@@ -320,8 +324,8 @@ test("actual Bridge worker retains an incomplete background lease and stops disp
   assert.equal(harness.calls.pendingCommands, 1);
 });
 
-test("native-only terminal session never releases an unrelated Browser lease", async () => {
- const session={id:"native-only",status:"completed",trigger:"scheduled",runs:[{source:"x",status:"completed",captureCollector:"headless"},{source:"instagram",status:"failed",captureCollector:"headless"}]};
+test("native and legacy terminal session never releases an unrelated Browser lease", async () => {
+ const session={id:"native-only",status:"completed",trigger:"scheduled",runs:[{source:"x",status:"completed",captureCollector:"headless"},{source:"instagram",status:"failed",captureCollector:"native_pilot"}]};
  const harness=createAppHarness({session,initialPoller:"poller",nextOutcome:()=>{throw Error("must not release Browser");}});
  await harness.context.pollSession();
  assert.equal(harness.state.session,null);
