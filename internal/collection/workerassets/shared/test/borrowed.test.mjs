@@ -5,7 +5,8 @@ import {cp, mkdir, mkdtemp, rm} from 'node:fs/promises';
 import {basename, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createBorrowedChrome, createBorrowedRPC} from '../borrowed.mjs';
-import {validateBorrowedInit} from '../worker-runtime.mjs';
+import {PassThrough} from 'node:stream';
+import {runWorkerProtocol, validateBorrowedInit} from '../worker-runtime.mjs';
 
 test('borrowed pages expose source-scoped operations without Chrome ownership', async () => {
   const calls = [];
@@ -68,7 +69,48 @@ test('Quiet entry initializes without the owned Chrome launcher or Headless entr
   assert.equal(initialized.result.workerDriver.name, 'aku-quiet-worker');
   assert.equal(initialized.result.workerDriver.protocolVersion, 1);
   assert.deepEqual(initialized.result.chromeVersion, chromeVersion);
-  assert.equal('pid' in initialized.result, false);
+  assert.deepEqual(Object.keys(initialized.result).sort(), ['chromeVersion', 'workerDriver']);
   assert.deepEqual(stopped, {id: 3, ok: true, result: {stopped: true}});
   assert.throws(() => validateBorrowedInit({backend: 'browser_quiet_hidden', bridgePath, chrome: 'C:/chrome.exe', chromeVersion}));
 });
+
+for (const finish of ['shutdown', 'disconnect']) {
+  test('Quiet detaches local proxies without closing host Chrome on ' + finish, {timeout: 5000}, async () => {
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const assets = [];
+    let page;
+    let transcript = '';
+    output.on('data', chunk => { transcript += chunk; });
+    const running = runWorkerProtocol({
+      input, output, errorOutput: new PassThrough(),
+      sourceAssetsImpl: async (_, source) => { assets.push(source); return []; },
+      captureImpl: async browser => {
+        page = await browser.forSource('x');
+        return {backend: browser.backend};
+      },
+    });
+    const init = {type: 'init', backend: 'browser_quiet_hidden', bridgePath: process.cwd(), chromeVersion: {product: 'Host'}};
+    const requests = [
+      {...init, id: 1, backend: 'headless_worker'},
+      {...init, id: 2, profile: 'private'},
+      {...init, id: 3, chromeVersion: null},
+      {...init, id: 4},
+      {...init, id: 5},
+      {id: 6, type: 'setIdleHold', held: true},
+      {id: 7, type: 'capture', source: 'x', payload: {}, includeBrowserLifecycle: true},
+    ];
+    if (finish === 'shutdown') requests.push({id: 8, type: 'shutdown'});
+    input.end(requests.map(row => JSON.stringify(row)).join('\n') + '\n');
+    await running;
+    const replies = transcript.trim().split('\n').map(line => JSON.parse(line));
+    assert.equal(replies.length, requests.length);
+    assert.deepEqual(replies.map(row => row.error?.code).slice(0, 6), [
+      'invalid_init', 'invalid_init', 'invalid_init', undefined, 'already_initialized', 'invalid_request',
+    ]);
+    assert.deepEqual(assets, ['x', 'facebook']);
+    assert.deepEqual(replies[6], {id: 7, ok: true, result: {backend: 'browser_quiet_hidden'}});
+    if (finish === 'shutdown') assert.deepEqual(replies[7], {id: 8, ok: true, result: {stopped: true}});
+    await assert.rejects(page.evaluate('1'), /Quiet operation is unavailable/);
+  });
+}

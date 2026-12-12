@@ -17,14 +17,13 @@ test('the standalone worker ships the shared diagnostic modules and reason catal
   const worker = new URL('collection/workerassets/shared/', internal);
   for (const [source, shipped] of [
     ['diagnostics/eventstream/diagnostic-stream.mjs', 'diagnostic-stream.mjs'],
-    ['diagnostics/resourcelifecycle/resource-lifecycle.mjs', 'resource-lifecycle.mjs'],
     ['collection/diagnostic-reasons.json', 'diagnostic-reasons.json'],
   ]) {
     assert.deepEqual(readFileSync(new URL(shipped, worker)), readFileSync(new URL(source, internal)), shipped);
   }
 });
 
-test('UI and Headless ship the same core and recorder as AkuBridge', () => {
+test('UI and the shared worker ship the same core and recorder as AkuBridge', () => {
   for (const [canonical, packaged] of [['state-core.js', 'diagnostic-state-core.js'], ['recorder.js', 'diagnostic-recorder.js']]) {
     const expected = readFileSync(new URL(canonical, bridge));
     for (const dir of ['httpapi/web', 'collection/workerassets/shared/vendor']) {

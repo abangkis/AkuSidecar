@@ -1,4 +1,4 @@
-// Package workerassets validates the packaged Node capture worker used by Quiet and Headless.
+// Package workerassets validates the packaged Node capture worker used by Quiet.
 package workerassets
 
 import (

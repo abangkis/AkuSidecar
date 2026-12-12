@@ -19,17 +19,17 @@ test('worker process keeps errors on stderr and only RPC replies on stdout', () 
   assert.equal(replies[2].result.stopped, true);
   const diagnostics = child.stderr.trim().split('\n').map(line => JSON.parse(line));
   assert.deepEqual(diagnostics, ['invalid_json', 'not_initialized'].map((reason, index) => ({
-    operation: 'headless_worker', phase: 'request_failed', sequence: index + 1, level: 'error', reason,
+    operation: 'quiet_worker', phase: 'request_failed', sequence: index + 1, level: 'error', reason,
   })));
 });
 
 test('uncatalogued errors are redacted and a failed diagnostic sink is contained', async () => {
   const output = new PassThrough();
   const { reportIssue } = createWorkerDiagnostics(output);
-  reportIssue('idle_close', { code: 'private-code', message: 'private-message' });
+  reportIssue('request_failed', { code: 'private-code', message: 'private-message' });
   const row = JSON.parse(output.read().toString());
   assert.equal(row.reason, 'worker_error');
-  assert.equal(row.phase, 'idle_close');
+  assert.equal(row.phase, 'request_failed');
   assert.doesNotMatch(JSON.stringify(row), /private/);
   const failed = new Writable({ write(chunk, encoding, callback) { callback(Error('broken sink')); } });
   createWorkerDiagnostics(failed).reportIssue('fatal', Error('private'));

@@ -30,9 +30,9 @@ $env:AKU_X_DAILY_UI_CHROME = $env:AKU_OFFLINE_CHROME
 $env:AKU_POST_SCREENSHOT_SMOKE = '1'
 $env:AKU_POST_SCREENSHOT_CHROME = $env:AKU_OFFLINE_CHROME
 $node = Join-Path $env:AKU_WORKER_DIAGNOSTICS_SMOKE_RUNTIME 'node.exe'
-& $node --test --test-concurrency=2 'internal/collection/workerassets/shared/test/*.test.mjs' 'internal/collection/workerassets/owned/test/*.test.mjs'
+& $node --test --test-concurrency=2 'internal/collection/workerassets/shared/test/*.test.mjs' 'internal/collection/workerassets/owned/test/*.test.mjs' 'internal/diagnostics/resourcelifecycle/resource-lifecycle.test.mjs' 'scripts/shared-diagnostic-recorder-parity.test.mjs'
 & $node scripts/shared-dom-x-baseline.mjs $env:AKU_OFFLINE_CHROME
-go test -count=1 -v ./internal/collection/quiet -run '^TestWorkerDiagnosticsThroughLaunchers$'
+go test -count=1 -v ./internal/collection/quiet -run '^TestQuietWorkerDiagnostics$'
 go test -count=1 -v ./internal/httpapi -run '^Test(RetainedUIOfflineChrome|PostScreenshotChromeOfflineSmoke|XDailyUIOfflineChrome)$'
 ```
 

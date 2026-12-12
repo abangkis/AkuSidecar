@@ -4,7 +4,6 @@ import { resolve, dirname } from 'node:path';
 import { createHash } from 'node:crypto';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { StringDecoder } from 'node:string_decoder';
-import { createResourceLifecycle } from './resource-lifecycle.mjs';
 import { createWorkerDiagnostics } from './worker-diagnostics.mjs';
 import { createBorrowedChrome, createBorrowedRPC } from './borrowed.mjs';
 import { capture } from './capture.mjs';
@@ -12,7 +11,6 @@ import { withoutXReplyDiagnostics } from './x-passive-evidence.mjs';
 
 export const WORKER_VERSION = '1.0.0';
 export const PROTOCOL_VERSION = 1;
-export const GLOBAL_RPC_IDLE_TIMEOUT_MS = 120_000;
 const MAX_LINE_BYTES = 1024 * 1024;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const root = dirname(fileURLToPath(import.meta.url));
@@ -27,7 +25,7 @@ export function validateRequest(value) {
       && !(Number.isSafeInteger(value.id) && value.id >= 0)) {
     throw requestError('invalid_request', 'id must be a non-empty string or non-negative safe integer');
   }
-  if (!['init', 'capture', 'shutdown', 'setIdleHold'].includes(value.type)) throw requestError('invalid_request', 'unsupported request type');
+  if (!['init', 'capture', 'shutdown'].includes(value.type)) throw requestError('invalid_request', 'unsupported request type');
   return value;
 }
 
@@ -38,7 +36,7 @@ export function requestError(code, message) {
 }
 
 export async function loadSourceAssets(bridgePath, source, entryModules = [], entryRoot = root, dependencies = []) {
-  if (!['x','facebook','instagram','linkedin'].includes(source)) throw requestError('unsupported_source','no headless source assets');
+  if (!['x','facebook','instagram','linkedin'].includes(source)) throw requestError('unsupported_source','no capture assets for this source');
   const bridge = await realpath(bridgePath);
   const bridgeStat = await stat(bridge);
   if (!bridgeStat.isDirectory()) throw requestError('invalid_init', 'bridgePath must name the AkuBridge directory');
@@ -97,7 +95,7 @@ export async function loadSourceAssets(bridgePath, source, entryModules = [], en
       if (error?.code !== 'ENOENT') throw error;
     }
   }
-  const workerModules = ['capture-primitives.mjs', 'capture.mjs', 'borrowed.mjs', 'observation.mjs', 'linkedin-recovery-diagnostics.mjs', 'provenance.mjs', 'quote-navigation.mjs', 'structured-media.mjs', 'additional-source-media.mjs', 'photo-recapture.mjs', 'x-text-recovery.mjs', 'x-passive-evidence.mjs', 'worker-freshness.mjs', 'source-freshness-contract.mjs', 'worker-runtime.mjs', 'worker-diagnostics.mjs', 'diagnostic-stream.mjs', 'resource-lifecycle.mjs', ...entryModules, 'package.json']
+  const workerModules = ['capture-primitives.mjs', 'capture.mjs', 'borrowed.mjs', 'observation.mjs', 'linkedin-recovery-diagnostics.mjs', 'provenance.mjs', 'quote-navigation.mjs', 'structured-media.mjs', 'additional-source-media.mjs', 'photo-recapture.mjs', 'x-text-recovery.mjs', 'x-passive-evidence.mjs', 'worker-freshness.mjs', 'source-freshness-contract.mjs', 'worker-runtime.mjs', 'worker-diagnostics.mjs', 'diagnostic-stream.mjs', ...entryModules, 'package.json']
     .map(name => ({ relative: `worker/${name}`, path: resolve(entryModules.includes(name) ? entryRoot : root, name), execute: false }));
   const assets = [];
   if (source === 'x') {
@@ -168,32 +166,13 @@ export async function runWorkerProtocol({
   input = process.stdin,
   output = process.stdout,
   errorOutput = process.stderr,
-  launchChromeImpl,
-  validateOwnedInit,
   captureImpl = capture,
   sourceAssetsImpl,
-  setTimer = setTimeout,
-  clearTimer = clearTimeout,
-  idleTimeoutMs = GLOBAL_RPC_IDLE_TIMEOUT_MS,
 } = {}) {
-  const boundedIdleTimeoutMs = Number.isFinite(idleTimeoutMs)
-    ? Math.max(1, Math.min(GLOBAL_RPC_IDLE_TIMEOUT_MS, Math.trunc(idleTimeoutMs)))
-    : GLOBAL_RPC_IDLE_TIMEOUT_MS;
   let browser = null;
-  const lifecycle = createResourceLifecycle();
   let assetsBySource = null;
-  let launchOptions = null;
-  let initialized = false;
-  let ownedBackend = false;
-  let cleanupUnverified = false;
-  let idleHeld = false;
   let shuttingDown = false;
-  let inputEnded = false;
   let inputFinished = false;
-  let pendingRequests = 0;
-  let idleTimer = null;
-  let idleTimerGeneration = 0;
-  let idleCloseQueued = false;
   let lineBuffer = '';
   const decoder = new StringDecoder('utf8');
   let queued = Promise.resolve();
@@ -201,11 +180,6 @@ export async function runWorkerProtocol({
   const write = value => {
     if (output.destroyed) return Promise.resolve();
     let line = JSON.stringify(value);
-    if (value.browserLifecycle && Buffer.byteLength(line, 'utf8') > MAX_RESPONSE_BYTES) {
-      const { browserLifecycle: _omitted, ...reply } = value;
-      value = reply;
-      line = JSON.stringify(reply);
-    }
     if (value.result?.coverage?.xReplyDiagnostics && Buffer.byteLength(line, 'utf8') > MAX_RESPONSE_BYTES) {
       line = JSON.stringify({...value, result: withoutXReplyDiagnostics(value.result)});
     }
@@ -214,107 +188,22 @@ export async function runWorkerProtocol({
     }
     return new Promise(resolveWrite => output.write(line + '\n', resolveWrite));
   };
-  const { reportIssue, reportIdleRelease } = createWorkerDiagnostics(errorOutput);
-  const cancelIdleTimer = () => {
-    idleTimerGeneration++;
-    if (idleTimer !== null) {
-      clearTimer(idleTimer);
-      idleTimer = null;
-    }
-  };
-  const scheduleIdleTimer = () => {
-    if (!initialized || !ownedBackend || !browser || idleHeld || shuttingDown || inputEnded
-        || pendingRequests > 0 || idleTimer !== null || idleCloseQueued) return;
-    const generation = ++idleTimerGeneration;
-    idleTimer = setTimer(() => {
-      if (generation !== idleTimerGeneration) return;
-      idleTimer = null;
-      if (!browser || !ownedBackend || idleHeld || shuttingDown || inputEnded || pendingRequests > 0) {
-        scheduleIdleTimer();
-        return;
-      }
-      idleCloseQueued = true;
-      queued = queued.then(async () => {
-        const retiringLifecycleID = lifecycle.current;
-        try {
-          if (browser && ownedBackend && !idleHeld && !shuttingDown && !inputEnded && pendingRequests === 0) {
-            await closeBrowser();
-            lifecycle.retired(retiringLifecycleID);
-            reportIdleRelease(retiringLifecycleID, true);
-          }
-        } catch (error) {
-          reportIdleRelease(retiringLifecycleID, false, error);
-        } finally {
-          idleCloseQueued = false;
-          scheduleIdleTimer();
-        }
-      }, async () => {
-        idleCloseQueued = false;
-        scheduleIdleTimer();
-      });
-    }, boundedIdleTimeoutMs);
-  };
-  const closeBrowser = async () => {
-    if (!browser) return;
-    const closing = browser;
+  const { reportIssue } = createWorkerDiagnostics(errorOutput);
+  const borrowedRPC = createBorrowedRPC(write);
+  // Release only the local page proxies. The host owns Chrome and its connection.
+  const detach = async () => {
+    const borrowed = browser;
     browser = null;
-    lifecycle.detached();
-    try {
-      await closing.close();
-    } catch (error) {
-      if (ownedBackend) cleanupUnverified = true;
-      throw error;
-    }
-  };
-  const launchOwnedChrome = async options => {
-    let owned;
-    try {
-      owned = await launchChromeImpl(options);
-    } catch (error) {
-      if (error?.code === 'owned_chrome_cleanup_failed') cleanupUnverified = true;
-      throw error;
-    }
-    lifecycle.opened();
-    return owned;
-  };
-  const ensureBrowser = async () => {
-    if (browser) return browser;
-    if (!initialized || !assetsBySource) throw requestError('not_initialized', 'send init before capture');
-    if (cleanupUnverified) {
-      throw requestError('owned_chrome_cleanup_unverified', 'previous Chrome process exit was not verified; refusing to launch another process for this profile');
-    }
-    if (!ownedBackend || !launchOptions) throw requestError('browser_unavailable', 'the initialized browser is unavailable');
-    browser = await launchOwnedChrome(launchOptions);
-    return browser;
+    await borrowed?.close();
   };
   const enqueueRequest = raw => {
-    cancelIdleTimer();
-    pendingRequests++;
-    queued = queued.then(async () => {
-      try {
-        await handle(raw);
-      } finally {
-        pendingRequests--;
-        scheduleIdleTimer();
-      }
-    }, async () => {
-      pendingRequests--;
-      scheduleIdleTimer();
-    });
+    queued = queued.then(() => handle(raw));
   };
-  const appendBrowserClose = phase => {
-    queued = queued.then(async () => {
-      await closeBrowser();
-    }, async () => {
-      await closeBrowser();
-    }).catch(error => {
-      reportIssue(phase, error);
-    });
+  const appendDetach = phase => {
+    queued = queued.then(detach, detach).catch(error => reportIssue(phase, error));
   };
-  const borrowedRPC = createBorrowedRPC(write);
   const handle = async raw => {
     let id = null;
-    let browserLifecycle;
     try {
       if (Buffer.byteLength(raw, 'utf8') > MAX_LINE_BYTES) throw requestError('request_too_large', 'request line exceeds the 1 MiB limit');
       let parsed;
@@ -322,59 +211,29 @@ export async function runWorkerProtocol({
       const request = validateRequest(parsed);
       id = request.id;
       if (shuttingDown) throw requestError('worker_shutting_down', 'worker is shutting down');
-      if (request.type === 'setIdleHold') {
-        if (typeof request.held !== 'boolean') throw requestError('invalid_request', 'held must be a boolean');
-        idleHeld = request.held;
-        if (idleHeld) cancelIdleTimer();
-        else scheduleIdleTimer();
-        await write(responseFor(id, true, { held: idleHeld }));
-        return;
-      }
       if (request.type === 'init') {
-        if (initialized) throw requestError('already_initialized', 'worker is already initialized');
-        if (cleanupUnverified) {
-          throw requestError('owned_chrome_cleanup_unverified', 'previous Chrome process exit was not verified; refusing to initialize another browser');
-        }
-        const borrowed = request.backend === 'browser_quiet_hidden';
-        if (!borrowed && !validateOwnedInit) throw requestError('invalid_init', 'Quiet requires a host-owned browser');
-        const options = borrowed ? validateBorrowedInit(request) : validateOwnedInit(request);
+        if (browser) throw requestError('already_initialized', 'worker is already initialized');
+        const { bridgePath } = validateBorrowedInit(request);
         const loadedAssets = {};
-        for (const source of borrowed ? ['x','facebook'] : ['x','facebook','instagram','linkedin']) {
-          loadedAssets[source] = await sourceAssetsImpl(options.bridgePath, source);
+        for (const source of ['x', 'facebook']) {
+          loadedAssets[source] = await sourceAssetsImpl(bridgePath, source);
         }
-        const initializedBrowser = borrowed
-          ? createBorrowedChrome(borrowedRPC.send, request.chromeVersion)
-          : await launchOwnedChrome(options);
-        browser = initializedBrowser;
+        browser = createBorrowedChrome(borrowedRPC.send, request.chromeVersion);
         assetsBySource = loadedAssets;
-        launchOptions = borrowed ? null : options;
-        ownedBackend = !borrowed;
-        initialized = true;
-        const result = {
-          pid: browser.pid,
+        await write(responseFor(id, true, {
           chromeVersion: browser.version,
-          workerDriver: { name: borrowed ? 'aku-quiet-worker' : 'aku-headless-worker', version: WORKER_VERSION, protocolVersion: PROTOCOL_VERSION },
-          ...(!borrowed ? { idleReleaseVersion: 1, windowedIdentityVersion: 1 } : {}),
-        };
-        await write(responseFor(id, true, result));
+          workerDriver: { name: 'aku-quiet-worker', version: WORKER_VERSION, protocolVersion: PROTOCOL_VERSION },
+        }));
         return;
       }
       if (request.type === 'capture') {
-        const reuse = browser !== null;
-        const activeBrowser = await ensureBrowser();
-        if (ownedBackend) {
-          const acquired = lifecycle.acquired(reuse);
-          if (request.includeBrowserLifecycle === true) browserLifecycle = acquired;
-        }
-        const result = await captureImpl(activeBrowser, assetsBySource, request.source, request.payload);
-        const response = responseFor(id, true, result);
-        if (browserLifecycle) response.browserLifecycle = browserLifecycle;
-        await write(response);
+        if (!browser) throw requestError('not_initialized', 'send init before capture');
+        const result = await captureImpl(browser, assetsBySource, request.source, request.payload);
+        await write(responseFor(id, true, result));
         return;
       }
-      cancelIdleTimer();
       shuttingDown = true;
-      await closeBrowser();
+      await detach();
       await write(responseFor(id, true, { stopped: true }));
       input.pause?.();
       input.destroy?.();
@@ -384,16 +243,9 @@ export async function runWorkerProtocol({
         message: String(error?.message || 'worker request failed').slice(0, 500),
         ...(error?.code === 'challenge_required' && ['cloudflare','x_human_verification'].includes(error.challengeCategory)
           ? { challengeCategory: error.challengeCategory } : {}),
-        ...(ownedBackend && error?.code === 'navigation_failed' && error.cdpCommand === 'Page.navigate'
-          ? { cdpCommand: error.cdpCommand, chromeErrorCategory: error.chromeErrorCategory,
-              chromeErrorCode: error.chromeErrorCode, mainDocument: error.mainDocument } : {}),
-        ...(ownedBackend && error?.code === 'empty_unverified' && error.xFeedEvidence
-          ? { xFeedEvidence: error.xFeedEvidence } : {}),
         ...(['empty_unverified','invalid_observation'].includes(error?.code) && error.diagnostics ? {diagnostics:error.diagnostics} : {}),
       };
-      const response = responseFor(id, false, undefined, safe);
-      if (browserLifecycle) response.browserLifecycle = browserLifecycle;
-      await write(response);
+      await write(responseFor(id, false, undefined, safe));
       reportIssue('request_failed', error);
     }
   };
@@ -421,19 +273,16 @@ export async function runWorkerProtocol({
   const finishInput = () => {
     if (inputFinished) return;
     inputFinished = true;
-    inputEnded = true;
-    cancelIdleTimer();
     borrowedRPC.close();
     lineBuffer += decoder.end();
     if (lineBuffer.trim()) enqueueRequest(lineBuffer);
-    appendBrowserClose('shutdown_close');
+    appendDetach('shutdown_close');
   };
   input.on('end', finishInput);
   const interrupt = () => {
-    cancelIdleTimer();
     borrowedRPC.close();
     shuttingDown = true;
-    appendBrowserClose('interrupt_close');
+    appendDetach('interrupt_close');
   };
   process.once('SIGINT', interrupt);
   process.once('SIGTERM', interrupt);
@@ -450,7 +299,8 @@ export async function runWorkerProtocol({
 export function validateBorrowedInit(request) {
   if (request.backend !== 'browser_quiet_hidden' || typeof request.bridgePath !== 'string'
       || !isAbsolutePath(request.bridgePath) || !request.chromeVersion
-      || typeof request.chromeVersion !== 'object' || request.chrome || request.profile) {
+      || typeof request.chromeVersion !== 'object' || Array.isArray(request.chromeVersion)
+      || 'chrome' in request || 'profile' in request) {
     throw requestError('invalid_init', 'Quiet requires host-owned Chrome metadata and explicit source assets');
   }
   return {bridgePath: request.bridgePath};

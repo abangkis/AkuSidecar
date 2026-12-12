@@ -31,27 +31,7 @@ func (l *delayedWorkerLog) Write(data []byte) (int, error) {
 	return len(data), nil
 }
 
-type diagnosticWorker struct {
-	capture func(context.Context, domain.Source, map[string]any) (domain.Observation, error)
-	retire  func(context.Context) error
-}
-
-func TestWorkerDiagnosticsThroughLaunchers(t *testing.T) {
-	testWorkerDiagnostics(t, "quiet", func(ctx context.Context, paths workerassets.Paths, diagnostics *workerdiagnostics.Diagnostics) diagnosticWorker {
-		// The capture fixture never creates or borrows a browser target.
-		w := NewWorker(&Targets{version: json.RawMessage(`{"product":"Fixture"}`), closed: true}, Options{Paths: paths, Stderr: diagnostics.QuietStderr()})
-		t.Cleanup(func() {
-			if w.owner != nil {
-				w.owner.Terminate()
-			}
-		})
-
-		return diagnosticWorker{w.Capture, w.Retire}
-	})
-}
-
-func testWorkerDiagnostics(t *testing.T, launcher string, launch func(ctx context.Context, paths workerassets.Paths, diagnostics *workerdiagnostics.Diagnostics) diagnosticWorker) {
-	t.Helper()
+func TestQuietWorkerDiagnostics(t *testing.T) {
 	root := os.Getenv("AKU_WORKER_DIAGNOSTICS_SMOKE_RUNTIME")
 	if root == "" {
 		t.Skip("set AKU_WORKER_DIAGNOSTICS_SMOKE_RUNTIME to the packaged Windows Node runtime")
@@ -70,8 +50,14 @@ func testWorkerDiagnostics(t *testing.T, launcher string, launch func(ctx contex
 	paths := workerassets.Paths{Node: node, Pin: filepath.Join(root, "node.pin.json"), Worker: fixture, BridgePath: filepath.Dir(fixture)}
 	diagnostics := workerdiagnostics.New(ctx, log.New(logSink, "", 0))
 
-	worker := launch(ctx, paths, diagnostics)
-	_, err = worker.capture(ctx, domain.SourceX, map[string]any{})
+	// The fixture never creates or borrows a browser target.
+	worker := NewWorker(&Targets{version: json.RawMessage(`{"product":"Fixture"}`), closed: true}, Options{Paths: paths, Stderr: diagnostics.QuietStderr()})
+	t.Cleanup(func() {
+		if worker.owner != nil {
+			worker.owner.Terminate()
+		}
+	})
+	_, err = worker.Capture(ctx, domain.SourceX, map[string]any{})
 	var failure *workerprotocol.CaptureError
 	if !errors.As(err, &failure) || failure.Code != "login_required" || failure.Message != "private fixture detail" {
 		t.Fatalf("unexpected RPC error: %v", err)
@@ -91,15 +77,15 @@ func testWorkerDiagnostics(t *testing.T, launcher string, launch func(ctx contex
 		}
 	}
 	if !found || json.Unmarshal(raw, &event) != nil || bytes.Contains(raw, []byte("private")) ||
-		event.Operation != "headless_worker" || event.Phase != "request_failed" || event.Outcome != "failed" ||
-		event.Detail.Launcher != launcher || event.Detail.Reason != "login_required" || event.Detail.Sequence != 1 {
+		event.Operation != "quiet_worker" || event.Phase != "request_failed" || event.Outcome != "failed" ||
+		event.Detail.Launcher != "quiet" || event.Detail.Reason != "login_required" || event.Detail.Sequence != 1 {
 		t.Fatalf("unexpected diagnostic: %s", line)
 	}
-	observation, err := worker.capture(ctx, domain.SourceX, map[string]any{"burst": true})
+	observation, err := worker.Capture(ctx, domain.SourceX, map[string]any{"burst": true})
 	if err != nil || observation.Source != domain.SourceX {
 		t.Fatalf("RPC stalled or corrupted during stderr burst: %v", err)
 	}
-	if err := worker.retire(ctx); err != nil {
+	if err := worker.Retire(ctx); err != nil {
 		t.Fatalf("worker retirement: %v", err)
 	}
 	// The stalled sink queued the burst behind the controlled error. Its

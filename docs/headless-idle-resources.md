@@ -1,5 +1,7 @@
 # Headless idle resource release
 
+> Historical behavior of the retired collector. Quiet borrows Chrome from the host and never starts or retires it. See [Quiet verification](quiet-package-startup-verification.md) for current checks.
+
 The owned headless worker releases its Chrome instance after two minutes with
 no queued/active RPC work and no collection lease. The Node worker remains
 available. The next capture lazily starts Chrome with the same validated
