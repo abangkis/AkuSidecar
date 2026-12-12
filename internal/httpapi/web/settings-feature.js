@@ -17,7 +17,6 @@ export function createSettingsFeature({
     $("#detect-reasoning-executable").disabled = reasoningRuntime?.editable === false;
     $("#bounded-load-profile").value = settings.loadProfile;
     $("#capture-visibility-policy").value = settings.captureVisibility;
-    $("#collection-mode").value = settings.collectionMode || "browser";
     renderCollectionRuntime();
     $("#source-wait-mode").value = settings.sourceWaitMode || "progressive_wait";
     $("#preference-eligibility-mode").value = settings.preferenceEligibilityMode;
@@ -236,7 +235,7 @@ export function createSettingsFeature({
     return {
       loadProfile,
       captureVisibility: $("#capture-visibility-policy").value,
-      collectionMode: $("#collection-mode").value,
+      collectionMode: current.collectionMode || "browser",
       sourceWaitMode: $("#source-wait-mode").value,
       preferenceEligibilityMode: $("#preference-eligibility-mode").value,
       calibrationEnabled: $("#calibration-enabled").checked,

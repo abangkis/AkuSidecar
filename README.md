@@ -36,15 +36,17 @@ See the
 [final project story](https://github.com/abangkis/AkuBrowser/blob/main/docs/openai-build-week-submission.md)
 and [Build Week evidence](https://github.com/abangkis/AkuBrowser/blob/main/BUILD_WEEK.md).
 
-## Requirements
+## Browser capture
 
-The optional Headless collector implements X, Instagram, LinkedIn, and Facebook
-without a visible collection window. It reuses source adapters and retained
-Browser permissions; login, challenges and readers still use the interactive
-browser. Instagram/LinkedIn are experimental pending authenticated source and
-media qualification. Browser remains the default, and unresolved video streams
-are reported as unknown rather than synthesized. Facebook qualification is
-currently deferred. See `docs/collection-modes-roadmap.md` for acceptance gates.
+Browser handles standard collection. In Settings, use **Capture visibility**
+to choose Quiet or Adaptive fidelity. When hidden capture is available,
+Quiet keeps X and Facebook hidden. Login and native posts still open an
+interactive window. Adaptive uses a normal browser tab.
+
+Standard startup restores a saved legacy Headless preference to Browser.
+It preserves existing session plans. The legacy collector is no longer available.
+
+## Requirements
 
 - Go 1.21 or newer
 - Windows x64 or macOS x64/arm64 for the current portable preview

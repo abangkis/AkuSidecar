@@ -28,6 +28,7 @@ func (collectionUIFixtureCollector) Capture(context.Context, domain.Source, map[
 	return domain.Observation{}, errors.New("rendered UI fixture cannot collect source data")
 }
 
+// Change Capture visibility from Adaptive to Quiet, save, then signal stop.txt.
 // This opt-in server exercises the real UI, Settings API and coordinator using
 // fake capture processes. It cannot establish Chrome handoff, authentication or
 // source parity. Its isolated store and loopback listener never use user data.
@@ -48,6 +49,8 @@ func TestCollectionSettingsRenderedFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	settings.ActiveSources = []domain.Source{domain.SourceX, domain.SourceFacebook}
+	settings.CollectionMode = "browser"
+	settings.CaptureVisibility = "adaptive_fidelity"
 	settings.CalibrationEnabled = false
 	settings.ReasoningProvider = "deterministic"
 	if err := s.store.SaveSettings(context.Background(), settings); err != nil {
@@ -68,12 +71,13 @@ func TestCollectionSettingsRenderedFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	var coordinator *collection.Coordinator
-	coordinator = collection.NewCoordinator(owner, func(_ context.Context, mode string, generation uint64) (captureruntime.Process, error) {
+	initialGeneration := owner.Snapshot().Generation
+	coordinator = collection.NewBrowserCoordinator(owner, func(_ context.Context, mode string, generation uint64) (captureruntime.Process, error) {
 		if mode == "browser" {
 			coordinator.SetBrowserCollector(generation, collectionUIFixtureCollector{})
 		}
 		return process(mode), nil
-	}, func() error { return nil })
+	})
 	coordinator.SetBrowserCollector(owner.Snapshot().Generation, collectionUIFixtureCollector{})
 	s.engine.AttachCollectionCoordinator(coordinator)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -113,12 +117,12 @@ func TestCollectionSettingsRenderedFixture(t *testing.T) {
 				for _, source := range persisted.ActiveSources {
 					allowed[source] = true
 				}
-				if persisted.CollectionMode != "headless" || persisted.CaptureVisibility != "quiet" || len(persisted.ActiveSources) != 2 || !allowed[domain.SourceX] || !allowed[domain.SourceFacebook] {
+				if persisted.CollectionMode != "browser" || persisted.CaptureVisibility != "quiet" || len(persisted.ActiveSources) != 2 || !allowed[domain.SourceX] || !allowed[domain.SourceFacebook] {
 					t.Fatalf("rendered journey did not preserve supported settings: mode=%s visibility=%s sources=%v", persisted.CollectionMode, persisted.CaptureVisibility, persisted.ActiveSources)
 				}
 				status := coordinator.Status()
-				if status.Effective != "headless" || status.Pending || status.Generation < 4 {
-					t.Fatalf("rendered switching journey incomplete: %+v", status)
+				if status.Effective != "browser" || status.HeadlessAvailable || status.Pending || status.Generation != initialGeneration {
+					t.Fatalf("saving visibility must preserve the Browser owner: %+v", status)
 				}
 				return
 			}

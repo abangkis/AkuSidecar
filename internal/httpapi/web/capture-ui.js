@@ -400,24 +400,15 @@ export function createCaptureUi({
     syncNativePostLinks();
     const runtime = state.bootstrap?.collectionRuntime;
     const view = collectionModeState(runtime,state.bootstrap?.bridge?.compatible);
-    const select = $("#collection-mode");
-    if (!select) return;
-    select.querySelector('[value="headless"]').disabled = !view.canSelectHeadless;
     const visibility = $("#capture-visibility-policy");
-    // Facebook's Browser exception still follows the selected visibility policy.
-    visibility.disabled = false;
-    const hybrid = select.value === "headless";
-    const hiddenQuiet = !hybrid && runtime?.quietAvailable === true;
-    setSettingsText(visibility.querySelector('[value="quiet"]'), hybrid
-      ? "Facebook: single window" : hiddenQuiet
+    const hiddenQuiet = runtime?.quietAvailable === true;
+    setSettingsText(visibility.querySelector('[value="quiet"]'), hiddenQuiet
       ? "Quiet capture — hidden X/Facebook — recommended" : "Quiet capture — single window — recommended");
-    setSettingsText(visibility.querySelector('[value="quiet_multi_window"]'), hybrid
-      ? "Facebook: multiple windows" : hiddenQuiet
+    setSettingsText(visibility.querySelector('[value="quiet_multi_window"]'), hiddenQuiet
       ? "Quiet capture — hidden X/Facebook, separate windows for other sources" : "Quiet capture — multiple windows (trial)");
-    setSettingsText($("#capture-visibility-description"), hybrid
-      ? "Visibility applies to Facebook Browser collection. X, Instagram and LinkedIn use headless. If Facebook content is unavailable, try Adaptive fidelity; its collection window can become visible." : hiddenQuiet
-      ? "Quiet keeps X and Facebook collection hidden. Login and native posts still open an interactive window. Other sources retain the selected background-window policy; Adaptive uses a normal Chrome tab."
-      : "Single-window Quiet shares one background window; multi-window Quiet remains available for trial; Adaptive uses a canonical tab in your normal Chrome window.");
+    setSettingsText($("#capture-visibility-description"), hiddenQuiet
+      ? "Quiet keeps X and Facebook collection hidden. Login and native posts still open an interactive window. Other sources use background windows. Adaptive uses a normal Chrome tab."
+      : "Quiet shares one background window or uses multiple windows in trial mode. Adaptive uses a normal Chrome tab.");
     setSettingsText($("#collection-runtime-status"), view.detail);
   }
 

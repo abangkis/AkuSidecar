@@ -336,10 +336,6 @@
                   <button id="reset-timeline-boundary-return" type="button">Reset to default</button>
                 </span>
               </div>
-              <label class="settings-row" for="collection-mode">
-                <span class="settings-copy"><strong>Collection mode</strong><small>Browser is the current default. Headless uses X, Instagram, and LinkedIn collectors, with Facebook collected through Browser. Some posts or media may remain unresolved; Browser remains available for all sources.</small></span>
-                <select id="collection-mode" name="collectionMode"><option value="browser">Browser</option><option value="headless">Headless (opt-in)</option></select>
-              </label>
               <p id="collection-runtime-status" class="field-note" role="status"></p>
               <section id="x-daily-controls" class="x-daily-controls" hidden aria-labelledby="x-daily-heading">
                 <div class="x-daily-heading">
@@ -372,7 +368,7 @@
                 <p id="instagram-trial-feedback" class="settings-detail" role="status" aria-live="polite"></p>
               </section>
               <label class="settings-row" for="capture-visibility-policy">
-                <span class="settings-copy"><strong>Capture visibility</strong><small id="capture-visibility-description">Single-window Quiet shares one background window; multi-window Quiet remains available for trial; Adaptive uses a canonical tab in your normal Chrome window.</small></span>
+                <span class="settings-copy"><strong>Capture visibility</strong><small id="capture-visibility-description">Quiet shares one background window or uses multiple windows in trial mode. Adaptive uses a normal Chrome tab.</small></span>
                 <select id="capture-visibility-policy" name="captureVisibility">
                   <option value="quiet">Quiet capture — single window — recommended</option>
                   <option value="quiet_multi_window">Quiet capture — multiple windows (trial)</option>

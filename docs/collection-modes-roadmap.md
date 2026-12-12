@@ -1825,7 +1825,7 @@ not write Timeline records directly or bypass durable command admission.
 | `internal/engine/`, `internal/store/` | Durable commands/runs, result validation, reasoning and common data persistence |
 | `internal/httpapi/` and embedded UI | Settings contract, transition status, source capabilities and error presentation |
 | AkuBridge source runtime | Reusable extraction logic with separate Bridge/CDP host facilities |
-| `experiments/x-headless/` | Fixtures and live comparison harness; not a product runtime dependency |
+| Former X and Facebook experiment | Historical fixtures and comparison harness removed after collector retirement. See AkuSidecar commit 84902d5 for the original files. |
 
 Do not add an unused driver registry or a Settings toggle ahead of a working
 runtime owner. Phase 1 deliberately defines only preparation: the existing

@@ -881,7 +881,6 @@ const settingsForm = $("#runtime-settings-form");
 settingsForm.addEventListener("submit", saveSettings);
 settingsForm.addEventListener("input", refreshSettingsDirtyState);
 settingsForm.addEventListener("change", refreshSettingsDirtyState);
-$("#collection-mode").addEventListener("change", renderCollectionRuntime);
 settingsForm.addEventListener("click", (event) => {
   if (event.target.closest("button")) queueMicrotask(refreshSettingsDirtyState);
 });
