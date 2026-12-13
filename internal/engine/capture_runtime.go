@@ -558,6 +558,10 @@ func (e *Engine) AttachCaptureRuntime(ctx context.Context, owner *captureruntime
 				// epoch/generation stay unadopted and are failed closed by the tick.
 				continue
 			}
+		} else if retired, err := e.store.RetirePreviousBridgeRecapture(ctx, job, e.epoch); err != nil {
+			return err
+		} else if retired {
+			continue
 		}
 		lease, err := owner.Acquire()
 		if err != nil {
@@ -914,8 +918,17 @@ func (e *Engine) releaseTerminalCaptureSessions(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		if job.Status == "queued" || job.Status == "claimed" {
+		if job.Status == "claimed" {
 			continue
+		}
+		if job.Status == "queued" {
+			retired, err := e.store.ExpireQueuedBridgeRecapture(ctx, job, e.epoch)
+			if err != nil {
+				operational.Problem(e.logger, "capture_recovery", "reconcile_recapture", "failed", err, id)
+			}
+			if !retired {
+				continue
+			}
 		}
 		admission, hybrid, markerErr := store.MediaRecaptureAdmission(job.Payload)
 		if markerErr != nil {
