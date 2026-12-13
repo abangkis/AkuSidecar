@@ -4,6 +4,7 @@ import { reserveMediaDimensions } from "./timeline-media-layout.js";
 import { attachTimelineHls } from "./timeline-hls-player.js";
 import { timelineHlsPlayback } from "./timeline-hls-policies.js";
 import { createTimelineVideoQuality } from "./timeline-video-quality.js";
+import { observeInstagramPlayback } from "./instagram-playback-diagnostics.js";
 
 export function createTimelineMedia({
   $, configureNativePostLink, getPlaybackRecovery, recordUIActivity, safeMediaUrl, safePlaybackUrl, safeSourceUrl, showNotice, sourceDescriptor, sourceLabel, state
@@ -256,6 +257,8 @@ export function createTimelineMedia({
     video.playsInline = true;
     video.preload = "none";
     video.poster = posterUrl;
+    const reportRejection = source === "instagram"
+      ? observeInstagramPlayback(video, entry?.evidence?.mediaRecovery) : null;
     video.setAttribute("aria-label", `${sourceLabel(source)} video`);
     video.addEventListener("play", () => {
       pauseOtherInlineVideos(video);
@@ -317,7 +320,8 @@ export function createTimelineMedia({
     }
     const playback = video.play();
     if (playback?.catch) {
-      playback.catch(() => {
+      playback.catch(error => {
+        reportRejection?.(error);
         if (video.error) useNativeFallback();
       });
     }

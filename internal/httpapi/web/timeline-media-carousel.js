@@ -11,7 +11,9 @@ export function boundedTimelineMedia(values, maximum = MAX_TIMELINE_MEDIA, sourc
     const identity = timelineMediaIdentity(value, source);
     const previousIndex = identity ? seen.get(identity) : undefined;
     if (previousIndex !== undefined) {
-      if (mediaArea(value) > mediaArea(media[previousIndex])) media[previousIndex] = value;
+      const previous = media[previousIndex];
+      const priority = playbackRank(value) - playbackRank(previous);
+      if (priority > 0 || (!priority && mediaArea(value) > mediaArea(previous))) media[previousIndex] = value;
       continue;
     }
     if (identity) seen.set(identity, media.length);
@@ -21,12 +23,23 @@ export function boundedTimelineMedia(values, maximum = MAX_TIMELINE_MEDIA, sourc
   return media;
 }
 
+// Only use playback candidates already admitted by the Timeline URL policies.
+function playbackRank(value) {
+  return value.inlinePlaybackUrl ? 2 : value.hlsPlaylist ? 1 : 0;
+}
+
 function timelineMediaIdentity(value, source) {
   const rawURL = value?.displayUrl || value?.posterUrl || value?.url;
   if (typeof rawURL !== "string" || source !== "x") return null;
   try {
     const url = new URL(rawURL);
     if (url.hostname.toLowerCase() !== "pbs.twimg.com") return null;
+    if (url.origin === "https://pbs.twimg.com" && !url.username && !url.password && !/%2f|%5c/i.test(url.pathname)) {
+      const video = /^\/(amplify_video|ext_tw_video)_thumb\/(\d{1,30})\//.exec(url.pathname);
+      if (video) return "x-video:" + video[1] + ":" + video[2];
+      const tweet = /^\/tweet_video_thumb\/([\w-]+)(?:\.(?:jpe?g|png|webp))?$/i.exec(url.pathname);
+      if (tweet) return "x-video:tweet_video:" + tweet[1];
+    }
     const match = url.pathname.match(/^\/media\/([^/]+?)(?:\.(?:jpe?g|png|gif|webp|avif))?$/i);
     return match ? `x:pbs-media:${match[1]}` : null;
   } catch {

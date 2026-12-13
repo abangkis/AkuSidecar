@@ -62,6 +62,19 @@ test("timeline never applies X media identity to another source", () => {
   assert.equal(media.length, 2);
 });
 
+test("persisted X video variants keep their slot and prefer admitted MP4 over HLS over poster", () => {
+  for (const path of ["amplify_video_thumb/42/img/a", "ext_tw_video_thumb/42/img/a", "tweet_video_thumb/Ab-1"]) {
+    const base = "https://pbs.twimg.com/" + path;
+    const poster = { displayUrl: base + "?format=jpg&name=medium", width: 1920, height: 1080 };
+    const hls = { displayUrl: base + ".jpg", hlsPlaylist: {} };
+    const mp4 = { displayUrl: base + ".jpg", inlinePlaybackUrl: "admitted" };
+    const other = { displayUrl: base.replace("42", "43").replace("Ab-1", "Ab-2") };
+    assert.deepEqual(boundedTimelineMedia([poster, other, hls], 20, "x"), [hls, other]);
+    assert.deepEqual(boundedTimelineMedia([hls, other, mp4, poster], 20, "x"), [mp4, other]);
+    assert.deepEqual(boundedTimelineMedia([poster, mp4], 20, "instagram"), [poster, mp4]);
+  }
+});
+
 test("carousel navigation stops at the first and last slide", () => {
   assert.equal(normalizeTimelineCarouselIndex(-5, 8), 0);
   assert.equal(moveTimelineCarouselIndex(0, -1, 8), 0);

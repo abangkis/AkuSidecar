@@ -1,5 +1,7 @@
 
 
+import { instagramPlaybackEvents } from "./instagram-playback-diagnostics.js";
+
 export function createDiagnosticsUi({
   $, api, getScrollPerformanceTrace, setView
 }) {
@@ -51,8 +53,14 @@ export function createDiagnosticsUi({
     const params = new URLSearchParams();
     if (since) params.set("since", since);
     if (until) params.set("until", until);
-    api("/api/diagnostics/export?" + params.toString(), { method: "GET", responseType: "blob" })
-      .then((blob) => {
+    return api("/api/diagnostics/export?" + params.toString(), { method: "GET", responseType: "blob" })
+      .then(async (blob) => {
+        const playback = instagramPlaybackEvents(since, until);
+        if (playback.length) {
+          const report = JSON.parse(await blob.text());
+          report.instagramPlayback = playback;
+          blob = new Blob([JSON.stringify(report)], { type: "application/json" });
+        }
         const url = window.URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
