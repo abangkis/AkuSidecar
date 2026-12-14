@@ -309,13 +309,13 @@ export function createTimelineActions({
         return;
       }
       state.foregroundRecaptureOffers.delete(entry.id);
-      await refreshTimeline();
+      await refreshTimeline(instagramPlayback ? { preserveScroll: true } : undefined);
       const notice = $("#provider-notice");
       notice.className = "notice notice-complete";
       notice.setAttribute("role", "status");
       if (completed?.outcome === "recovered" && instagramPlayback) {
-        setNoticeText(notice, "Instagram video link updated. Select Play to verify playback.");
-        return;
+        setNoticeText(notice, "Instagram video link updated. If playback does not start, select Play.");
+        return true;
       }
       setNoticeText(notice, completed?.outcome === "recovered"
         ? reason === "playback_error" || reason === "unresolved_video"

@@ -81,7 +81,9 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 
 test("actual UI queues playback_error during a batch and sends one recapture when idle", async () => {
   const f = uiFixture();
-  f.context.queueInlinePlaybackRecovery(f.entry, "instagram", request("ig").playbackUrl);
+  const resumed = [];
+  f.context.queueInlinePlaybackRecovery(f.entry, "instagram", request("ig").playbackUrl,
+    (id, url) => resumed.push([id, url]));
   assert.equal(f.requests.length, 0); assert.match(f.notices[0], /queued/);
   f.state.session = null; f.context.syncRunButtons(); assert.equal(f.requests.length, 0, "Live capture lease still blocks recovery");
   f.state.bootstrap.collectionRuntime.activeLeases = 0; f.context.syncRunButtons(); await settle();
@@ -92,7 +94,8 @@ test("actual UI queues playback_error during a batch and sends one recapture whe
   f.context.syncRunButtons(); assert.equal(f.requests.length, 1);
   f.waits[0]({ outcome: "recovered" }); await settle();
   f.context.syncRunButtons(); assert.equal(f.requests.length, 1);
-  assert.ok(f.notices.some((s) => s.includes("Select Play to verify playback")));
+  assert.ok(f.notices.some((s) => s.includes("Instagram video link updated")));
+  assert.deepEqual(resumed, [["ig", request("ig").playbackUrl]]);
 });
 
 test("actual UI drops obsolete playback evidence before idle and waits for other recapture", async () => {

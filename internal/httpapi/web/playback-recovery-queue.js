@@ -17,7 +17,7 @@ export function createPlaybackRecoveryQueue({ isReady, resolveEntry, recover, ma
       if (recent.length >= instagramAttemptLimit || recent.some(item => item.url === request.playbackUrl)) return false;
     } else if (history.at(-1)?.url === request.playbackUrl) return false;
     if (!pending.has(request.id) && pending.size >= maxEntries) return false;
-    pending.set(request.id, { id: request.id, source: request.source, playbackUrl: request.playbackUrl });
+    pending.set(request.id, { id: request.id, source: request.source, playbackUrl: request.playbackUrl, onRecovered: request.onRecovered });
     return true;
   }
 
@@ -36,7 +36,10 @@ export function createPlaybackRecoveryQueue({ isReady, resolveEntry, recover, ma
         const previous = request.source === "instagram" ? (attempted.get(id) ?? []).slice(1 - instagramAttemptLimit) : [];
         attempted.delete(id);
         attempted.set(id, [...previous, { url: request.playbackUrl, at: now() }]);
-        await recover(entry);
+        const refreshed = await recover(entry);
+        if (refreshed === true && request.source === "instagram") {
+          request.onRecovered?.(id, request.playbackUrl);
+        }
       }
     } finally {
       draining = false;

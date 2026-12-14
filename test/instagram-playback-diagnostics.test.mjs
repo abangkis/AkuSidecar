@@ -109,26 +109,33 @@ test("expiry hint accepts only an unambiguous hexadecimal timestamp at or before
   assert.equal(instagramExpiryHint("bad url", now), false);
 });
 
-test("Play skips the expired CDN URL, retains the native link and verifies only replacement progress", t => {
+function playbackFixture(t, rejectPlay = false) {
   const { window, document, HTMLVideoElement } = globalThis;
   t.after(() => Object.assign(globalThis, { window, document, HTMLVideoElement }));
   globalThis.window = {};
   globalThis.HTMLVideoElement = EventTarget;
   let current;
   const plays = [], assignments = [], queued = [], notices = [];
+  Object.assign(globalThis.window, { innerHeight: 720, innerWidth: 1280 });
   function element(tag) {
     const el = Object.assign(new EventTarget(), {
-      tagName: tag.toUpperCase(), setAttribute() {}, append() {},
+      tagName: tag.toUpperCase(), setAttribute() {},
+      append(child) { if (tag === "div") current = child; },
+      querySelector(selector) { return shell.querySelector(selector); },
+      getBoundingClientRect() { return { width: 300, height: 200, left: 0, top: 0, bottom: 200, right: 300 }; },
       replaceWith(next) { this.isConnected = false; current = next; next.isConnected = true; },
     });
     if (tag === "video") {
       Object.assign(el, { readyState: 0, networkState: 0, pause() {}, removeAttribute() {},
-        play() { plays.push(this); }, played: { length: 0 } });
+        play() {
+          plays.push(this);
+          if (rejectPlay) return Promise.reject(new DOMException("blocked", "NotAllowedError"));
+        }, played: { length: 0 } });
       Object.defineProperty(el, "src", { set(value) { assignments.push(value); } });
     }
     return el;
   }
-  globalThis.document = { createElement: element };
+  globalThis.document = { createElement: element, querySelectorAll: () => [current] };
   const shell = { querySelector: selector => selector.startsWith("video")
     ? current?.tagName === "VIDEO" ? current : null : current };
   const recovery = { enqueue: r => { queued.push(r); return true; }, drain: async () => {} };
@@ -145,10 +152,23 @@ test("Play skips the expired CDN URL, retains the native link and verifies only 
     ui.activateInlineVideo(shell, { source: "instagram", entry, nativePostUrl, playbackUrl });
   };
   const expired = "https://s.cdninstagram.com/clip.mp4?oe=50000000&token=secret";
+  const fresh = "https://s.cdninstagram.com/new.mp4?oe=ffffffff";
+  function render({ id = entry.id, url = fresh, index = 0, outcome = "recovered" } = {}) {
+    const updated = { ...entry, id, evidence: { mediaRecovery: { reason: "playback_error", outcome } } };
+    ui.buildVideoMedia({ inlinePlaybackUrl: url, mediaIndex: index }, "instagram", nativePostUrl, updated);
+    return current;
+  }
+  return { plays, assignments, queued, notices, entry, play, expired, fresh, render, nativePostUrl,
+    get current() { return current; } };
+}
+
+test("Play skips the expired CDN URL, retains the native link and verifies only replacement progress", t => {
+  const f = playbackFixture(t);
+  const { plays, assignments, queued, notices, entry, play, expired, nativePostUrl } = f;
   play(expired);
   assert.deepEqual(assignments, []);
   assert.equal(plays.length, 0);
-  assert.equal(current.href, nativePostUrl);
+  assert.equal(f.current.href, nativePostUrl);
   assert.equal(queued.length, 1);
   assert.equal(queued[0].playbackUrl, expired);
   assert.equal(instagramPlaybackEvents().at(-1).phase, "expired_hint");
@@ -167,8 +187,59 @@ test("Play skips the expired CDN URL, retains the native link and verifies only 
   assert.equal(notices.filter(n => n.includes("verified")).length, 1);
   video.error = { code: 4 };
   video.dispatchEvent(new Event("error"));
-  assert.equal(current.href, nativePostUrl);
+  assert.equal(f.current.href, nativePostUrl);
   assert.equal(instagramPlaybackEvents().at(-1).recoveryPlayback, "failed");
   assert.equal(queued.length, 2);
   assert.doesNotMatch(JSON.stringify(instagramPlaybackEvents()), /secret|https/);
+});
+
+test("one click resumes only the refreshed card and cannot trigger another recovery on error", t => {
+  const f = playbackFixture(t);
+  f.play(f.expired);
+  f.render();
+  const { onRecovered, id, playbackUrl } = f.queued[0];
+  onRecovered(id, playbackUrl);
+  onRecovered(id, playbackUrl);
+  assert.deepEqual(f.assignments, [f.fresh]);
+  assert.equal(f.plays.length, 1);
+  assert.equal(instagramPlaybackEvents().at(-1).automatic, true);
+  const video = f.plays[0];
+  video.error = { code: 4 };
+  video.dispatchEvent(new Event("error"));
+  assert.equal(f.current.href, f.nativePostUrl);
+  assert.equal(f.queued.length, 1);
+});
+
+test("automatic playback respects visibility, current media, replacement and newer clicks", t => {
+  const f = playbackFixture(t);
+  f.play(f.expired);
+  const { onRecovered, id, playbackUrl } = f.queued[0];
+  for (const options of [{ id: "other" }, { index: 1 }, { outcome: "unavailable" },
+    { url: f.expired }, { url: f.expired + "&changed=1" }]) {
+    f.render(options);
+    onRecovered(id, playbackUrl);
+  }
+  f.render();
+  document.hidden = true;
+  onRecovered(id, playbackUrl);
+  document.hidden = false;
+  f.current.getBoundingClientRect = () => ({ width: 120, height: 100, top: 780, bottom: 880 });
+  onRecovered(id, playbackUrl);
+  assert.equal(f.plays.length, 0);
+  f.play("https://s.cdninstagram.com/other.mp4");
+  f.render();
+  onRecovered(id, playbackUrl);
+  assert.equal(f.plays.length, 1);
+});
+
+test("autoplay rejection leaves the video controls available without retrying", async t => {
+  const f = playbackFixture(t, true);
+  f.play(f.expired);
+  f.render();
+  f.queued[0].onRecovered("ig", f.expired);
+  await Promise.resolve();
+  assert.equal(f.current.controls, true);
+  assert.equal(f.queued.length, 1);
+  assert.match(f.notices.at(-1), /Select Play/);
+  assert.equal(instagramPlaybackEvents().at(-1).rejection, "NotAllowedError");
 });

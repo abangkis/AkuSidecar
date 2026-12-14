@@ -19,7 +19,7 @@ export function instagramExpiryHint(url, now = Date.now()) {
   }
 }
 
-export function observeInstagramPlayback(video, recovery, { expired = false, onVerified } = {}) {
+export function observeInstagramPlayback(video, recovery, { expired = false, automatic = false, onVerified } = {}) {
   const attempt = ++sequence;
   const started = performance.now();
   const afterRecovery = recovery?.reason === "playback_error" && recovery.outcome === "recovered";
@@ -27,7 +27,7 @@ export function observeInstagramPlayback(video, recovery, { expired = false, onV
   let failed = false;
   function record(phase, rejection) {
     const row = {
-      at: new Date().toISOString(), attempt, phase, afterRecovery, progressed,
+      at: new Date().toISOString(), attempt, phase, afterRecovery, automatic, progressed,
       elapsedMs: Math.round(performance.now() - started),
       readyState: video.readyState, networkState: video.networkState,
     };

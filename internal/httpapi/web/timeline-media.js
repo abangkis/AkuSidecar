@@ -11,11 +11,35 @@ export function createTimelineMedia({
 }) {
   let inlineVideoVisibilityObserver = null;
   const hlsPlaybackSessions = new WeakMap();
+  // The refresh replaces the entire card. Keep playback details on the new
+  // control only; queued callbacks retain neither the old DOM nor the entry.
+  const instagramPosters = new WeakMap();
+  let playSequence = 0;
+
+  function resumeAfterRefresh(sequence, index) {
+    const deadline = performance.now() + 120_000;
+    return (id, failedUrl) => {
+      if (sequence !== playSequence || performance.now() > deadline || document.hidden) return;
+      for (const control of document.querySelectorAll("button.is-video-poster")) {
+        const next = instagramPosters.get(control);
+        if (next?.entry.id !== id || next.index !== index) continue;
+        const recovery = next.entry.evidence?.mediaRecovery;
+        if (recovery?.reason !== "playback_error" || recovery.outcome !== "recovered"
+          || next.playbackUrl === failedUrl || instagramExpiryHint(next.playbackUrl)) return;
+        const rect = control.getBoundingClientRect();
+        if (!rect.width || !rect.height || rect.bottom <= 0 || rect.top >= window.innerHeight
+          || rect.right <= 0 || rect.left >= window.innerWidth) continue;
+        showNotice("Starting Instagram video…");
+        activateInlineVideo(next.shell, next, true);
+        return;
+      }
+    };
+  }
 
   function buildMedia(values, source, contentKind = "", nativePostUrl = "", entry = null) {
     const media = boundedTimelineMedia((Array.isArray(values) ? values : [])
-      .map((value) => ({
-        ...value,
+      .map((value, mediaIndex) => ({
+        ...value, mediaIndex,
         displayUrl: safeMediaUrl(value.posterUrl || value.url),
         inlinePlaybackUrl: value.playbackMode === "inline"
           ? safePlaybackUrl(value.playbackUrl, source)
@@ -114,6 +138,7 @@ export function createTimelineMedia({
     }
 
     function move(delta) {
+      playSequence++;
       show(moveTimelineCarouselIndex(currentIndex, delta, media.length));
     }
 
@@ -183,6 +208,11 @@ export function createTimelineMedia({
     shell.className = "source-layout-video-shell";
     const hlsPlaylist = value.inlinePlaybackUrl ? null : value.hlsPlaylist;
     const canPlayInline = Boolean(value.inlinePlaybackUrl || hlsPlaylist);
+    const details = {
+      width: value.width, height: value.height, playbackUrl: value.inlinePlaybackUrl,
+      hlsPlaylist, posterUrl: value.displayUrl, alt: value.alt, source, nativePostUrl, entry,
+      index: value.mediaIndex ?? 0,
+    };
     const control = buildVideoPosterControl({
       width: value.width,
       height: value.height,
@@ -190,20 +220,11 @@ export function createTimelineMedia({
       alt: value.alt,
       source,
       nativePostUrl,
-      playInline: canPlayInline
-        ? () => activateInlineVideo(shell, {
-          width: value.width,
-          height: value.height,
-          playbackUrl: value.inlinePlaybackUrl,
-          hlsPlaylist,
-          posterUrl: value.displayUrl,
-          alt: value.alt,
-          source,
-          nativePostUrl,
-          entry,
-        })
-        : null,
+      playInline: canPlayInline ? () => activateInlineVideo(shell, details) : null,
     });
+    if (source === "instagram" && entry?.id && value.inlinePlaybackUrl) {
+      instagramPosters.set(control, { ...details, shell });
+    }
     shell.append(control);
     return shell;
   }
@@ -237,6 +258,7 @@ export function createTimelineMedia({
       control.setAttribute("aria-label", `Play ${sourceLabel(source)} video in AkuBrowser`);
       control.addEventListener("click", playInline);
     } else if (nativePostUrl) {
+      control.addEventListener("click", () => { playSequence++; });
       configureNativePostLink(control, nativePostUrl, source);
       control.setAttribute("aria-label", `Open ${sourceLabel(source)} native post to play video`);
     } else {
@@ -246,10 +268,11 @@ export function createTimelineMedia({
     return control;
   }
 
-  function activateInlineVideo(shell, { playbackUrl, hlsPlaylist, posterUrl, alt, source, nativePostUrl, width, height, entry = null }) {
+  function activateInlineVideo(shell, { playbackUrl, hlsPlaylist, posterUrl, alt, source, nativePostUrl, width, height, entry = null, index = 0 }, automatic = false) {
     if (!shell || shell.querySelector("video.source-layout-inline-video")) return;
     const control = shell.querySelector(".source-layout-media-item");
     if (!control) return;
+    const sequence = ++playSequence;
     const video = document.createElement("video");
     reserveMediaDimensions(video, { width, height });
     video.className = "source-layout-inline-video";
@@ -260,7 +283,7 @@ export function createTimelineMedia({
     const expired = source === "instagram" && !hlsPlaylist && instagramExpiryHint(playbackUrl);
     const reportRejection = source === "instagram"
       ? observeInstagramPlayback(video, entry?.evidence?.mediaRecovery, {
-        expired,
+        expired, automatic,
         onVerified: () => {
           if (shell.querySelector("video.source-layout-inline-video") === video) {
             showNotice("Instagram video playback verified.");
@@ -294,7 +317,12 @@ export function createTimelineMedia({
         source,
         nativePostUrl,
       }));
-      if (!hlsPlaylist) queueInlinePlaybackRecovery(entry, source, playbackUrl);
+      if (automatic) {
+        showNotice("The updated video could not play. Open the native post to watch it.");
+      } else if (!hlsPlaylist) {
+        queueInlinePlaybackRecovery(entry, source, playbackUrl,
+          source === "instagram" ? resumeAfterRefresh(sequence, index) : undefined);
+      }
     };
     video.addEventListener("error", useNativeFallback, { once: true });
 
@@ -336,18 +364,21 @@ export function createTimelineMedia({
       playback.catch(error => {
         reportRejection?.(error);
         if (video.error) useNativeFallback();
+        else if (automatic && video.isConnected && sequence === playSequence) {
+          showNotice("Select Play in the video controls to start playback.");
+        }
       });
     }
   }
 
-  function queueInlinePlaybackRecovery(entry, source, playbackUrl) {
+  function queueInlinePlaybackRecovery(entry, source, playbackUrl, onRecovered) {
     const descriptor = sourceDescriptor(source);
     if (
       descriptor?.playbackRecoveryCapability !== "native_post_recapture" ||
       !entry?.id || !safeSourceUrl(entry.item?.sourceUrl || entry.evidence?.permalink, source) ||
       !safePlaybackUrl(playbackUrl, source)
     ) return;
-    const queued = getPlaybackRecovery().enqueue({ id: entry.id, source, playbackUrl });
+    const queued = getPlaybackRecovery().enqueue({ id: entry.id, source, playbackUrl, onRecovered });
     if (source === "instagram" && !queued) {
       showNotice("Video refresh is pending or limited. Try again later or open the native post.");
     } else if (queued && !playbackRecoveryReady()) {
