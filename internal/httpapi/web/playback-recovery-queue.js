@@ -14,10 +14,22 @@ export function createPlaybackRecoveryQueue({ isReady, resolveEntry, recover, ma
     const history = attempted.get(request.id) ?? [];
     if (request.source === "instagram") {
       const recent = history.filter(item => now() - item.at < instagramWindowMs);
-      if (recent.length >= instagramAttemptLimit || recent.some(item => item.url === request.playbackUrl)) return false;
+      const same = recent.findLast(item => item.url === request.playbackUrl);
+      // Only an explicit Retry can repeat a failed link. It still uses one slot.
+      const duplicate = same && !(request.retry && same.failed);
+      if (recent.length >= instagramAttemptLimit || duplicate) {
+        const blocked = duplicate ? same : recent[0];
+        request.onPhase?.("limited", Math.max(1, blocked.at + instagramWindowMs - now()));
+        return false;
+      }
     } else if (history.at(-1)?.url === request.playbackUrl) return false;
-    if (!pending.has(request.id) && pending.size >= maxEntries) return false;
-    pending.set(request.id, { id: request.id, source: request.source, playbackUrl: request.playbackUrl, onRecovered: request.onRecovered });
+    if (!pending.has(request.id) && pending.size >= maxEntries) {
+      request.onPhase?.("limited", 30_000);
+      return false;
+    }
+    pending.get(request.id)?.onPhase?.("removed");
+    pending.set(request.id, { id: request.id, source: request.source, playbackUrl: request.playbackUrl, onRecovered: request.onRecovered, onPhase: request.onPhase });
+    request.onPhase?.("waiting");
     return true;
   }
 
@@ -30,15 +42,26 @@ export function createPlaybackRecoveryQueue({ isReady, resolveEntry, recover, ma
         const entry = resolveEntry(request);
         pending.delete(id);
         // A refresh may already have replaced the failed URL or removed the post.
-        if (!entry) continue;
+        if (!entry) {
+          request.onPhase?.("removed");
+          continue;
+        }
         if (!attempted.has(id) && attempted.size >= maxEntries) attempted.delete(attempted.keys().next().value);
         // Count only dispatched jobs. A replacement can itself be stale.
         const previous = request.source === "instagram" ? (attempted.get(id) ?? []).slice(1 - instagramAttemptLimit) : [];
         attempted.delete(id);
-        attempted.set(id, [...previous, { url: request.playbackUrl, at: now() }]);
-        const refreshed = await recover(entry);
+        const attempt = { url: request.playbackUrl, at: now() };
+        attempted.set(id, [...previous, attempt]);
+        request.onPhase?.("refreshing");
+        let refreshed;
+        try {
+          refreshed = await recover(entry);
+        } finally {
+          attempt.failed = refreshed !== true;
+          if (attempt.failed) request.onPhase?.("failed");
+        }
         if (refreshed === true && request.source === "instagram") {
-          request.onRecovered?.(id, request.playbackUrl);
+          if (request.onRecovered?.(id, request.playbackUrl) === false) attempt.failed = true;
         }
       }
     } finally {

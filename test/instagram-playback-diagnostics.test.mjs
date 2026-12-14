@@ -120,7 +120,7 @@ function playbackFixture(t, rejectPlay = false) {
   function element(tag) {
     const el = Object.assign(new EventTarget(), {
       tagName: tag.toUpperCase(), setAttribute() {},
-      append(child) { if (tag === "div") current = child; },
+      append(child) { if (this.className === "source-layout-video-shell" && child.className !== "instagram-recovery") current = child; },
       querySelector(selector) { return shell.querySelector(selector); },
       getBoundingClientRect() { return { width: 300, height: 200, left: 0, top: 0, bottom: 200, right: 300 }; },
       replaceWith(next) { this.isConnected = false; current = next; next.isConnected = true; },

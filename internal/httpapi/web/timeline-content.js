@@ -206,6 +206,10 @@ export function createTimelineContent({
       message.textContent = recaptureReason === "unresolved_video"
         ? "Video playback was not captured."
         : "Media was present at the source but unavailable in this captured view.";
+      if (source === "instagram" && evidence.mediaRecovery?.reason === "playback_error"
+        && evidence.mediaRecovery.outcome === "unavailable") {
+        message.textContent = "Video refresh failed. No playable link was found.";
+      }
       unavailable.append(message);
       if (nativePostUrl) {
         unavailable.append(state.foregroundRecaptureOffers.has(entry.id) && state.bootstrap?.collectionRuntime?.effective !== "headless"

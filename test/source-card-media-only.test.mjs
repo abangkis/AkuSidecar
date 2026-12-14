@@ -26,7 +26,9 @@ function renderer() {
     URL, document: { createElement: tag => new Element(tag) },
     SOURCE_TEXT_COLLAPSE_CHARACTERS: 420, SOURCE_TEXT_COLLAPSE_LINES: 6,
     QUOTE_TEXT_COLLAPSE_CHARACTERS: 320, QUOTE_TEXT_COLLAPSE_LINES: 4,
-    sourceDescriptor: source => source === "linkedin"
+    sourceDescriptor: source => source === "instagram"
+      ? { nativeHosts: ["www.instagram.com"], nativePathTokens: ["/p/"], playbackRecoveryCapability: "native_post_recapture" }
+      : source === "linkedin"
       ? { nativeHosts: ["www.linkedin.com"], nativePathTokens: ["/feed/update/", "/posts/"], playbackRecoveryCapability: "native_post_recapture" }
       : { nativeHosts: ["x.com"], nativePathTokens: ["/status/"] },
     sourceIdentity: author => ({ displayName: author }), sourceLabel: () => "X",
@@ -171,4 +173,15 @@ test("empty and unsafe quote media do not create an empty quote card", () => {
   for (const quotedPost of [{}, { text: "", media: [] }, { text: "", media: [{ ...photo, url: "javascript:invalid" }] }]) {
     assert.equal(byClass(render(entry({ text: "Parent caption", quotedPost })), "source-quote-card").length, 0);
   }
+});
+
+test("Instagram recovery without an inline URL keeps Retry and the native post", () => {
+  const url = "https://www.instagram.com/p/demo/";
+  const card = render({ ...entry({ permalink: url, contentKind: "video",
+    media: [{ kind: "video", playbackMode: "native", posterUrl: photo.url }],
+    mediaRecovery: { reason: "playback_error", outcome: "unavailable" },
+  }), source: "instagram" });
+  assert.match(byClass(card, "source-layout-media-unavailable")[0].textContent, /Video refresh failed/);
+  assert.equal(byClass(card, "recapture-button")[0].textContent, "Retry");
+  assert.equal(byClass(card, "is-video-poster")[0].href, url);
 });

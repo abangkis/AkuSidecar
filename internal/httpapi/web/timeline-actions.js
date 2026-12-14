@@ -237,7 +237,10 @@ export function createTimelineActions({
     const button = document.createElement("button");
     button.type = "button";
     button.className = "recapture-button";
-    button.textContent = reason === "unresolved_video" ? "Recapture video" : "Recapture";
+    const recovery = entry.evidence?.mediaRecovery;
+    const retryVideo = (entry.source || entry.item?.source) === "instagram" && reason === "unresolved_video"
+      && recovery?.reason === "playback_error" && recovery.outcome === "unavailable";
+    button.textContent = retryVideo ? "Retry" : reason === "unresolved_video" ? "Recapture video" : "Recapture";
     button.disabled = Boolean(state.session) || state.mediaRecaptureActive || !collectionModeState(state.bootstrap?.collectionRuntime,state.bootstrap?.bridge?.compatible).canCollect;
     button.addEventListener("click", () => recaptureMedia(entry, button, "background", reason));
     return button;
