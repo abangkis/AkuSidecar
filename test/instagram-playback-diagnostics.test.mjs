@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { observeInstagramPlayback, instagramPlaybackEvents } from "../internal/httpapi/web/instagram-playback-diagnostics.js";
+import { instagramExpiryHint, observeInstagramPlayback, instagramPlaybackEvents } from "../internal/httpapi/web/instagram-playback-diagnostics.js";
 import { createDiagnosticsUi } from "../internal/httpapi/web/diagnostics-ui.js";
 import { createTimelineMedia } from "../internal/httpapi/web/timeline-media.js";
 
@@ -96,4 +96,79 @@ test("diagnostics export includes bounded, time-filtered playback records withou
   assert.equal(report.piiRedacted, true);
   assert.equal(report.instagramPlayback.length, 128);
   assert.doesNotMatch(JSON.stringify(report), /private|secret|https/);
+});
+
+test("expiry hint accepts only an unambiguous hexadecimal timestamp at or before Play", () => {
+  const url = "https://s.cdninstagram.com/clip.mp4?";
+  const now = 0x7000000a * 1000;
+  assert.equal(instagramExpiryHint(url + "oe=7000000A", now), true);
+  assert.equal(instagramExpiryHint(url + "oe=7000000a", now - 1), false);
+  for (const query of ["", "oe=", "oe=00000000", "oe=7000000Z", "oe=123", "oe=70000000&oe=80000000"]) {
+    assert.equal(instagramExpiryHint(url + query, now), false);
+  }
+  assert.equal(instagramExpiryHint("bad url", now), false);
+});
+
+test("Play skips the expired CDN URL, retains the native link and verifies only replacement progress", t => {
+  const { window, document, HTMLVideoElement } = globalThis;
+  t.after(() => Object.assign(globalThis, { window, document, HTMLVideoElement }));
+  globalThis.window = {};
+  globalThis.HTMLVideoElement = EventTarget;
+  let current;
+  const plays = [], assignments = [], queued = [], notices = [];
+  function element(tag) {
+    const el = Object.assign(new EventTarget(), {
+      tagName: tag.toUpperCase(), setAttribute() {}, append() {},
+      replaceWith(next) { this.isConnected = false; current = next; next.isConnected = true; },
+    });
+    if (tag === "video") {
+      Object.assign(el, { readyState: 0, networkState: 0, pause() {}, removeAttribute() {},
+        play() { plays.push(this); }, played: { length: 0 } });
+      Object.defineProperty(el, "src", { set(value) { assignments.push(value); } });
+    }
+    return el;
+  }
+  globalThis.document = { createElement: element };
+  const shell = { querySelector: selector => selector.startsWith("video")
+    ? current?.tagName === "VIDEO" ? current : null : current };
+  const recovery = { enqueue: r => { queued.push(r); return true; }, drain: async () => {} };
+  const ui = createTimelineMedia({
+    state: {}, recordUIActivity() {}, sourceLabel: s => s, safeSourceUrl: x => x, safePlaybackUrl: x => x,
+    configureNativePostLink: (a, url) => { a.href = url; },
+    sourceDescriptor: () => ({ playbackRecoveryCapability: "native_post_recapture" }),
+    getPlaybackRecovery: () => recovery, showNotice: s => notices.push(s),
+  });
+  const nativePostUrl = "https://www.instagram.com/p/fixture/";
+  const entry = { id: "ig", item: { sourceUrl: nativePostUrl }, evidence: {} };
+  const play = playbackUrl => {
+    current = element("button");
+    ui.activateInlineVideo(shell, { source: "instagram", entry, nativePostUrl, playbackUrl });
+  };
+  const expired = "https://s.cdninstagram.com/clip.mp4?oe=50000000&token=secret";
+  play(expired);
+  assert.deepEqual(assignments, []);
+  assert.equal(plays.length, 0);
+  assert.equal(current.href, nativePostUrl);
+  assert.equal(queued.length, 1);
+  assert.equal(queued[0].playbackUrl, expired);
+  assert.equal(instagramPlaybackEvents().at(-1).phase, "expired_hint");
+  entry.evidence.mediaRecovery = { reason: "playback_error", outcome: "recovered" };
+  play("https://s.cdninstagram.com/new.mp4?oe=ffffffff");
+  assert.equal(plays.length, 1);
+  const video = plays[0];
+  video.dispatchEvent(new Event("playing"));
+  video.dispatchEvent(new Event("timeupdate"));
+  assert.equal(instagramPlaybackEvents().at(-1).recoveryPlayback, "unverified");
+  assert.ok(!notices.some(n => n.includes("verified")));
+  video.played = { length: 1, start: () => 0, end: () => 0.25 };
+  video.dispatchEvent(new Event("timeupdate"));
+  video.dispatchEvent(new Event("timeupdate"));
+  assert.equal(instagramPlaybackEvents().at(-1).recoveryPlayback, "verified");
+  assert.equal(notices.filter(n => n.includes("verified")).length, 1);
+  video.error = { code: 4 };
+  video.dispatchEvent(new Event("error"));
+  assert.equal(current.href, nativePostUrl);
+  assert.equal(instagramPlaybackEvents().at(-1).recoveryPlayback, "failed");
+  assert.equal(queued.length, 2);
+  assert.doesNotMatch(JSON.stringify(instagramPlaybackEvents()), /secret|https/);
 });

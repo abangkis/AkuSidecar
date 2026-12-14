@@ -284,8 +284,15 @@ export function createTimelineActions({
       button.textContent = captureMode === "foreground" ? "Capturing in foreground..." : "Recapturing...";
     }
     syncRunButtons();
+    const instagramPlayback = reason === "playback_error" && (entry.source || entry.item?.source) === "instagram";
     clearNotice();
     try {
+      if (instagramPlayback) {
+        const notice = $("#provider-notice");
+        notice.className = "notice";
+        notice.setAttribute("role", "status");
+        setNoticeText(notice, "Requesting a new Instagram video link…");
+      }
       const { recapture } = await api(`/api/timeline/${encodeURIComponent(entry.id)}/recapture`, {
         method: "POST",
         // The original missing-media request used body: { captureMode }.
@@ -296,6 +303,7 @@ export function createTimelineActions({
       const completed = transport==='sidecar' ? await waitForMediaRecapture(recapture.id,api) : await dispatchMediaRecapture(recapture.id);
       const bridgeCollector = transport === 'bridge' || recapture?.payload?.captureCollector?.backend === 'bridge';
       if (captureMode === "background" && completed?.outcome !== "recovered" && bridgeCollector) {
+        if (instagramPlayback) clearNotice();
         state.foregroundRecaptureOffers.set(entry.id, reason);
         await refreshTimeline();
         return;
@@ -305,6 +313,10 @@ export function createTimelineActions({
       const notice = $("#provider-notice");
       notice.className = "notice notice-complete";
       notice.setAttribute("role", "status");
+      if (completed?.outcome === "recovered" && instagramPlayback) {
+        setNoticeText(notice, "Instagram video link updated. Select Play to verify playback.");
+        return;
+      }
       setNoticeText(notice, completed?.outcome === "recovered"
         ? reason === "playback_error" || reason === "unresolved_video"
           ? "Playback refreshed from the native post. Select play again."

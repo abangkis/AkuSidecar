@@ -92,7 +92,7 @@ test("actual UI queues playback_error during a batch and sends one recapture whe
   f.context.syncRunButtons(); assert.equal(f.requests.length, 1);
   f.waits[0]({ outcome: "recovered" }); await settle();
   f.context.syncRunButtons(); assert.equal(f.requests.length, 1);
-  assert.ok(f.notices.some((s) => s.includes("Playback refreshed")));
+  assert.ok(f.notices.some((s) => s.includes("Select Play to verify playback")));
 });
 
 test("actual UI drops obsolete playback evidence before idle and waits for other recapture", async () => {
@@ -119,4 +119,28 @@ test("actual UI X playback error uses the existing serial recovery queue", async
   assert.equal(f.requests.length, 1);
   assert.equal(f.requests[0].options.body.reason, "playback_error");
   f.waits[0]({ outcome: "recovered" }); await settle();
+});
+
+test("Instagram bounds changing links per card, with a rolling retry window", async () => {
+  let clock = 0;
+  const calls = [];
+  const queue = createPlaybackRecoveryQueue({
+    now: () => clock, isReady: () => true, resolveEntry: r => r, recover: async r => calls.push(r.id),
+  });
+  const attempt = async (id, url, source = "instagram") => {
+    const accepted = queue.enqueue({ ...request(id, url), source });
+    await queue.drain();
+    return accepted;
+  };
+  assert.equal(await attempt("ig", "a"), true);
+  clock += 1000;
+  assert.equal(await attempt("ig", "b"), true);
+  assert.equal(await attempt("ig", "a"), false);
+  assert.equal(await attempt("ig", "c"), false);
+  assert.equal(await attempt("other", "c"), true);
+  clock = 600000;
+  assert.equal(await attempt("ig", "b"), false);
+  assert.equal(await attempt("ig", "c"), true);
+  assert.deepEqual(calls, ["ig", "ig", "other", "ig"]);
+  for (const url of ["a", "b", "c"]) assert.equal(await attempt("x", url, "x"), true);
 });

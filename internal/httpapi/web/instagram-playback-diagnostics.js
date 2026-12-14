@@ -7,7 +7,19 @@ export function instagramPlaybackEvents(since = "", until = "") {
     .map(row => ({ ...row }));
 }
 
-export function observeInstagramPlayback(video, recovery) {
+// The CDN's oe parameter is a hint, not proof of validity or an HTTP error.
+export function instagramExpiryHint(url, now = Date.now()) {
+  try {
+    const values = new URL(url).searchParams.getAll("oe");
+    if (values.length !== 1 || !/^[a-f0-9]{8}$/i.test(values[0])) return false;
+    const seconds = Number.parseInt(values[0], 16);
+    return seconds > 0 && seconds * 1000 <= now;
+  } catch {
+    return false;
+  }
+}
+
+export function observeInstagramPlayback(video, recovery, { expired = false, onVerified } = {}) {
   const attempt = ++sequence;
   const started = performance.now();
   const afterRecovery = recovery?.reason === "playback_error" && recovery.outcome === "recovered";
@@ -19,13 +31,17 @@ export function observeInstagramPlayback(video, recovery) {
       elapsedMs: Math.round(performance.now() - started),
       readyState: video.readyState, networkState: video.networkState,
     };
+    if (afterRecovery) {
+      row.recoveryPlayback = phase === "expired_hint" ? "expired_hint"
+        : failed ? "failed" : progressed ? "verified" : "unverified";
+    }
     if (rejection) row.rejection = ["NotAllowedError", "NotSupportedError", "AbortError"].includes(rejection)
       ? rejection : "other";
     if (phase === "error") {
       const code = video.error?.code;
       row.mediaError = ["aborted", "network", "decode", "source_not_supported"][code - 1] ?? "unknown";
     }
-    if (phase !== "attempt") {
+    if (phase !== "attempt" && phase !== "expired_hint") {
       // Cross-origin timing may be opaque. Never probe the CDN for a status.
       try {
         const resource = performance.getEntriesByName(video.currentSrc || video.src, "resource")
@@ -37,15 +53,20 @@ export function observeInstagramPlayback(video, recovery) {
     events.push(row);
     if (events.length > 128) events.shift();
   }
+  if (expired) {
+    record("expired_hint");
+    return;
+  }
   record("attempt");
   video.addEventListener("playing", () => {
     if (!failed) record("playing");
   }, { once: true });
   video.addEventListener("timeupdate", () => {
-    if (failed || progressed || video.seeking || !(video.played?.length > 0)) return;
+    if (failed || progressed || video.isConnected === false || video.error || video.seeking || !(video.played?.length > 0)) return;
     if (video.played.end(0) <= video.played.start(0)) return;
     progressed = true;
     record("progress");
+    if (afterRecovery) onVerified?.();
   });
   video.addEventListener("error", () => {
     failed = true;

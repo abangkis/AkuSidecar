@@ -4,7 +4,7 @@ import { reserveMediaDimensions } from "./timeline-media-layout.js";
 import { attachTimelineHls } from "./timeline-hls-player.js";
 import { timelineHlsPlayback } from "./timeline-hls-policies.js";
 import { createTimelineVideoQuality } from "./timeline-video-quality.js";
-import { observeInstagramPlayback } from "./instagram-playback-diagnostics.js";
+import { instagramExpiryHint, observeInstagramPlayback } from "./instagram-playback-diagnostics.js";
 
 export function createTimelineMedia({
   $, configureNativePostLink, getPlaybackRecovery, recordUIActivity, safeMediaUrl, safePlaybackUrl, safeSourceUrl, showNotice, sourceDescriptor, sourceLabel, state
@@ -257,8 +257,16 @@ export function createTimelineMedia({
     video.playsInline = true;
     video.preload = "none";
     video.poster = posterUrl;
+    const expired = source === "instagram" && !hlsPlaylist && instagramExpiryHint(playbackUrl);
     const reportRejection = source === "instagram"
-      ? observeInstagramPlayback(video, entry?.evidence?.mediaRecovery) : null;
+      ? observeInstagramPlayback(video, entry?.evidence?.mediaRecovery, {
+        expired,
+        onVerified: () => {
+          if (shell.querySelector("video.source-layout-inline-video") === video) {
+            showNotice("Instagram video playback verified.");
+          }
+        },
+      }) : null;
     video.setAttribute("aria-label", `${sourceLabel(source)} video`);
     video.addEventListener("play", () => {
       pauseOtherInlineVideos(video);
@@ -291,6 +299,11 @@ export function createTimelineMedia({
     video.addEventListener("error", useNativeFallback, { once: true });
 
     control.replaceWith(video);
+    if (expired) {
+      // Reuse the native link and serial queue without assigning the stale src.
+      useNativeFallback();
+      return;
+    }
     observeInlineVideoVisibility(video);
     // Assigning src only after the explicit click keeps Timeline rendering from
     // creating a passive request to the source video CDN.
@@ -334,7 +347,10 @@ export function createTimelineMedia({
       !entry?.id || !safeSourceUrl(entry.item?.sourceUrl || entry.evidence?.permalink, source) ||
       !safePlaybackUrl(playbackUrl, source)
     ) return;
-    if (getPlaybackRecovery().enqueue({ id: entry.id, source, playbackUrl }) && !playbackRecoveryReady()) {
+    const queued = getPlaybackRecovery().enqueue({ id: entry.id, source, playbackUrl });
+    if (source === "instagram" && !queued) {
+      showNotice("Video refresh is pending or limited. Try again later or open the native post.");
+    } else if (queued && !playbackRecoveryReady()) {
       showNotice("Video refresh queued. It will run when collection is ready.");
     }
     drainPlaybackRecovery();
