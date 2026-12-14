@@ -78,7 +78,7 @@ test("side pane scroll position writes only to pane and toggle, never inherited 
   const writes = [];
   const context = { state: { currentView: "timeline" }, window: { innerHeight: 900, getComputedStyle: () => ({ borderTopLeftRadius: "14px" }) },
     document: { documentElement: {}, querySelector: () => anchor },
-    $: selector => selector === "#timeline-side-pane-toggle" ? toggle : pane,
+    $: selector => selector === "#timeline-side-tabs" ? toggle : pane,
     setInlineStyle: (target, name) => writes.push({ target, name }) };
   vm.runInNewContext(app.slice(app.indexOf("function syncTimelineSidePanePosition()"), app.indexOf("function applyTimelineBatchGap")) + "\nsyncTimelineSidePanePosition()", context);
   assert.equal(writes.length, 5);

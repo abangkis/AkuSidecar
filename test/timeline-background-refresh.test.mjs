@@ -28,7 +28,8 @@ function harness(t, initial = fixture()) {
     }
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this.children = children; }
-    setAttribute() {}
+    setAttribute(key, value) { this[key] = value; }
+    focus() { globalThis.document.activeElement = this; }
     querySelector() { return null; }
     querySelectorAll() { return []; }
     contains() { return false; }
@@ -69,7 +70,7 @@ function harness(t, initial = fixture()) {
     getTimelineScrollIdle: () => ({ wait: async () => {} }),
   });
   return {
-    ui, state, counts, timers, errors, viewport,
+    $, ui, state, counts, timers, errors, viewport,
     cards: () => $("#result-items").children.filter(node => node.dataset.timelineId),
     respond: value => { response = copy(value); }, failBuild: value => { failBuild = value; },
     failFetch: value => { fetchError = value ? Error("Fixture fetch failed") : null; },
@@ -206,4 +207,63 @@ test("failed foreground acquisition resumes pending detection without reviving a
   assert.equal(h.timers.size, 1); assert.equal(await h.ui.applyBackgroundTimelineRefresh(), false);
   h.failFetch(false); h.respond(fixture()); await h.poll();
   assert.equal(h.counts.renders, 1); assert.equal(h.timers.size, 1);
+});
+
+function linkedInAd(id) {
+  return { id, sessionId: "batch-1", source: "linkedin",
+    evidence: { presentation: { adEvidence: { kind: "platform_ad_label", source: "linkedin", label: "Promoted" } } } };
+}
+
+test("LinkedIn Ads partition a selected batch even without AI and preserve organic order", async t => {
+  const batch = fixture();
+  batch.items = Array.from({ length: 24 }, (_, i) => i % 4 === 0 ? linkedInAd(String(i))
+    : { ...linkedInAd(String(i)), evidence: { text: "Promoted", presentation: { promoted: true } } });
+  const h = harness(t, batch);
+  Object.assign(h.state.bootstrap.settings, { aiDetectionEnabled: false, timelineCapacity: 24 });
+  await h.ui.refreshTimeline();
+  assert.deepEqual(h.cards().map(node => node.entry.id), batch.items.filter((_, i) => i % 4).map(item => item.id));
+  assert.equal(h.$("#timeline-ads-count").textContent, "6");
+  assert.equal(h.$("#timeline-side-pane-toggle").classList.contains("hidden"), true);
+  assert.equal(h.$("#timeline-ads-toggle").classList.contains("hidden"), false);
+  h.ui.openTimelineSidePane("ads");
+  assert.deepEqual(h.$("#timeline-side-pane-items").children.map(node => node.entry.id), ["0","4","8","12","16","20"]);
+  h.ui.closeTimelineSidePane();
+  assert.equal(h.$("#timeline-side-pane").classList.contains("hidden"), true);
+  assert.equal(document.activeElement, h.$("#timeline-ads-toggle"));
+});
+
+test("Ads retain AI badges and pending detection without duplicating cards across panes", async t => {
+  const batch = fixture();
+  const aiDetection = { routeToSignals: true, hideEligible: true, pendingDeep: true, badgeLabel: "AI signal" };
+  batch.items = [{ ...linkedInAd("ad"), aiDetection }, { ...batch.items[0], aiDetection: { routeToSignals: true } }];
+  const h = harness(t, batch);
+  await h.ui.refreshTimeline();
+  assert.equal(h.cards().length, 0);
+  assert.equal(h.state.sidePanePending, true);
+  h.ui.openTimelineSidePane("ads");
+  const cards = () => h.$("#timeline-side-pane-items").children;
+  assert.equal(cards().length, 1);
+  assert.equal(cards()[0].entry.aiDetection.badgeLabel, "AI signal");
+  h.ui.closeTimelineSidePane();
+  h.ui.openTimelineSidePane();
+  assert.deepEqual(cards().map(node => node.entry.id), ["post-1"]);
+  h.state.bootstrap.settings.aiDetectionPresentation = "hide";
+  h.ui.renderTimeline(batch.items, batch.latestCheck);
+  assert.equal(h.$("#timeline-side-pane").classList.contains("hidden"), true);
+  h.ui.openTimelineSidePane("ads");
+  assert.deepEqual(cards().map(node => node.entry.id), ["ad"]);
+  h.ui.renderTimeline(batch.items.slice(1), batch.latestCheck);
+  assert.equal(h.$("#timeline-ads-count").textContent, "0");
+  assert.match(cards()[0].textContent, /No LinkedIn ads/);
+});
+
+test("X ads and incomplete or mismatched LinkedIn evidence keep their normal routing", t => {
+  const h = harness(t);
+  const items = Array.from({ length: 5 }, (_, i) => linkedInAd(String(i)));
+  items[0].source = items[0].evidence.presentation.adEvidence.source = "x";
+  items[1].source = "x";
+  items[2].evidence.presentation.adEvidence.source = "x";
+  items[3].evidence.presentation.adEvidence.kind = "unknown";
+  items[4].evidence.presentation.adEvidence.label = " ";
+  assert.deepEqual(h.ui.routeAIDetectedItems(items).inline, items);
 });

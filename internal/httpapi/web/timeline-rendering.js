@@ -85,9 +85,9 @@ export function createTimelineRendering({
     const availableWidth = Math.max(0, rect.left - viewportPadding);
     const paneWidth = Math.min(420, Math.max(280, availableWidth));
     const paneLeft = Math.max(viewportPadding, rect.left - paneWidth);
-    const paneTop = Math.max(minimumTop, attachmentTop);
+    const paneTop = Math.max(minimumTop, Math.min(attachmentTop, window.innerHeight - 240));
     const toggleLeft = Math.max(12, rect.left - 56);
-    const toggle = $("#timeline-side-pane-toggle");
+    const toggle = $("#timeline-side-tabs");
     const toggleHeight = toggle?.getBoundingClientRect().height || 72;
     const toggleHalfHeight = toggleHeight / 2;
     const toggleTop = Math.min(
@@ -327,14 +327,19 @@ export function createTimelineRendering({
   }
 
   function routeAIDetectedItems(items) {
-    if (state.bootstrap?.settings?.aiDetectionEnabled === false) {
-      return { inline: [...items], drawer: [], hidden: [], pending: false };
-    }
+    const enabled = state.bootstrap?.settings?.aiDetectionEnabled !== false;
     const mode = state.bootstrap?.settings?.aiDetectionPresentation || "drawer";
-    const result = { inline: [], drawer: [], hidden: [], pending: false };
+    const result = { inline: [], drawer: [], ads: [], hidden: [], pending: false };
     for (const entry of items) {
-      const detection = entry.aiDetection;
+      const detection = enabled ? entry.aiDetection : null;
       result.pending ||= Boolean(detection?.pendingDeep || detection?.pendingMedia);
+      // Route only after capacity selection. The legacy promoted flag can match body text.
+      const ad = entry.evidence?.presentation?.adEvidence;
+      if (entry.source === "linkedin" && ad?.kind === "platform_ad_label" && ad.source === "linkedin"
+        && typeof ad.label === "string" && ad.label.trim()) {
+        result.ads.push(entry);
+        continue;
+      }
       const seen = state.seenTimelineItems.has(entry.id);
       const explicitAIOverride = detection?.personalPolicy?.applied
         && detection.personalPolicy.verdict === "ai";
@@ -368,7 +373,7 @@ export function createTimelineRendering({
         ? timelineBatches
         : (state.bootstrap?.timelineBatches ?? state.timelineBatches ?? []),
       settings: state.bootstrap?.settings ?? {},
-      routing: Object.fromEntries(["inline", "drawer", "hidden"].map(key => [key, routed[key].map(entry => entry.id)])),
+      routing: Object.fromEntries(["inline", "drawer", "ads", "hidden"].map(key => [key, routed[key].map(entry => entry.id)])),
       preparedBatchCount: state.bootstrap?.autoUpdate?.preparedBatches?.length ?? 0,
       highlightSessionID: highlightSessionID || "",
       controls: {
@@ -413,7 +418,7 @@ export function createTimelineRendering({
     schedulePassiveMediaEnrichment(allItems);
     const routed = routeAIDetectedItems(items);
     items = routed.inline;
-    renderTimelineSidePane(routed.drawer, routed.pending);
+    renderTimelineSidePane(routed.drawer, routed.pending, routed.ads);
     scheduleAIDeepRefresh(routed.pending);
     const container = $("#result-items");
     stopObservingInlineVideoVisibilityWithin(container);
@@ -422,6 +427,7 @@ export function createTimelineRendering({
       const duplicates = latestCheck.duplicateReports ?? 0;
       const parts = [formatTimelineCheckSummary(latestCheck)];
       if (duplicates) parts.push(`${duplicates} duplicate report${duplicates === 1 ? "" : "s"}`);
+      if (routed.ads.length) parts.push(`${routed.ads.length} in Ads`);
       if (routed.drawer.length) parts.push(`${routed.drawer.length} in AI Signals`);
       if (routed.hidden.length) parts.push(`${routed.hidden.length} AI-signal post${routed.hidden.length === 1 ? "" : "s"} hidden`);
       $("#timeline-meta").textContent = `${parts.join(" \u00b7 ")} from the latest check`;
@@ -431,8 +437,8 @@ export function createTimelineRendering({
     $("#finish-stats").textContent = items.length
       ? `Shown: ${items.length} · bounded local evidence · personalized across sources`
       : "Check active sources to establish the finite timeline.";
-    if (items.length || routed.drawer.length || routed.hidden.length) {
-      $("#finish-stats").textContent = `Shown: ${items.length} · ${routed.drawer.length} in side pane · ${routed.hidden.length} hidden · bounded local evidence`;
+    if (items.length || routed.ads.length || routed.drawer.length || routed.hidden.length) {
+      $("#finish-stats").textContent = `Shown: ${items.length} · ${routed.ads.length} in Ads · ${routed.drawer.length} in AI Signals · ${routed.hidden.length} hidden · bounded local evidence`;
     }
     const prepared = state.bootstrap?.autoUpdate?.preparedBatches?.length ?? 0;
     renderTimelineActions();
@@ -443,9 +449,11 @@ export function createTimelineRendering({
       const empty = document.createElement("section");
       empty.className = "finish-line";
       const title = document.createElement("h3");
-      title.textContent = routed.drawer.length || routed.hidden.length ? "No inline updates in this view" : "No retained updates yet";
+      title.textContent = routed.ads.length || routed.drawer.length || routed.hidden.length ? "No inline updates in this view" : "No retained updates yet";
       const detail = document.createElement("p");
-      detail.textContent = routed.drawer.length
+      detail.textContent = routed.ads.length
+        ? "Open Ads to view LinkedIn ads from this Timeline."
+        : routed.drawer.length
         ? "Strong AI-origin signals are available in the AI Signals side pane."
         : routed.hidden.length
           ? "The active high-risk Hide policy removed Deep-confirmed or directly labeled posts from this view."
@@ -579,21 +587,19 @@ export function createTimelineRendering({
     if (state.currentView === "timeline") void refreshCoordinator.request();
   }
 
-  function renderTimelineSidePane(items, pending) {
-    scheduleTimelineSidePanePosition();
+  function renderTimelineSidePane(items, pending, ads) {
     state.sidePaneItems = items;
-    const available = syncTimelineSidePaneVisibility();
+    state.sidePanePending = pending;
+    state.timelineAds = ads;
     $("#timeline-side-pane-count").textContent = String(items.length);
-    $("#timeline-side-pane-detail").textContent = pending
-      ? `${items.length} routed post${items.length === 1 ? "" : "s"} · Deep Detection is still reviewing this Timeline.`
-      : `${items.length} strong-signal post${items.length === 1 ? "" : "s"} routed from the current finite Timeline.`;
-    if (!available) closeTimelineSidePane();
+    $("#timeline-ads-count").textContent = String(ads.length);
+    syncTimelineSidePaneVisibility();
     if (!$("#timeline-side-pane").classList.contains("hidden")) populateTimelineSidePane();
   }
 
-  function timelineSidePaneAvailable() {
-    return state.bootstrap?.settings?.aiDetectionEnabled !== false
-      && state.bootstrap?.settings?.aiDetectionPresentation === "drawer"
+  function timelineSidePaneAvailable(mode = "signals") {
+    const settings = state.bootstrap?.settings;
+    return (mode === "ads" || (settings?.aiDetectionEnabled !== false && settings?.aiDetectionPresentation === "drawer"))
       && state.currentView === "timeline"
       && state.bootstrap?.onboarding?.status === "completed"
       && !state.onboardingEditing
@@ -603,37 +609,58 @@ export function createTimelineRendering({
   }
 
   function syncTimelineSidePaneVisibility() {
-    const available = timelineSidePaneAvailable();
-    const toggle = $("#timeline-side-pane-toggle");
-    toggle.classList.toggle("hidden", !available);
-    toggle.classList.toggle("view-hidden", !available);
-    if (!available) closeTimelineSidePane();
-    return available;
+    $("#timeline-side-pane-toggle").classList.toggle("hidden", !timelineSidePaneAvailable());
+    $("#timeline-ads-toggle").classList.toggle("hidden", !timelineSidePaneAvailable("ads"));
+    if (!timelineSidePaneAvailable(state.sidePaneMode)) closeTimelineSidePane();
+    scheduleTimelineSidePanePosition();
   }
 
-  function openTimelineSidePane() {
-    if (!timelineSidePaneAvailable()) return;
-    $("#timeline-side-pane").classList.remove("hidden");
-    $("#timeline-side-pane-toggle").setAttribute("aria-expanded", "true");
+  function openTimelineSidePane(mode = "signals") {
+    if (!timelineSidePaneAvailable(mode)) return;
+    state.sidePaneMode = mode;
+    const pane = $("#timeline-side-pane");
+    pane.classList.remove("hidden");
+    pane.scrollTop = 0;
+    $("#timeline-side-pane-toggle").setAttribute("aria-expanded", String(mode === "signals"));
+    $("#timeline-ads-toggle").setAttribute("aria-expanded", String(mode === "ads"));
     populateTimelineSidePane();
+    $("#timeline-side-pane-close").focus();
   }
 
   function closeTimelineSidePane() {
-    $("#timeline-side-pane").classList.add("hidden");
+    const pane = $("#timeline-side-pane");
+    if (pane.classList.contains("hidden")) return;
+    pane.classList.add("hidden");
     $("#timeline-side-pane-toggle").setAttribute("aria-expanded", "false");
+    $("#timeline-ads-toggle").setAttribute("aria-expanded", "false");
+    const container = $("#timeline-side-pane-items");
+    stopObservingInlineVideoVisibilityWithin(container);
+    container.replaceChildren();
+    if (timelineSidePaneAvailable(state.sidePaneMode)) {
+      $(state.sidePaneMode === "ads" ? "#timeline-ads-toggle" : "#timeline-side-pane-toggle").focus();
+    }
   }
 
   function populateTimelineSidePane() {
+    const ads = state.sidePaneMode === "ads";
+    const items = ads ? state.timelineAds : state.sidePaneItems;
+    $("#timeline-side-pane-title").textContent = ads ? "Ads" : "AI Signals";
+    $("#timeline-side-pane-detail").textContent = ads
+      ? "Posts labeled as ads by LinkedIn in this Timeline."
+      : state.sidePanePending
+        ? `${items.length} routed post${items.length === 1 ? "" : "s"} · Deep Detection is still reviewing this Timeline.`
+        : `${items.length} strong-signal post${items.length === 1 ? "" : "s"} routed from the current finite Timeline.`;
     const container = $("#timeline-side-pane-items");
+    stopObservingInlineVideoVisibilityWithin(container);
     container.replaceChildren();
-    if (!state.sidePaneItems.length) {
+    if (!items.length) {
       const empty = document.createElement("p");
       empty.className = "timeline-side-pane-empty";
-      empty.textContent = "No strong AI-origin signals are routed here yet.";
+      empty.textContent = ads ? "No LinkedIn ads in this Timeline." : "No strong AI-origin signals are routed here yet.";
       container.append(empty);
       return;
     }
-    for (const entry of state.sidePaneItems) {
+    for (const entry of items) {
       const item = buildTimelineItem(entry, { contentContext: false });
       item.classList.add("timeline-side-pane-card");
       item.dataset.timelineId = entry.id;

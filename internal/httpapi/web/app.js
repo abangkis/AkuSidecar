@@ -195,6 +195,9 @@ const state = {
   pendingSettings: null,
   seenTimelineItems: new Set(),
   sidePaneItems: [],
+  timelineAds: [],
+  sidePaneMode: "signals",
+  sidePanePending: false,
   timelineItems: [],
   timelineReadLaterInFlight: new Set(),
   timelineContentContext: new Map(),
@@ -933,7 +936,8 @@ $("#onboarding-provider-dialog").addEventListener("close", () => {
   state.pendingOnboardingSources = null;
   renderReasoningProviderControl(state.bootstrap?.settings);
 });
-$("#timeline-side-pane-toggle").addEventListener("click", openTimelineSidePane);
+$("#timeline-side-pane-toggle").addEventListener("click", () => openTimelineSidePane("signals"));
+$("#timeline-ads-toggle").addEventListener("click", () => openTimelineSidePane("ads"));
 $("#timeline-side-pane-close").addEventListener("click", closeTimelineSidePane);
 $("#timeline-content-context-close").addEventListener("click", () => closeTimelineContentContextDrawer());
 $("#timeline-content-context-expand").addEventListener("click", () => {
