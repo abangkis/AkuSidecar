@@ -41,7 +41,7 @@ test("live collection lease race does not dispatch a native action", async () =>
   }
 });
 function fixture(runtime, delayed = false) {
-  const handlers = new Map(), messages = [], calls = [];
+  const handlers = new Map(), messages = [], calls = [], traces = [], notices = [];
   let releaseRuntime;
   const status = delayed ? new Promise((resolve) => { releaseRuntime = resolve; }) : Promise.resolve({ collectionRuntime: runtime });
   const window = { setTimeout, clearTimeout,
@@ -51,14 +51,33 @@ function fixture(runtime, delayed = false) {
   const context = { createNativePostRouter, state: { bootstrap: { bridge: { compatible: false } } },
     api: (path) => { calls.push(path); return status; }, window,
     endpoint: "http://127.0.0.1:11122", performance, AbortController,
-    NATIVE_POST_OPEN_TIMEOUT_MS: 35000, logNativePostTrace() {} };
+    NATIVE_POST_OPEN_TIMEOUT_MS: 35000, logNativePostTrace: (_, phase, data) => traces.push({phase, ...data}), showNotice: text => notices.push(text) };
   vm.createContext(context);
   vm.runInContext(app.slice(app.indexOf("const routeNativePost ="), app.indexOf("function setSourceSessionStatus")), context);
-  return { context, calls, messages, releaseRuntime,
+  return { context, calls, messages, releaseRuntime, traces, notices,
     open: () => context.openNativePostInReaderWindow("https://x.com/a/status/1", "x", "broker_" + "a".repeat(32)),
-    reply: (type) => handlers.get("message")({ source: window, origin: context.endpoint,
-      data: { type, requestId: "broker_" + "a".repeat(32), message: "broker rejected" } }) };
+    reply: (type, readerContent) => handlers.get("message")({ source: window, origin: context.endpoint,
+      data: { type, readerContent, requestId: "broker_" + "a".repeat(32), message: "broker rejected" } }) };
 }
+
+test("reader timing distinguishes verified content from foreground alone and an exhausted retry", async () => {
+  for (const state of ["ready", "blank", undefined]) {
+    const f = fixture({ effective: "browser", state: "ready", available: true, activeLeases: 1 });
+    const opened = f.open();
+    await new Promise(setImmediate);
+    f.reply("AKU_BROWSER_NATIVE_POST_OPENED", state && { state, readerMode: "window", attempted: true, waitMs: 4200 });
+    await opened;
+    const terminal = f.traces.at(-1);
+    assert.equal(f.traces.find(t => t.phase === "runtime_checked").collection, "active");
+    assert.equal(terminal.phase, "terminal");
+    assert.equal(terminal.content, state ?? "unobserved");
+    assert.equal(terminal.outcome, state === "ready" ? "ready" : "opened");
+    assert.equal(terminal.collection, "active");
+    assert.equal(terminal.source, "x");
+    assert.equal(terminal.waitMs, state ? 4200 : undefined);
+    assert.equal(f.notices.length, state === "blank" ? 1 : 0);
+  }
+});
 
 for (const effective of ["headless", "browser"]) {
   test(`${effective}: one click dispatches the URL and completes without preparation-only click`, async () => {
@@ -71,6 +90,7 @@ for (const effective of ["headless", "browser"]) {
     assert.equal(f.messages[0].requestId, "broker_" + "a".repeat(32));
     f.reply("AKU_BROWSER_NATIVE_POST_OPENED");
     await opened;
+    assert.equal(f.traces.at(-1).collection, "idle");
   });
 }
 

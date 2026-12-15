@@ -59,6 +59,19 @@ test("reload expires old entries and preserves pre-migration records with a fail
   assert.doesNotThrow(() => diagnostics.record(trace, "click"));
 });
 
+test("reader content metrics retain only bounded, allowlisted observations", () => {
+  const values = new Map();
+  const diagnostics = load({ getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) });
+  const trace = "broker_" + "a".repeat(32);
+  const metrics = { source: "linkedin", collection: "idle", readerMode: "window",
+    content: "ready", outcome: "ready", waitMs: 4600, elapsedMs: 4800, retryAttempted: true };
+  diagnostics.record(trace, "terminal", { ...metrics, url: "private", text: "discard" });
+  diagnostics.record(trace, "terminal", { source: "private", content: "discard", waitMs: -1, collection: "?", readerMode: "?" });
+  const [good, bad] = diagnostics.read();
+  assert.deepEqual({ ...good }, { at: good.at, trace, phase: "terminal", ...metrics });
+  assert.deepEqual({ ...bad }, { at: bad.at, trace, phase: "terminal" });
+});
+
 test("a pressed native-post link remains traceable if no click follows", () => {
   const values = new Map();
   const storage = {

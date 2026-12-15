@@ -114,6 +114,15 @@ test("native post fails visibly without broker readiness or trusted-click correl
   assert.equal(f.messages.length, count, "readiness ends polling");
 });
 
+test("native relay preserves bounded reader content observations", async () => {
+  const readerContent = { state: "ready", readerMode: "window", attempted: true, waitMs: 4500 };
+  const f = fixture({ ok: true, result: { readerContent } });
+  await f.send({ type: "AKU_BROWSER_READER_BROKER_READY" });
+  await f.send({ type: "AKU_BROWSER_OPEN_NATIVE_POST", requestId: "broker_" + "d".repeat(32),
+    source: "x", url: "https://x.com/a/status/1" });
+  assert.deepEqual(f.messages.at(-1).readerContent, readerContent);
+});
+
 test("direct native reader manual foreground result reaches the page", async () => {
   const message = "The post opened in your Native Reader tab. Switch to that window manually.";
   const requestId = "broker_" + "d".repeat(32);

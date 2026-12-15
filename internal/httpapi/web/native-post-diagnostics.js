@@ -9,11 +9,11 @@
     "broker_ready", "broker_unavailable",
     "broker_listener_ready", "broker_startup_error",
     "broker_reload_attempt", "broker_reload_failed",
-    "pointerdown", "click_ignored", "click", "dispatch", "terminal",
+    "pointerdown", "click_ignored", "click", "runtime_checked", "dispatch", "terminal",
     "relay_received", "relay_bootstrap_done", "relay_request_start",
     "relay_request_end", "relay_error", "relay_cancel",
   ]);
-  const outcomes = new Set(["opened", "rejected", "timeout", "bridge_unavailable", "ignored", "cancelled"]);
+  const outcomes = new Set(["ready", "opened", "rejected", "timeout", "bridge_unavailable", "ignored", "cancelled"]);
   const errorKinds = new Set([
     "broker_not_ready", "broker_click_missing", "ui_not_foreground", "broker_busy", "broker_identity",
     "extension_unavailable", "native_host_unavailable", "reader_activation",
@@ -50,6 +50,12 @@
     };
     if (typeof value.gesture === "string" && value.gesture.startsWith("pointer_") && tracePattern.test(value.gesture)) entry.gesture = value.gesture;
     if (outcomes.has(value.outcome)) entry.outcome = value.outcome;
+    if (["linkedin", "x", "instagram", "facebook"].includes(value.source)) entry.source = value.source;
+    if (["active", "idle", "unknown"].includes(value.collection)) entry.collection = value.collection;
+    if (["window", "tab", "reuse"].includes(value.readerMode)) entry.readerMode = value.readerMode;
+    if (["ready", "blank", "unverified", "unobserved", "left", "hidden", "other", "restricted"].includes(value.content)) entry.content = value.content;
+    if (typeof value.retryAttempted === "boolean") entry.retryAttempted = value.retryAttempted;
+    if (Number.isInteger(value.waitMs) && value.waitMs >= 0 && value.waitMs <= 60_000) entry.waitMs = value.waitMs;
     if (errorKinds.has(value.errorKind)) entry.errorKind = value.errorKind;
     if (Number.isInteger(value.status) && value.status >= 100 && value.status <= 599) entry.status = value.status;
     if (Number.isInteger(value.elapsedMs) && value.elapsedMs >= 0 && value.elapsedMs <= 600_000) entry.elapsedMs = value.elapsedMs;

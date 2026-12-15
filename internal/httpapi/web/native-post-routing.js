@@ -3,10 +3,11 @@
 import { developmentReaderPriority } from "./development-reader-priority.js";
 
 export function createNativePostRouter({ readRuntime, openHeadless, openForeground }) {
-  return async function open(request, { signal } = {}) {
+  return async function open(request, { signal, onRuntime } = {}) {
     signal?.throwIfAborted();
     const runtime = await readRuntime();
     signal?.throwIfAborted();
+    onRuntime?.(runtime);
     if (!developmentReaderPriority(runtime, request.source) && !runtime?.nativeReaderOnly && (runtime?.effective === "headless" || runtime?.requested === "headless") &&
         (runtime?.activeLeases > 0 || runtime?.collectionBorrowSource)) {
       throw new Error("Menunggu koleksi selesai. Klik native post lagi setelah koleksi selesai.");

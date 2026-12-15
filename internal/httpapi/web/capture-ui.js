@@ -136,17 +136,19 @@ export function createCaptureUi({
       delete link.dataset.akuReaderRequest;
       setNativePostOpening(true);
       syncNativePostLinks();
-      openNativePostInReaderWindow(href, source, brokerRequestId, gesture).catch(showError).finally(() => {
+      openNativePostInReaderWindow(href, source, brokerRequestId, gesture, state.session).catch(showError).finally(() => {
         setNativePostOpening(false);
         syncNativePostLinks();
       });
     });
   }
 
-  function openNativePostInReaderWindow(url, source, brokerRequestId = null, gesture = null) {
+  function openNativePostInReaderWindow(url, source, brokerRequestId = null, gesture = null, session = null) {
     const requestId = brokerRequestId || `native_post_${Date.now()}_${Math.random().toString(16).slice(2)}`;
     const started = performance.now();
-    logNativePostTrace(requestId, "click", { gesture });
+    const sessionActive = session && !["completed", "partial", "failed", "cancelled"].includes(session.status);
+    let collection = "unknown";
+    logNativePostTrace(requestId, "click", { gesture, source });
     return new Promise((resolve, reject) => {
       let settled = false;
       const routing = new AbortController();
@@ -164,8 +166,15 @@ export function createCaptureUi({
         if (callback === reject && brokerRequestId) {
           cancelNativePostBroker(brokerRequestId, source, url);
         }
+        const content = value?.readerContent;
         logNativePostTrace(requestId, "terminal", {
-          outcome,
+          outcome, source, collection,
+          ...(callback === resolve ? {
+            content: content?.state ?? "unobserved",
+            readerMode: content?.readerMode,
+            retryAttempted: content?.attempted,
+            waitMs: content?.waitMs,
+          } : {}),
           elapsedMs: Math.round(performance.now() - started),
           ...(outcome === "rejected" ? { errorKind: window.akuNativePostDiagnostics?.errorKind(value) ?? "other" } : {}),
         });
@@ -177,7 +186,15 @@ export function createCaptureUi({
           if (event.data.foreground === "manual_required") {
             showNotice(event.data.message || "The post opened in your Native Reader tab, but Windows did not bring that window to the foreground. Switch to the Native Reader window manually.");
           }
-          finish(resolve, event.data, "opened");
+          const content = event.data.readerContent;
+          if (content?.state === "blank") {
+            showNotice(content.attempted
+              ? "The post is still blank after one recovery attempt. Check the Native Reader tab."
+              : "The reader tab is blank. Reload it when you are ready.");
+          } else if (content?.state === "unverified") {
+            showNotice("The reader opened, but post content could not be confirmed.");
+          }
+          finish(resolve, event.data, content?.state === "ready" ? "ready" : "opened");
         } else if (event.data.type === "AKU_BROWSER_NATIVE_POST_OPEN_FAILED") {
           finish(reject, new Error(event.data.message || "AkuBridge could not open the native post."), "rejected");
         }
@@ -189,7 +206,17 @@ export function createCaptureUi({
         requestId,
         source,
         url,
-      }, { signal: routing.signal }).then(() => {
+      }, {
+        signal: routing.signal,
+        onRuntime(runtime) {
+          if (runtime) {
+            collection = sessionActive || runtime.collectionBorrowSource || runtime.activeLeases > 0 ? "active" : "idle";
+            logNativePostTrace(requestId, "runtime_checked", {
+              source, collection, elapsedMs: Math.round(performance.now() - started),
+            });
+          }
+        },
+      }).then(() => {
         if (!settled) {
           logNativePostTrace(requestId, "dispatch");
         }
