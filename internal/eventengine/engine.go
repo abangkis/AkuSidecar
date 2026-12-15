@@ -303,12 +303,20 @@ type triggerSignal struct {
 }
 
 func rankShortlist(candidates []domain.SemanticCandidate, catalog []domain.SemanticEvent, limit int) ([]domain.SemanticEvent, triggerSignal) {
+	if len(candidates) == 0 {
+		return []domain.SemanticEvent{}, triggerSignal{Reason: "historical_shortlist"}
+	}
+	candidateTokens := make([]map[string]bool, len(candidates))
+	for i, candidate := range candidates {
+		candidateTokens[i] = tokens(candidateText(candidate))
+	}
 	ranked := make([]rankedEvent, 0, len(catalog))
 	for _, event := range catalog {
 		best := 0
 		var bestTokens []string
-		for _, candidate := range candidates {
-			shared := intersection(tokens(candidateText(candidate)), tokens(eventText(event)))
+		eventTokens := tokens(eventText(event))
+		for _, candidate := range candidateTokens {
+			shared := intersection(candidate, eventTokens)
 			score := len(shared)
 			if score > best {
 				best = score
@@ -343,13 +351,23 @@ func rankShortlist(candidates []domain.SemanticCandidate, catalog []domain.Seman
 
 func strongestIntraCheckSignal(candidates []domain.SemanticCandidate) triggerSignal {
 	strongest := triggerSignal{Reason: "weak_intra_check_overlap"}
+	if len(candidates) < 2 {
+		return strongest
+	}
+	type features struct {
+		key            string
+		words, anchors map[string]bool
+	}
+	index := make([]features, len(candidates))
+	for i, c := range candidates {
+		index[i] = features{normalizeEventKey(c.EventKey), tokens(candidateText(c)), tokens(candidateAnchorText(c))}
+	}
 	for left := 0; left < len(candidates); left++ {
 		for right := left + 1; right < len(candidates); right++ {
-			leftCandidate, rightCandidate := candidates[left], candidates[right]
-			leftEventKey := normalizeEventKey(leftCandidate.EventKey)
-			rightEventKey := normalizeEventKey(rightCandidate.EventKey)
-			shared := intersection(tokens(candidateText(leftCandidate)), tokens(candidateText(rightCandidate)))
-			anchors := intersection(tokens(candidateAnchorText(leftCandidate)), tokens(candidateAnchorText(rightCandidate)))
+			a, b := index[left], index[right]
+			leftEventKey, rightEventKey := a.key, b.key
+			shared := intersection(a.words, b.words)
+			anchors := intersection(a.anchors, b.anchors)
 			strong := leftEventKey != "" && leftEventKey == rightEventKey
 			reason := "matching_event_key"
 			if !strong {
@@ -585,5 +603,6 @@ func intersection(left, right map[string]bool) []string {
 }
 
 func normalizeEventKey(value string) string {
-	return strings.Join(intersection(tokens(value), tokens(value)), "-")
+	words := tokens(value)
+	return strings.Join(intersection(words, words), "-")
 }
