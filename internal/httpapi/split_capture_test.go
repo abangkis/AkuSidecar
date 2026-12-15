@@ -453,6 +453,19 @@ func TestSplitCapturePreparedWakeIsNotAClaim(t *testing.T) {
 	if err != nil || id != session.Runs[0].ID {
 		t.Fatal(id, err)
 	}
+	command, err := s.engine.ClaimCommand(ctx, id, "fixture-bridge")
+	if err != nil || command == nil || command.ClaimedAt == nil {
+		t.Fatalf("expected normal claim after wake: %v", err)
+	}
+	created, err := time.Parse(time.RFC3339Nano, command.CreatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := time.Parse(time.RFC3339Nano, *command.ClaimedAt)
+	if err != nil || claimed.Before(created) {
+		t.Fatalf("invalid claim time: %v", err)
+	}
+	t.Logf("fixture queue-to-claim (no Chrome) %.3f ms", float64(claimed.Sub(created))/float64(time.Millisecond))
 }
 
 func TestCapturePollDiagnosticCorrelatesClaim(t *testing.T) {
