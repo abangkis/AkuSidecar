@@ -350,7 +350,7 @@ func TestAutomaticSessionRemainsHiddenUntilPreparedBatchIsRevealed(t *testing.T)
 	if len(items) != 0 {
 		t.Fatalf("prepared automatic items leaked into Timeline: %d", len(items))
 	}
-	batches, err := state.PreparedBatches(ctx, settings.PreparedBatchMaxAgeHours)
+	batches, err := state.PreparedBatches(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

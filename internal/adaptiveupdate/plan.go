@@ -45,6 +45,7 @@ type Plan struct {
 	PressureNotBefore     time.Time
 	NextCheckAt           time.Time
 	Eligible              bool
+	WaitingForCadence     bool
 	Reason                string
 }
 
@@ -129,6 +130,7 @@ func BuildPlan(settings domain.Settings, schedule ScheduleState, batches []domai
 		next, due := NextTick(schedule, StandbyCadence, now)
 		plan.NextCheckAt = next
 		if !due {
+			plan.WaitingForCadence = true
 			plan.Reason = "Waiting for the next standby refill opportunity"
 			return plan
 		}
@@ -145,6 +147,7 @@ func BuildPlan(settings domain.Settings, schedule ScheduleState, batches []domai
 	next, due := NextTick(schedule, RefillCadence, now)
 	plan.NextCheckAt = next
 	if !due {
+		plan.WaitingForCadence = true
 		plan.Reason = "Waiting for the next adaptive refill opportunity"
 		return plan
 	}

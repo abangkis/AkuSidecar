@@ -197,25 +197,42 @@ func (s *Store) AutoUpdateScheduleState(ctx context.Context) (AutoUpdateSchedule
 	return value, nil
 }
 
-func (s *Store) PreparedBatches(ctx context.Context, _ int) ([]domain.PreparedBatch, error) {
+// ExpirePreparedBatches advances the queue during scheduling, never during status reads.
+func (s *Store) ExpirePreparedBatches(ctx context.Context) error {
 	now := s.Now().UTC().Format(time.RFC3339Nano)
-	expired, err := s.db.ExecContext(ctx, `UPDATE auto_update_batches SET state='expired' WHERE state='prepared' AND expires_at IS NOT NULL AND expires_at<=?`, now)
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if changed, changedErr := expired.RowsAffected(); changedErr != nil {
-		return nil, changedErr
+	defer tx.Rollback()
+	expired, err := tx.ExecContext(ctx, `UPDATE auto_update_batches SET state='expired' WHERE state='prepared' AND expires_at<=?`, now)
+	if err != nil {
+		return err
+	}
+	if changed, err := expired.RowsAffected(); err != nil {
+		return err
 	} else if changed > 0 {
-		if err := s.recordAutoUpdateQueueVacancy(ctx, now); err != nil {
-			return nil, err
+		if err := recordAutoUpdateQueueVacancy(ctx, tx, now); err != nil {
+			return err
 		}
 	}
+	return tx.Commit()
+}
+
+func (s *Store) PreparedBatchCount(ctx context.Context) (int, error) {
+	var count int
+	err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM auto_update_batches WHERE state='prepared' AND (expires_at IS NULL OR expires_at>?)`, s.Now().UTC().Format(time.RFC3339Nano)).Scan(&count)
+	return count, err
+}
+
+func (s *Store) PreparedBatches(ctx context.Context) ([]domain.PreparedBatch, error) {
+	now := s.Now().UTC().Format(time.RFC3339Nano)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT b.session_id,b.state,b.prepared_at,b.expires_at,COUNT(t.id),COALESCE(MAX(CAST(json_extract(t.assessment_json,'$.urgency') AS REAL)),0) AS urgency
 		FROM auto_update_batches b LEFT JOIN timeline_items t ON t.session_id=b.session_id
-		WHERE b.state='prepared'
+		WHERE b.state='prepared' AND (b.expires_at IS NULL OR b.expires_at>?)
 		GROUP BY b.session_id,b.state,b.prepared_at,b.expires_at
-		ORDER BY b.prepared_at,b.created_at`)
+		ORDER BY b.prepared_at,b.created_at`, now)
 	if err != nil {
 		return nil, err
 	}
@@ -265,10 +282,10 @@ func (s *Store) RevealPreparedBatch(ctx context.Context, sessionID, presentation
 		WHERE session_id=?`, sessionID, presentation, now, sessionID); err != nil {
 		return domain.PreparedBatch{}, err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := recordAutoUpdateQueueVacancy(ctx, tx, now); err != nil {
 		return domain.PreparedBatch{}, err
 	}
-	if err := s.recordAutoUpdateQueueVacancy(ctx, now); err != nil {
+	if err := tx.Commit(); err != nil {
 		return domain.PreparedBatch{}, err
 	}
 	var batch domain.PreparedBatch
@@ -278,8 +295,8 @@ func (s *Store) RevealPreparedBatch(ctx context.Context, sessionID, presentation
 	return batch, nil
 }
 
-func (s *Store) recordAutoUpdateQueueVacancy(ctx context.Context, at string) error {
-	_, err := s.db.ExecContext(ctx, `
+func recordAutoUpdateQueueVacancy(ctx context.Context, tx *sql.Tx, at string) error {
+	_, err := tx.ExecContext(ctx, `
 		INSERT INTO meta(key,value) VALUES('auto_update_queue_vacancy_at',?)
 		ON CONFLICT(key) DO UPDATE SET value=excluded.value`, at)
 	return err
@@ -396,24 +413,6 @@ func (s *Store) EstimatedSessionTokens(ctx context.Context) (int64, error) {
 		return 0, err
 	}
 	return int64(estimate), nil
-}
-
-func (s *Store) LastTerminalSessionAt(ctx context.Context) (string, error) {
-	var value sql.NullString
-	err := s.db.QueryRowContext(ctx, `SELECT MAX(completed_at) FROM sessions WHERE status IN ('completed','partial')`).Scan(&value)
-	return value.String, err
-}
-
-// SessionUpdateTrigger reads the frozen policy without loading runs or Timeline items.
-func (s *Store) SessionUpdateTrigger(ctx context.Context, sessionID string) (domain.UpdateTrigger, error) {
-	var raw sql.NullString
-	if err := s.db.QueryRowContext(ctx, `SELECT coverage_json FROM sessions WHERE id=?`, sessionID).Scan(&raw); err != nil {
-		return "", err
-	}
-	var coverage map[string]any
-	decodeJSON(raw.String, &coverage)
-	policy, _, err := s.SessionPolicy(ctx, sessionID, coverage)
-	return policy.Trigger, err
 }
 
 func (s *Store) SessionPolicy(ctx context.Context, sessionID string, coverage map[string]any) (domain.UpdatePolicy, string, error) {

@@ -62,7 +62,7 @@ func (e *Engine) AutoUpdateStatus(ctx context.Context) (domain.AutoUpdateStatus,
 	if err != nil {
 		return domain.AutoUpdateStatus{}, err
 	}
-	batches, err := e.store.PreparedBatches(ctx, settings.PreparedBatchMaxAgeHours)
+	batches, err := e.store.PreparedBatches(ctx)
 	if err != nil {
 		return domain.AutoUpdateStatus{}, err
 	}
@@ -253,6 +253,9 @@ func (e *Engine) startAutoUpdate(ctx context.Context, force bool) (session domai
 }
 
 func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptive bool) (session domain.Session, resultErr error) {
+	if err := e.store.ExpirePreparedBatches(ctx); err != nil {
+		return domain.Session{}, err
+	}
 	settings, err := e.store.GetSettings(ctx)
 	if err != nil || !settings.AutoUpdateEnabled {
 		if err == nil {
@@ -272,7 +275,7 @@ func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptiv
 		if err != nil {
 			return domain.Session{}, err
 		}
-		batches, batchErr := e.store.PreparedBatches(ctx, settings.PreparedBatchMaxAgeHours)
+		batches, batchErr := e.store.PreparedBatches(ctx)
 		if batchErr != nil {
 			return domain.Session{}, batchErr
 		}
@@ -310,7 +313,7 @@ func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptiv
 		cadence := scheduledAutoUpdateCadence(settings)
 		adaptivePlanned := false
 		if settings.AutoUpdateMode == "adaptive" {
-			batches, batchesErr := e.store.PreparedBatches(ctx, settings.PreparedBatchMaxAgeHours)
+			batches, batchesErr := e.store.PreparedBatches(ctx)
 			if batchesErr != nil {
 				return domain.Session{}, batchesErr
 			}
@@ -373,8 +376,8 @@ func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptiv
 		}
 		return domain.Session{}, errors.New("complete first-run calibration before starting Auto Update")
 	}
-	batches, err := e.store.PreparedBatches(ctx, settings.PreparedBatchMaxAgeHours)
-	if err != nil || len(batches) >= settings.PreparedBatchLimit {
+	count, err := e.store.PreparedBatchCount(ctx)
+	if err != nil || count >= settings.PreparedBatchLimit {
 		if err == nil {
 			err = errors.New("prepared batch limit reached")
 		}
@@ -411,7 +414,7 @@ func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptiv
 }
 
 func adaptiveRetryCanBypassCadence(plan adaptiveupdate.Plan) bool {
-	return plan.Eligible || plan.Reason == "Waiting for the next standby refill opportunity" || plan.Reason == "Waiting for the next adaptive refill opportunity"
+	return plan.Eligible || plan.WaitingForCadence
 }
 
 func scheduledAutoUpdateCadence(settings domain.Settings) autoUpdateCadence {

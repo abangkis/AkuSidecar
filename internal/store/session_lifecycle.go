@@ -118,39 +118,59 @@ func (s *Store) AdvanceSession(ctx context.Context, sessionID string) (*domain.R
 // and knowledge continuity have committed. Until this method succeeds, a new
 // update remains blocked by the still-active session.
 func (s *Store) FinalizeSession(ctx context.Context, sessionID string) error {
-	runs, err := s.listRuns(ctx, sessionID)
+	settings, err := s.GetSettings(ctx)
 	if err != nil {
 		return err
 	}
-	now := s.Now().UTC().Format(time.RFC3339Nano)
-	completed := 0
-	failed := 0
-	for _, run := range runs {
-		switch run.Status {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var current string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM sessions WHERE id=?`, sessionID).Scan(&current); err != nil {
+		return err
+	}
+	if current == "cancelled" {
+		return nil
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id,status FROM runs WHERE session_id=?`, sessionID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	completed, failed := 0, 0
+	for rows.Next() {
+		var id, state string
+		if err := rows.Scan(&id, &state); err != nil {
+			return err
+		}
+		switch state {
 		case "completed":
 			completed++
 		case "failed", "cancelled":
 			failed++
 		default:
-			return fmt.Errorf("session %s cannot finalize while run %s is %s", sessionID, run.ID, run.Status)
+			return fmt.Errorf("session %s cannot finalize while run %s is %s", sessionID, id, state)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	now := s.Now().UTC().Format(time.RFC3339Nano)
 	status := "failed"
-	if completed == len(runs) {
+	if failed == 0 {
 		status = "completed"
 	} else if completed > 0 {
 		status = "partial"
 	}
-	if _, err = s.db.ExecContext(ctx, `UPDATE sessions SET status=?,active_source=NULL,completed_at=? WHERE id=?`, status, now, sessionID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE sessions SET status=?,active_source=NULL,completed_at=? WHERE id=?`, status, now, sessionID); err != nil {
 		return err
-	}
-	settings, settingsErr := s.GetSettings(ctx)
-	if settingsErr != nil {
-		return settingsErr
 	}
 	freshHours := settings.PreparedBatchMaxAgeHours
 	var highestUrgency float64
-	if urgencyErr := s.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(CAST(json_extract(assessment_json,'$.urgency') AS REAL)),0) FROM timeline_items WHERE session_id=?`, sessionID).Scan(&highestUrgency); urgencyErr != nil {
+	if urgencyErr := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(CAST(json_extract(assessment_json,'$.urgency') AS REAL)),0) FROM timeline_items WHERE session_id=?`, sessionID).Scan(&highestUrgency); urgencyErr != nil {
 		return urgencyErr
 	}
 	switch {
@@ -162,10 +182,10 @@ func (s *Store) FinalizeSession(ctx context.Context, sessionID string) error {
 		freshHours = 12
 	}
 	expiresAt := s.Now().UTC().Add(time.Duration(freshHours) * time.Hour).Format(time.RFC3339Nano)
-	if _, err = s.db.ExecContext(ctx, `UPDATE auto_update_batches SET state=CASE WHEN EXISTS (SELECT 1 FROM timeline_items t WHERE t.session_id=?) THEN 'prepared' ELSE 'expired' END,prepared_at=?,expires_at=? WHERE session_id=? AND state='preparing'`, sessionID, now, expiresAt, sessionID); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE auto_update_batches SET state=CASE WHEN EXISTS (SELECT 1 FROM timeline_items t WHERE t.session_id=?) THEN 'prepared' ELSE 'expired' END,prepared_at=?,expires_at=? WHERE session_id=? AND state='preparing'`, sessionID, now, expiresAt, sessionID); err != nil {
 		return err
 	}
-	if _, err = s.db.ExecContext(ctx, `
+	if _, err = tx.ExecContext(ctx, `
 		UPDATE timeline_items
 		SET origin_status=?,presentation=COALESCE(NULLIF(presentation,''),'prepend'),presented_at=COALESCE(NULLIF(presented_at,''),?),batch_state='visible'
 		WHERE session_id=? AND NOT EXISTS (
@@ -173,7 +193,7 @@ func (s *Store) FinalizeSession(ctx context.Context, sessionID string) error {
 		)`, status, now, sessionID, sessionID); err != nil {
 		return err
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (s *Store) CancelSession(ctx context.Context, id string) error {
@@ -201,6 +221,10 @@ func (s *Store) CancelSession(ctx context.Context, id string) error {
 		}
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE sessions SET status='cancelled',active_source=NULL,completed_at=? WHERE id=? AND status IN ('queued','running')`, now, id); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE auto_update_batches SET state='expired'
+		WHERE session_id=? AND state='preparing' AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND status='cancelled')`, id, id); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='cancelled',stage='cancelled',completed_at=? WHERE session_id=? AND status IN ('queued','waiting_for_bridge','reasoning')`, now, id); err != nil {
