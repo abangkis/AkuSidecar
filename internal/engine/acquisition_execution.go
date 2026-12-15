@@ -59,21 +59,8 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 			if payloadErr != nil {
 				return false, payloadErr
 			}
-			if _, err = e.store.QueueFollowUp(ctx, runID, payload); err != nil {
-				return false, err
-			}
-			receipt := map[string]any{
-				"mode":                  decision.Mode,
-				"decision":              string(decision.Action),
-				"reason":                decision.Reason,
-				"followUpQueued":        true,
-				"followUpNewCandidates": 0,
-			}
-			merged.Coverage["acquisitionPlanning"] = receipt
-			if err := e.store.SetRunCoverageField(ctx, runID, "acquisitionPlanning", receipt); err != nil {
-				return false, fmt.Errorf("save local X acquisition planning receipt: %w", err)
-			}
-			return true, nil
+			receipt := map[string]any{"mode": decision.Mode, "decision": string(decision.Action), "reason": decision.Reason, "followUpNewCandidates": 0}
+			return e.queuePlannedFollowUp(ctx, session, run, merged, settings, payload, receipt)
 		case acquisition.ConsultModel:
 			if err := e.store.SetRunPipelineStage(ctx, runID, "acquisition_planning"); err != nil {
 				return false, err
@@ -117,17 +104,11 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 				if payloadErr != nil {
 					return false, payloadErr
 				}
-				if _, err = e.store.QueueFollowUp(ctx, runID, payload); err != nil {
-					return false, err
-				}
-				receipt["followUpQueued"] = true
+				return e.queuePlannedFollowUp(ctx, session, run, merged, settings, payload, receipt)
 			}
 			merged.Coverage["acquisitionPlanning"] = receipt
 			if err := e.store.SetRunCoverageField(ctx, runID, "acquisitionPlanning", receipt); err != nil {
 				return false, fmt.Errorf("save model acquisition planning receipt: %w", err)
-			}
-			if receipt["followUpQueued"] == true {
-				return true, nil
 			}
 		}
 	}

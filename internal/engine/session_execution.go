@@ -237,7 +237,7 @@ func (e *Engine) process(ctx context.Context, runID string, allowPlanning bool) 
 	}
 	merged := mergeObservations(observations)
 	var promoted map[string]string
-	if len(observations) > 1 && observations[0].Coverage["adapterFrame"] != nil {
+	if len(observations) > 1 && (run.Source == domain.SourceX || observations[0].Coverage["adapterFrame"] != nil) {
 		promoted = deliveryPromotions(observations[0], merged)
 	}
 	mergeDurableRunCoverage(merged.Coverage, run.Coverage)

@@ -3,8 +3,41 @@
 This is the offline design for scheduled feed collection. See the separate
 [Sidecar shadow observer](capture-budget-shadow.md) for the measurement implementation.
 The LinkedIn Bridge pilot enforces claim admission and incremental evaluation.
-Other adapters remain on the existing capture path. The terminal shadow
-receipt still compares both allocation profiles.
+Prepared X Bridge follow-ups also use incremental evaluation and admission.
+The terminal shadow receipt still compares both allocation profiles.
+
+## Prepared X follow-ups and pacing
+
+For a budgeted prepared X feed run, either local or model planning can request
+a continuation. Sidecar queues it with a durable pending evaluation, then
+evaluates eligible first-round evidence while the browser waits. Final
+selection still waits for both paths. A failed capture keeps the first result.
+Duplicate evidence is not evaluated again. A nonempty eligible delta can add
+one AI call. A failed or interrupted prefix fails closed until explicit retry.
+Visible, targeted, daily and non-Bridge X capture paths retain their previous
+behavior. The X wire format does not use LinkedIn v2 frames.
+
+Before queuing progressive X or LinkedIn follow-ups, Sidecar projects the
+earliest claim from the source pacing policy, including deterministic jitter
+and temporary backoff. The planning receipt records spacingWaitMs and
+minimumCaptureMs. Waiting consumes elapsed time only. Projection reserves
+nothing and an active peer's final cost remains unknown until claim.
+Insufficient time ends planning with insufficient_capture_window.
+
+The X minimum is the larger of five seconds and the configured continuation
+and scroll settles plus one second. Two baseline captures took about 4.3 s.
+LinkedIn keeps its adaptive recovery with a one-second minimum. At claim
+the protected budget is recalculated. X receives a reduced captureTimeoutMs
+when necessary. This is a soft browser bound. X does not enforce a per-key
+frame limit, and concurrent AI usage may still be outstanding at claim.
+Drain in-flight work before rollback.
+
+On 2026-12-15 between 00:00 and 18:32 Jakarta time, 6 of 13 historical
+prepared X continuations added zero candidates. For those six, the mean
+of min(evaluation duration, queue wait + follow-up capture) was 11.46 s.
+This estimates possible overlap under the old workload. It does not measure
+batch speedup. Compare claim times, progressiveDelivery counts, evaluation
+usage and final item counts on matched runs after activation.
 
 ## LinkedIn Bridge pilot
 

@@ -98,7 +98,7 @@ func deliveryPromotions(first, merged domain.Observation) map[string]string {
 }
 
 func (e *Engine) evaluateDelivery(ctx context.Context, run domain.Run, merged domain.Observation, settings domain.Settings, promoted map[string]string) (domain.ReasoningResult, error) {
-	if run.Source != domain.SourceLinkedIn {
+	if run.Source != domain.SourceLinkedIn && run.Source != domain.SourceX {
 		return e.analyzeCandidates(ctx, run, merged, settings)
 	}
 	result, found, err := e.store.ProgressiveEvaluation(ctx, run.ID)

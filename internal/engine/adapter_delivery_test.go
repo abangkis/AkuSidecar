@@ -45,13 +45,17 @@ func (p *deliveryProbe) Analyze(ctx context.Context, run domain.Run, obs domain.
 }
 func deliveryFixture(t *testing.T, enabled, fail bool) (*Engine, *deliveryProbe, domain.Session, *domain.BridgeCommand) {
 	t.Helper()
+	return sourceDeliveryFixture(t, domain.SourceLinkedIn, enabled, fail, config.CaptureBehaviorConfig{}, &deliveryClock{})
+}
+func sourceDeliveryFixture(t *testing.T, source domain.Source, enabled, fail bool, behavior config.CaptureBehaviorConfig, clock store.Clock) (*Engine, *deliveryProbe, domain.Session, *domain.BridgeCommand) {
+	t.Helper()
 	ctx := context.Background()
 	p := &deliveryProbe{calls: make(chan []string, 5), release: make(chan struct{}), fail: fail}
 	settings := domain.DefaultSettings("expanded", "quiet", "guarded_live", true)
-	settings.ActiveSources = []domain.Source{domain.SourceLinkedIn}
+	settings.ActiveSources = []domain.Source{source}
 	settings.CalibrationEnabled = false
 	settings.AutoUpdateEnabled = true
-	state, err := store.Open(filepath.Join(t.TempDir(), "sidecar.db"), settings)
+	state, err := store.OpenWithClock(filepath.Join(t.TempDir(), "sidecar.db"), settings, clock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +63,7 @@ func deliveryFixture(t *testing.T, enabled, fail bool) (*Engine, *deliveryProbe,
 	if _, err = state.CompleteOnboarding(ctx, settings.ActiveSources); err != nil {
 		t.Fatal(err)
 	}
-	e := New(state, p, config.Config{Capture: config.CaptureConfig{MaxAcquisitionRounds: 2, LinkedInProgressiveV2: enabled}}, log.New(io.Discard, "", 0))
+	e := New(state, p, config.Config{Capture: config.CaptureConfig{MaxAcquisitionRounds: 2, LinkedInProgressiveV2: enabled, Behavior: behavior}}, log.New(io.Discard, "", 0))
 	t.Cleanup(func() {
 		e.Shutdown()
 		if !e.WaitForIdle(3 * time.Second) {

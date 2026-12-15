@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/acquisition"
 	"github.com/abangkis/AkuSidecar/internal/capturebudget"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/store"
 )
 
 type adapterGrant struct {
@@ -98,8 +100,8 @@ func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, first, me
 		receipt["reason"] = "continuation_unavailable"
 	}
 	merged.Coverage["acquisitionPlanning"] = receipt
-	if err := e.store.SetRunCoverageField(ctx, run.ID, "acquisitionPlanning", receipt); err != nil || !proceed {
-		return false, err
+	if !proceed {
+		return false, e.store.SetRunCoverageField(ctx, run.ID, "acquisitionPlanning", receipt)
 	}
 	payload, err := e.ownedCapturePayload(run, run.SessionID, settings, 2, cursor, "adapter_progress")
 	if err != nil {
@@ -122,6 +124,51 @@ func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, first, me
 		}
 	}
 	payload["adapterDelivery"] = map[string]any{"seq": 2, "usedMs": *frame.Browser, "usedKeys": used, "final": true, "priorIdentities": prior}
+	return e.queueProgressive(ctx, run, merged, settings, payload, receipt, eligible)
+}
+
+func (e *Engine) queuePlannedFollowUp(ctx context.Context, session domain.Session, run domain.Run, merged domain.Observation, settings domain.Settings, payload, receipt map[string]any) (bool, error) {
+	route, err := store.CaptureCollector(payload)
+	if err != nil {
+		return false, err
+	}
+	progressive := run.Source == domain.SourceX && session.Delivery == domain.UpdateDeliveryPrepared && route == "bridge" && session.Coverage["captureBudgetStart"] != nil
+	if !progressive {
+		if _, err = e.store.QueueFollowUp(ctx, run.ID, payload); err != nil {
+			return false, err
+		}
+	} else {
+		eligible := acquisition.CandidateCount(merged)
+		receipt["initialEligibleKeys"] = eligible
+		return e.queueProgressive(ctx, run, merged, settings, payload, receipt, eligible)
+	}
+	receipt["followUpQueued"] = true
+	merged.Coverage["acquisitionPlanning"] = receipt
+	if err = e.store.SetRunCoverageField(ctx, run.ID, "acquisitionPlanning", receipt); err != nil {
+		if receipt["mode"] == "model" {
+			return false, fmt.Errorf("save model acquisition planning receipt: %w", err)
+		}
+		return false, fmt.Errorf("save local X acquisition planning receipt: %w", err)
+	}
+	return true, nil
+}
+
+func (e *Engine) queueProgressive(ctx context.Context, run domain.Run, merged domain.Observation, settings domain.Settings, payload, receipt map[string]any, eligible int) (bool, error) {
+	window, err := e.store.FollowUpWindow(ctx, run.ID, run.Source, e.capturePacingPolicy(), payload)
+	if err != nil {
+		return false, err
+	}
+	receipt["spacingWaitMs"] = window.WaitMS
+	receipt["minimumCaptureMs"] = window.MinimumMS
+	receipt["followUpQueued"] = window.Stop == ""
+	if window.Stop != "" {
+		receipt["decision"] = "finish"
+		receipt["reason"] = window.Stop
+	}
+	merged.Coverage["acquisitionPlanning"] = receipt
+	if err = e.store.SetRunCoverageField(ctx, run.ID, "acquisitionPlanning", receipt); err != nil || window.Stop != "" {
+		return false, err
+	}
 	if _, err = e.store.QueueAdapterFollowUp(ctx, run.ID, payload, eligible > 0); err != nil {
 		return false, err
 	}

@@ -60,17 +60,14 @@ func (s *Store) StartRun(ctx context.Context, runID string, payload map[string]a
 }
 
 func (s *Store) QueueFollowUp(ctx context.Context, runID string, payload map[string]any) (domain.BridgeCommand, error) {
-	return s.queueFollowUp(ctx, runID, payload, true)
+	return s.queueFollowUp(ctx, runID, payload, false, true)
 }
 
 func (s *Store) QueueAdapterFollowUp(ctx context.Context, runID string, payload map[string]any, evaluatePrefix bool) (domain.BridgeCommand, error) {
-	if payload["adapterGrant"] == nil {
-		return domain.BridgeCommand{}, errors.New("missing adapter grant")
-	}
-	return s.queueFollowUp(ctx, runID, payload, evaluatePrefix)
+	return s.queueFollowUp(ctx, runID, payload, true, evaluatePrefix)
 }
 
-func (s *Store) queueFollowUp(ctx context.Context, runID string, payload map[string]any, evaluatePrefix bool) (domain.BridgeCommand, error) {
+func (s *Store) queueFollowUp(ctx context.Context, runID string, payload map[string]any, progressive, evaluatePrefix bool) (domain.BridgeCommand, error) {
 	command := domain.BridgeCommand{ID: domain.NewID("command"), RunID: runID, Type: "collect_visible", Status: "queued", Payload: payload, CreatedAt: domain.Now()}
 	raw, _ := json.Marshal(payload)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -85,12 +82,20 @@ func (s *Store) queueFollowUp(ctx context.Context, runID string, payload map[str
 	if err := requireSourceCaptureAllowed(ctx, tx, source); err != nil {
 		return domain.BridgeCommand{}, err
 	}
+	if progressive && source == domain.SourceX {
+		route, routeErr := CaptureCollector(payload)
+		if routeErr != nil || route != "bridge" || integerValue(payload["acquisitionRound"]) != 2 || payload["adapterGrant"] != nil {
+			return domain.BridgeCommand{}, errors.New("invalid progressive X follow-up")
+		}
+	} else if progressive && payload["adapterGrant"] == nil {
+		return domain.BridgeCommand{}, errors.New("missing adapter grant")
+	}
 	updated, err := tx.ExecContext(ctx, `UPDATE runs SET status='waiting_for_bridge',stage='follow_up_capture' WHERE id=? AND status='reasoning'`, runID)
 	if err == nil {
 		if n, countErr := updated.RowsAffected(); countErr != nil || n != 1 {
 			return domain.BridgeCommand{}, errors.New("run no longer eligible for follow-up")
 		}
-		if payload["adapterGrant"] != nil {
+		if progressive {
 			// NULL means interrupted or pending. An intentionally empty prefix is
 			// complete at queue time, even if the process stops before the next claim.
 			var result any
@@ -207,7 +212,13 @@ func (s *Store) ClaimCommandWithDecision(ctx context.Context, runID, bridgeID, c
 	if err != nil || !decision.Allowed {
 		return nil, decision, err
 	}
-	if command.Payload["adapterGrant"] != nil {
+	var progressiveX bool
+	if captureSource == domain.SourceX && route == "bridge" && integerValue(command.Payload["acquisitionRound"]) == 2 {
+		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM progressive_evaluations WHERE run_id=?)", runID).Scan(&progressiveX); err != nil {
+			return nil, batchbehavior.Decision{}, err
+		}
+	}
+	if command.Payload["adapterGrant"] != nil || progressiveX {
 		reason, err := admitAdapter(ctx, tx, &command, captureSource, s.Now())
 		if err != nil {
 			return nil, batchbehavior.Decision{}, err
