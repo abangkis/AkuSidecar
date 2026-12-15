@@ -161,6 +161,7 @@
     "visibility": "quiet",
     "openMissingSource": true,
     "maxAcquisitionRounds": 2,
+    "linkedInProgressiveV2": true,
     "behavior": {
       "enabled": true,
       "minCaptureIntervalMs": 8000,
