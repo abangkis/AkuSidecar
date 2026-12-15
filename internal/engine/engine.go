@@ -46,6 +46,7 @@ var expectedBridgeActions = []string{
 }
 
 type Engine struct {
+	bridgeWake                               chan struct{}
 	nativeDerivationHold                     *activationguard.Guard
 	store                                    *store.Store
 	provider                                 reasoning.Provider
@@ -109,7 +110,7 @@ func New(state *store.Store, provider reasoning.Provider, cfg config.Config, log
 	if len(eventEngines) > 0 {
 		events = eventEngines[0]
 	}
-	return &Engine{store: state, provider: provider, config: cfg, epoch: domain.NewID("epoch"), work: newEngineWorkState(), bridgeOrigins: map[string]time.Time{}, logger: logger, reloads: NewReloadActions(15 * time.Second), events: events, scheduler: newAutoUpdateLifecycle()}
+	return &Engine{bridgeWake: make(chan struct{}, 1), store: state, provider: provider, config: cfg, epoch: domain.NewID("epoch"), work: newEngineWorkState(), bridgeOrigins: map[string]time.Time{}, logger: logger, reloads: NewReloadActions(15 * time.Second), events: events, scheduler: newAutoUpdateLifecycle()}
 }
 func (e *Engine) SetLivingTopicsResolver(value livingtopics.Resolver) { e.topics = value }
 func (e *Engine) Epoch() string                                       { return e.epoch }

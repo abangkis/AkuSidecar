@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/abangkis/AkuSidecar/internal/acquisition"
+	"github.com/abangkis/AkuSidecar/internal/collection"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -141,8 +142,25 @@ func (e *Engine) startNextLocked(ctx context.Context, sessionID string) (*domain
 	if _, err = e.store.StartRun(ctx, run.ID, payload); err != nil {
 		return nil, err
 	}
+	e.notifyPreparedBridge(session, *run, payload)
 	started, err := e.store.GetRun(ctx, run.ID)
 	return &started, err
+}
+
+// BridgeWake only hints that a pending check may be useful. No command or
+// authority is transferred. The normal poll still handles missed hints.
+func (e *Engine) BridgeWake() <-chan struct{} { return e.bridgeWake }
+
+func (e *Engine) notifyPreparedBridge(session domain.Session, run domain.Run, payload map[string]any) {
+	stamp, _ := payload["captureCollector"].(map[string]any)
+	if session.Delivery != domain.UpdateDeliveryPrepared || len(session.Runs) == 0 ||
+		session.Runs[0].ID != run.ID || stamp["backend"] != collection.BackendBridge {
+		return
+	}
+	select {
+	case e.bridgeWake <- struct{}{}:
+	default:
+	}
 }
 
 // afterAcceptedObservation schedules work after persistence has been confirmed.

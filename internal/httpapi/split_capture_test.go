@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"io"
@@ -409,6 +410,48 @@ func TestSplitCaptureFenceLeavesUIRelayRoutesAvailable(t *testing.T) {
 		if !splitCaptureOwnedRoute(r) {
 			t.Fatalf("capture worker route was not fenced: %s", route)
 		}
+	}
+}
+
+func TestSplitCapturePreparedWakeIsNotAClaim(t *testing.T) {
+	s, token := splitTestServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	settings, err := s.store.GetSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings.AutoUpdateEnabled = true
+	if err := s.store.SaveSettings(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.CompleteOnboarding(ctx, settings.ActiveSources); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", s.store.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("UPDATE meta SET value='completed' WHERE key='calibration_first_run_status'"); err != nil {
+		t.Fatal(err)
+	}
+	s.engine.RecordHeartbeat(engine.ExpectedHeartbeat())
+	session, err := s.engine.StartPreparedUpdateNow(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const path = "/api/bridge/split-capture/next"
+	if w := splitRequestContext(ctx, s, token, "stale", "GET", path, ""); w.Code != 409 {
+		t.Fatal(w.Code)
+	}
+	w := splitRequestContext(ctx, s, token, s.splitCapture.key, "GET", path, "")
+	if w.Code != 204 || w.Header().Get("X-Aku-Dispatch-Wake") != s.engine.Epoch() || w.Body.Len() != 0 {
+		t.Fatalf("wake response: %d %s", w.Code, w.Body)
+	}
+	id, err := s.engine.PendingBridgeRunID(ctx)
+	if err != nil || id != session.Runs[0].ID {
+		t.Fatal(id, err)
 	}
 }
 

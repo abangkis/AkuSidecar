@@ -1322,6 +1322,17 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 			t.mu.Unlock()
 			select {
 			case <-t.wake:
+			case <-s.engine.BridgeWake():
+				t.mu.Lock()
+				current := t.key == r.Header.Get("X-Aku-Capture-Instance")
+				t.mu.Unlock()
+				if !current {
+					continue
+				}
+				finishPoll("dispatch_wake", nil)
+				w.Header().Set("X-Aku-Dispatch-Wake", s.engine.Epoch())
+				w.WriteHeader(http.StatusNoContent)
+				return nil
 			case <-timer.C:
 				finishPoll("idle_timeout", nil)
 				w.WriteHeader(204)
