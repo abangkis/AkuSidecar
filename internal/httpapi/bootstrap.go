@@ -42,6 +42,10 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	// Bootstrap maintains queue expiry even when scheduling is disabled.
+	if err := s.store.ExpirePreparedBatches(ctx); err != nil {
+		return err
+	}
 	autoUpdate, err := s.engine.AutoUpdateStatus(ctx)
 	if err != nil {
 		return err
