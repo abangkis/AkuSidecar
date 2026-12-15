@@ -140,7 +140,7 @@ func (e *Engine) AutoUpdateStatus(ctx context.Context) (domain.AutoUpdateStatus,
 		return domain.AutoUpdateStatus{}, err
 	}
 	status.SchedulerReceipts = receipts
-	if active, activeErr := e.store.ActiveSession(ctx); activeErr != nil {
+	if active, activeErr := e.store.ActiveSessionSummary(ctx); activeErr != nil {
 		return domain.AutoUpdateStatus{}, activeErr
 	} else if active != nil {
 		if active.Delivery == domain.UpdateDeliveryPrepared {
@@ -216,9 +216,9 @@ func (e *Engine) ResetAutoUpdateDailyQuota(ctx context.Context) (domain.AutoUpda
 func (e *Engine) ConfirmAutoUpdateUsageRestored(ctx context.Context) (domain.AutoUpdateStatus, error) {
 	e.operation.Lock()
 	defer e.operation.Unlock()
-	if active, err := e.store.ActiveSession(ctx); err != nil {
+	if active, err := e.store.HasActiveSession(ctx); err != nil {
 		return domain.AutoUpdateStatus{}, err
-	} else if active != nil {
+	} else if active {
 		return domain.AutoUpdateStatus{}, errors.New("finish the active check before confirming restored Codex usage")
 	}
 	if err := e.store.ConfirmAutoUpdateUsageRestored(ctx); err != nil {
@@ -358,7 +358,7 @@ func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptiv
 	if !e.injectedCaptureActive() && e.BridgeStatus().Compatible == false {
 		return domain.Session{}, fmt.Errorf("AkuBridge is not ready")
 	}
-	if active, activeErr := e.store.ActiveSession(ctx); activeErr != nil || active != nil {
+	if active, activeErr := e.store.HasActiveSession(ctx); activeErr != nil || active {
 		if activeErr != nil {
 			return domain.Session{}, activeErr
 		}

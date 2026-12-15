@@ -56,7 +56,7 @@ func (e *Engine) claimCommandDecision(ctx context.Context, runID, bridgeID, driv
 		return nil, batchbehavior.Decision{}, nil
 	}
 	defer releaseRoute()
-	session, err := e.store.GetSession(ctx, run.SessionID)
+	session, err := e.store.GetSessionSummary(ctx, run.SessionID)
 	if err != nil {
 		return nil, batchbehavior.Decision{}, err
 	}
@@ -160,7 +160,7 @@ func (e *Engine) AcceptObservation(ctx context.Context, commandID, runID string,
 		return domain.Run{}, errors.New("observation source does not match run")
 	}
 	normalizeObservation(&value)
-	session, err := e.store.GetSession(ctx, run.SessionID)
+	session, err := e.store.GetSessionSummary(ctx, run.SessionID)
 	if err != nil {
 		return domain.Run{}, err
 	}

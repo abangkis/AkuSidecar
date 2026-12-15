@@ -42,7 +42,7 @@ func (e *Engine) stepCaptureDispatch(ctx context.Context) {
 		return
 	}
 	e.processHybridBrowserMediaRecaptures(ctx)
-	if active, err := e.store.ActiveSession(ctx); err == nil && active != nil && hybridCollectionSession(*active) {
+	if active, err := e.store.ActiveSessionSummary(ctx); err == nil && active != nil && hybridCollectionSession(*active) {
 		if _, err := e.startNext(ctx, active.ID); err != nil {
 			operational.Problem(e.logger, "capture_recovery", "retry_admission", "deferred", err, active.ID)
 		}

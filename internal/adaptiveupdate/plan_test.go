@@ -103,7 +103,7 @@ func TestAdaptiveIdleMaintainsOneHealthyStandbyBatch(t *testing.T) {
 	waiting := BuildPlan(settings, ScheduleState{
 		LastSchedulerTickAt: lastTick.Format(time.RFC3339Nano),
 	}, nil, now, signals)
-	if waiting.Eligible || !waiting.NextCheckAt.Equal(lastTick.Add(StandbyCadence)) || !strings.Contains(waiting.Reason, "standby refill opportunity") {
+	if waiting.Eligible || !waiting.WaitingForCadence || !waiting.NextCheckAt.Equal(lastTick.Add(StandbyCadence)) || !strings.Contains(waiting.Reason, "standby refill opportunity") {
 		t.Fatalf("waiting standby plan=%+v", waiting)
 	}
 }

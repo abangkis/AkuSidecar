@@ -394,20 +394,18 @@ func maxInt64(value, minimum int64) int64 {
 
 func (s *Store) EstimatedSessionTokens(ctx context.Context) (int64, error) {
 	query := `
-		WITH usage AS (
-		  SELECT r.session_id AS session_id,COALESCE(i.input_tokens,0)+COALESCE(i.output_tokens,0)+COALESCE(i.reasoning_output_tokens,0) AS tokens
-		  FROM reasoning_invocations i JOIN runs r ON r.id=i.run_id
-		  UNION ALL
-		  SELECT session_id,COALESCE(input_tokens,0)+COALESCE(output_tokens,0)+COALESCE(reasoning_output_tokens,0) FROM event_resolution_invocations
-		  UNION ALL
-		  SELECT session_id,COALESCE(input_tokens,0)+COALESCE(output_tokens,0)+COALESCE(reasoning_output_tokens,0) FROM ai_detection_jobs
-		), recent AS (
-		  SELECT s.id,COALESCE(SUM(u.tokens),0) AS tokens
-		  FROM sessions s LEFT JOIN usage u ON u.session_id=s.id
-		  WHERE s.status IN ('completed','partial')
-		  GROUP BY s.id,s.completed_at ORDER BY s.completed_at DESC LIMIT 5
+		WITH recent AS MATERIALIZED (
+		  SELECT id FROM sessions WHERE status IN ('completed','partial')
+		  ORDER BY completed_at DESC,id LIMIT 5
 		)
-		SELECT COALESCE(AVG(tokens),0) FROM recent`
+		SELECT COALESCE(AVG(
+		  COALESCE((SELECT SUM(COALESCE(input_tokens,0)+COALESCE(output_tokens,0)+COALESCE(reasoning_output_tokens,0))
+		            FROM reasoning_invocations i JOIN runs r ON r.id=i.run_id WHERE r.session_id=s.id),0)
+		  + COALESCE((SELECT SUM(COALESCE(input_tokens,0)+COALESCE(output_tokens,0)+COALESCE(reasoning_output_tokens,0))
+		              FROM event_resolution_invocations WHERE session_id=s.id),0)
+		  + COALESCE((SELECT SUM(COALESCE(input_tokens,0)+COALESCE(output_tokens,0)+COALESCE(reasoning_output_tokens,0))
+		              FROM ai_detection_jobs WHERE session_id=s.id),0)
+		),0) FROM recent s`
 	var estimate float64
 	if err := s.db.QueryRowContext(ctx, query).Scan(&estimate); err != nil {
 		return 0, err

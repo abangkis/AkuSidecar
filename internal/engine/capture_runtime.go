@@ -109,7 +109,7 @@ func (e *Engine) AttachCollectionCoordinator(runtime *collection.Coordinator) {
 	}
 	// Restore the temporary Browser hold for a persisted hybrid Facebook run
 	// before the coordinator can reconcile back to the saved headless mode.
-	if active, err := e.store.ActiveSession(context.Background()); err == nil && active != nil && active.Coverage["collectionPolicy"] == domain.SessionCollectionPolicyHybridHeadlessV1 {
+	if active, err := e.store.ActiveSessionSummary(context.Background()); err == nil && active != nil && active.Coverage["collectionPolicy"] == domain.SessionCollectionPolicyHybridHeadlessV1 {
 		restored := false
 		for _, run := range active.Runs {
 			switch run.Status {
@@ -474,7 +474,7 @@ func (e *Engine) AttachCaptureRuntime(ctx context.Context, owner *captureruntime
 			}
 		}
 	}()
-	active, err := e.store.ActiveSession(ctx)
+	active, err := e.store.ActiveSessionSummary(ctx)
 	if err != nil {
 		return err
 	}

@@ -8,7 +8,21 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+func (s *Store) HasActiveSession(ctx context.Context) (bool, error) {
+	var active bool
+	err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sessions WHERE status IN ('queued','running'))`).Scan(&active)
+	return active, err
+}
+
 func (s *Store) ActiveSession(ctx context.Context) (*domain.Session, error) {
+	return s.activeSession(ctx, true)
+}
+
+func (s *Store) ActiveSessionSummary(ctx context.Context) (*domain.Session, error) {
+	return s.activeSession(ctx, false)
+}
+
+func (s *Store) activeSession(ctx context.Context, includeItems bool) (*domain.Session, error) {
 	var id string
 	err := s.db.QueryRowContext(ctx, `SELECT id FROM sessions WHERE status IN ('queued','running') ORDER BY created_at DESC LIMIT 1`).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -17,11 +31,20 @@ func (s *Store) ActiveSession(ctx context.Context) (*domain.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	session, err := s.GetSession(ctx, id)
+	session, err := s.readSession(ctx, id, includeItems)
 	return &session, err
 }
 
 func (s *Store) GetSession(ctx context.Context, id string) (domain.Session, error) {
+	return s.readSession(ctx, id, true)
+}
+
+// GetSessionSummary loads policy and run progress without hydrating Timeline items.
+func (s *Store) GetSessionSummary(ctx context.Context, id string) (domain.Session, error) {
+	return s.readSession(ctx, id, false)
+}
+
+func (s *Store) readSession(ctx context.Context, id string, includeItems bool) (domain.Session, error) {
 	var session domain.Session
 	var active, started, completed, coverageRaw, errorRaw sql.NullString
 	err := s.db.QueryRowContext(ctx, `SELECT id,intent,status,active_source,max_items_per_source,max_items_total,created_at,started_at,completed_at,coverage_json,error_json FROM sessions WHERE id=?`, id).Scan(&session.ID, &session.Intent, &session.Status, &active, &session.MaxItemsPerSource, &session.MaxItemsTotal, &session.CreatedAt, &started, &completed, &coverageRaw, &errorRaw)
@@ -82,6 +105,9 @@ func (s *Store) GetSession(ctx context.Context, id string) (domain.Session, erro
 				break
 			}
 		}
+	}
+	if !includeItems {
+		return session, nil
 	}
 	items, err := s.ListSessionItems(ctx, id)
 	if err != nil {

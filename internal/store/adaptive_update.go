@@ -212,13 +212,14 @@ func (s *Store) scheduledAutoUpdateAttempts(ctx context.Context, since time.Time
 
 func (s *Store) recentPreparedUpdateYields(ctx context.Context, limit int) (time.Time, []int, error) {
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT s.completed_at,COUNT(t.id)
-		FROM sessions s
-		JOIN auto_update_batches b ON b.session_id=s.id
-		LEFT JOIN timeline_items t ON t.session_id=s.id
-		WHERE s.completed_at IS NOT NULL AND s.status IN ('completed','partial')
-		GROUP BY s.id,s.completed_at
-		ORDER BY s.completed_at DESC LIMIT ?`, limit)
+		WITH latest AS MATERIALIZED (
+		  SELECT s.id,s.completed_at FROM sessions s
+		  JOIN auto_update_batches b ON b.session_id=s.id
+		  WHERE s.completed_at IS NOT NULL AND s.status IN ('completed','partial')
+		  ORDER BY s.completed_at DESC,s.id LIMIT ?
+		)
+		SELECT s.completed_at,(SELECT COUNT(t.id) FROM timeline_items t WHERE t.session_id=s.id)
+		FROM latest s ORDER BY s.completed_at DESC,s.id`, limit)
 	if err != nil {
 		return time.Time{}, nil, err
 	}
@@ -249,6 +250,14 @@ func (s *Store) recentAdaptiveOutcomesSince(ctx context.Context, since time.Time
 		sinceRaw = since.UTC().Format(time.RFC3339Nano)
 	}
 	rows, err := s.db.QueryContext(ctx, `
+		WITH latest AS MATERIALIZED (
+		  SELECT s.id,s.completed_at,s.coverage_json FROM sessions s
+		  WHERE s.completed_at IS NOT NULL
+		    AND s.status IN ('completed','partial','failed','cancelled')
+		    AND (?='' OR s.completed_at>=?)
+		    AND COALESCE(json_extract(s.coverage_json,'$.trigger'),'user') IN ('scheduler','user')
+		  ORDER BY s.completed_at DESC,s.id LIMIT ?
+		)
 		SELECT s.completed_at,
 		       COALESCE(json_extract(s.coverage_json,'$.trigger'),'user'),
 		       COALESCE(json_extract(s.coverage_json,'$.delivery'),'visible'),
@@ -257,14 +266,9 @@ func (s *Store) recentAdaptiveOutcomesSince(ctx context.Context, since time.Time
 		       COALESCE(SUM(CASE WHEN r.status='failed' THEN 1 ELSE 0 END),0),
 		       COALESCE(SUM(CASE WHEN r.status='cancelled' THEN 1 ELSE 0 END),0),
 		       (SELECT COUNT(*) FROM timeline_items t WHERE t.session_id=s.id)
-		FROM sessions s
-		LEFT JOIN runs r ON r.session_id=s.id
-		WHERE s.completed_at IS NOT NULL
-		  AND s.status IN ('completed','partial','failed','cancelled')
-		  AND COALESCE(json_extract(s.coverage_json,'$.trigger'),'user') IN ('scheduler','user')
-		  AND (?='' OR s.completed_at>=?)
+		FROM latest s LEFT JOIN runs r ON r.session_id=s.id
 		GROUP BY s.id,s.completed_at,s.coverage_json
-		ORDER BY s.completed_at DESC LIMIT ?`, sinceRaw, sinceRaw, limit)
+		ORDER BY s.completed_at DESC,s.id`, sinceRaw, sinceRaw, limit)
 	if err != nil {
 		return nil, err
 	}

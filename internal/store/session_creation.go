@@ -42,11 +42,11 @@ func (s *Store) createUpdateSession(ctx context.Context, intent string, settings
 		}
 		settings.MaxItemsPerSource, settings.MaxItemsTotal = 1, 1
 	}
-	open, err := s.ActiveSession(ctx)
+	open, err := s.HasActiveSession(ctx)
 	if err != nil {
 		return domain.Session{}, err
 	}
-	if open != nil {
+	if open {
 		return domain.Session{}, errors.New("an active session already exists")
 	}
 	now := s.Now().UTC().Format(time.RFC3339Nano)

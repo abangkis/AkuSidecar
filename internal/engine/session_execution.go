@@ -29,7 +29,7 @@ func (e *Engine) startNextLocked(ctx context.Context, sessionID string) (*domain
 		return nil, nil
 	}
 	defer e.releaseTerminalCaptureSessions(context.Background())
-	session, err := e.store.GetSession(ctx, sessionID)
+	session, err := e.store.GetSessionSummary(ctx, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -63,7 +63,7 @@ func (e *Engine) startNextLocked(ctx context.Context, sessionID string) (*domain
 		}
 	}
 	if skippedDaily {
-		session, err = e.store.GetSession(ctx, sessionID)
+		session, err = e.store.GetSessionSummary(ctx, sessionID)
 		if err != nil {
 			return nil, err
 		}
@@ -148,7 +148,7 @@ func (e *Engine) startNextLocked(ctx context.Context, sessionID string) (*domain
 // afterAcceptedObservation schedules work after persistence has been confirmed.
 func (e *Engine) afterAcceptedObservation(ctx context.Context, run domain.Run) (domain.Run, error) {
 	runID := run.ID
-	session, err := e.store.GetSession(ctx, run.SessionID)
+	session, err := e.store.GetSessionSummary(ctx, run.SessionID)
 	if err != nil {
 		return domain.Run{}, err
 	}
@@ -189,7 +189,7 @@ func (e *Engine) ResumePendingReasoning(ctx context.Context) (int, error) {
 			return 0, runErr
 		}
 		if !progressiveSessions[run.SessionID] {
-			session, sessionErr := e.store.GetSession(ctx, run.SessionID)
+			session, sessionErr := e.store.GetSessionSummary(ctx, run.SessionID)
 			if sessionErr != nil {
 				return 0, sessionErr
 			}
