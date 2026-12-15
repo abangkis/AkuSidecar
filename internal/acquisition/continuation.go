@@ -52,9 +52,9 @@ func ContinuationFrom(value domain.Observation) map[string]any {
 			if len(checkpointAnchors) == 0 {
 				continue
 			}
-			startScrollY = float64(checkpoint.ScrollY)
-			anchors = checkpointAnchors
-			break
+			// Zero is a valid overlap position. Never pair its anchors with
+			// the final viewport's nonzero position.
+			return map[string]any{"startScrollY": int(checkpoint.ScrollY), "anchorKeys": checkpointAnchors, "settleMs": 900}
 		}
 	}
 	last := value.Snapshots[len(value.Snapshots)-1]

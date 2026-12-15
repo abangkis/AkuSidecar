@@ -38,6 +38,21 @@ in progress, focus restoration and cleanup can finish beyond the allowance.
 The ledger charges actual elapsed browser time. A denied continuation records
 `adapterAdmissionStop` and finalizes the accepted evidence without a new claim.
 
+LinkedIn v2 uses one discovery counter for slot accounting and progress.
+A unique exact match on normalized author and substantial text can link a
+text-only observation to a native post. Conflicting native IDs stay separate.
+The original evidence remains intact for Sidecar reconciliation.
+
+Bridge holds a short-lived checkpoint in the isolated feed document. A
+continuation consumes it once and checks the grant, lease, URL, scroll root
+and requested anchor. The overlap position can be zero. Passive probes at
+the requested position and nearby viewports share the remaining time and
+scroll allowance. Only a verified first snapshot admits the follow-up.
+The LinkedIn continuation trace records positions, counts, readiness, match
+type and stop reason without post content. Check `coverage.linkedInContinuation`
+on success and `details.linkedInContinuation` for anchor failures. Existing
+tab ownership and navigation checks still apply.
+
 The compatibility transport carries one observation per command and at most
 two deliveries. The envelope `adapterDelivery` provides the expected sequence,
 previous cumulative browser time, used keys and final flag. The adapter sends

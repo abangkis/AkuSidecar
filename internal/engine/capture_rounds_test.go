@@ -318,7 +318,7 @@ func TestEngineCaptureRoundsCharacterizationContinuation(t *testing.T) {
 				}
 				if mode == "linkedin-zero-checkpoint" {
 					value.Snapshots[1].ScrollY = 0
-					wantScroll = 99
+					wantScroll = 0
 				}
 				if mode == "instagram-no-overlap" {
 					value.Source = domain.SourceInstagram
