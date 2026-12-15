@@ -335,7 +335,8 @@ export function createTimelineRendering({
       result.pending ||= Boolean(detection?.pendingDeep || detection?.pendingMedia);
       // Route only after capacity selection. The legacy promoted flag can match body text.
       const ad = entry.evidence?.presentation?.adEvidence;
-      if (entry.source === "linkedin" && ad?.kind === "platform_ad_label" && ad.source === "linkedin"
+      if ((entry.source === "linkedin" || entry.source === "x")
+        && ad?.kind === "platform_ad_label" && ad.source === entry.source
         && typeof ad.label === "string" && ad.label.trim()) {
         result.ads.push(entry);
         continue;
@@ -452,7 +453,7 @@ export function createTimelineRendering({
       title.textContent = routed.ads.length || routed.drawer.length || routed.hidden.length ? "No inline updates in this view" : "No retained updates yet";
       const detail = document.createElement("p");
       detail.textContent = routed.ads.length
-        ? "Open Ads to view LinkedIn ads from this Timeline."
+        ? "Open Ads to view ads from this Timeline."
         : routed.drawer.length
         ? "Strong AI-origin signals are available in the AI Signals side pane."
         : routed.hidden.length
@@ -646,7 +647,7 @@ export function createTimelineRendering({
     const items = ads ? state.timelineAds : state.sidePaneItems;
     $("#timeline-side-pane-title").textContent = ads ? "Ads" : "AI Signals";
     $("#timeline-side-pane-detail").textContent = ads
-      ? "Posts labeled as ads by LinkedIn in this Timeline."
+      ? "Posts labeled as ads by LinkedIn or X."
       : state.sidePanePending
         ? `${items.length} routed post${items.length === 1 ? "" : "s"} · Deep Detection is still reviewing this Timeline.`
         : `${items.length} strong-signal post${items.length === 1 ? "" : "s"} routed from the current finite Timeline.`;
@@ -656,7 +657,7 @@ export function createTimelineRendering({
     if (!items.length) {
       const empty = document.createElement("p");
       empty.className = "timeline-side-pane-empty";
-      empty.textContent = ads ? "No LinkedIn ads in this Timeline." : "No strong AI-origin signals are routed here yet.";
+      empty.textContent = ads ? "No ads in this Timeline." : "No strong AI-origin signals are routed here yet.";
       container.append(empty);
       return;
     }

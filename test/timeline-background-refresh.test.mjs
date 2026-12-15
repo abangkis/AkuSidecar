@@ -254,16 +254,47 @@ test("Ads retain AI badges and pending detection without duplicating cards acros
   assert.deepEqual(cards().map(node => node.entry.id), ["ad"]);
   h.ui.renderTimeline(batch.items.slice(1), batch.latestCheck);
   assert.equal(h.$("#timeline-ads-count").textContent, "0");
-  assert.match(cards()[0].textContent, /No LinkedIn ads/);
+  assert.match(cards()[0].textContent, /No ads in this Timeline/);
 });
 
-test("X ads and incomplete or mismatched LinkedIn evidence keep their normal routing", t => {
+function xAd(id, label) {
+  return { id, sessionId: "batch-1", source: "x",
+    evidence: { presentation: { adEvidence: { kind: "platform_ad_label", source: "x", label } } } };
+}
+
+test("X disclosures and media footer ads share one ordered Ads pane with LinkedIn", async t => {
+  const batch = fixture();
+  const organic = { ...batch.items[0], aiDetection: null, evidence: { text: "Ad from example.org", presentation: { promoted: true } } };
+  const aiDetection = { routeToSignals: true, hideEligible: true, pendingMedia: true, badgeLabel: "AI signal" };
+  batch.items = [{ ...xAd("header", "Iklan"), aiDetection }, organic, linkedInAd("linkedin"), xAd("footer", "Ad from example.org")];
+  const h = harness(t, batch);
+  h.state.seenTimelineItems.add("header");
+  await h.ui.refreshTimeline();
+  h.ui.openTimelineSidePane("ads");
+  const cards = () => h.$("#timeline-side-pane-items").children.map(node => node.entry);
+  for (const mode of ["drawer", "hide", "off"]) {
+    Object.assign(h.state.bootstrap.settings, { aiDetectionEnabled: mode !== "off", aiDetectionPresentation: mode });
+    h.ui.renderTimeline(batch.items, batch.latestCheck);
+    assert.deepEqual(h.cards().map(node => node.entry.id), [organic.id]);
+    assert.equal(h.$("#timeline-ads-count").textContent, "3");
+    assert.deepEqual(cards().map(entry => entry.id), ["header", "linkedin", "footer"]);
+    assert.equal(cards()[0].aiDetection.badgeLabel, "AI signal");
+    assert.equal(h.state.sidePaneItems.length, 0);
+    assert.equal(h.state.sidePanePending, mode !== "off");
+  }
+  h.ui.renderTimeline([organic, xAd("new", "Ad")], batch.latestCheck);
+  assert.equal(h.$("#timeline-ads-count").textContent, "1");
+  assert.deepEqual(cards().map(entry => entry.id), ["new"]);
+});
+
+test("Unsupported sources and incomplete or mismatched ad evidence keep their normal routing", t => {
   const h = harness(t);
   const items = Array.from({ length: 5 }, (_, i) => linkedInAd(String(i)));
-  items[0].source = items[0].evidence.presentation.adEvidence.source = "x";
+  items[0].source = items[0].evidence.presentation.adEvidence.source = "instagram";
   items[1].source = "x";
   items[2].evidence.presentation.adEvidence.source = "x";
   items[3].evidence.presentation.adEvidence.kind = "unknown";
-  items[4].evidence.presentation.adEvidence.label = " ";
+  items[4] = xAd("4", " ");
+  items.push(xAd("missing", undefined));
   assert.deepEqual(h.ui.routeAIDetectedItems(items).inline, items);
 });
