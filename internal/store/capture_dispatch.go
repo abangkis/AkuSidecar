@@ -74,7 +74,16 @@ func (s *Store) QueueFollowUp(ctx context.Context, runID string, payload map[str
 	if err := requireSourceCaptureAllowed(ctx, tx, source); err != nil {
 		return domain.BridgeCommand{}, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='waiting_for_bridge',stage='follow_up_capture' WHERE id=? AND status='reasoning'`, runID); err != nil {
+	updated, err := tx.ExecContext(ctx, `UPDATE runs SET status='waiting_for_bridge',stage='follow_up_capture' WHERE id=? AND status='reasoning'`, runID)
+	if err == nil {
+		if n, countErr := updated.RowsAffected(); countErr != nil || n != 1 {
+			return domain.BridgeCommand{}, errors.New("run no longer eligible for follow-up")
+		}
+		if payload["adapterGrant"] != nil {
+			_, err = tx.ExecContext(ctx, "INSERT INTO progressive_evaluations(run_id) VALUES(?)", runID)
+		}
+	}
+	if err != nil {
 		return domain.BridgeCommand{}, err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO bridge_commands(id,run_id,type,status,payload_json,created_at) VALUES(?,?,?,'queued',?,?)`, command.ID, runID, command.Type, string(raw), command.CreatedAt); err != nil {

@@ -126,7 +126,7 @@ func (e *Engine) recoverExpiredBridgeCommands(ctx context.Context, now time.Time
 			fallback, failErr = e.store.ExpireQueuedBridgeCommand(ctx, command.ID, command.RunID, failure, now)
 			if failErr == nil {
 				if fallback {
-					e.launchProcess(command.RunID, false)
+					e.launchProcessAfterObservation(command.RunID, false)
 				} else if run, err := e.store.GetRun(ctx, command.RunID); err == nil {
 					_, _ = e.startNext(ctx, run.SessionID)
 				}
@@ -176,6 +176,9 @@ func (e *Engine) AcceptObservation(ctx context.Context, commandID, runID string,
 	if err := validateObservation(value); err != nil {
 		return domain.Run{}, err
 	}
+	if err := acceptDelivery(payload, value); err != nil {
+		return domain.Run{}, err
+	}
 	if err := e.store.SaveObservation(ctx, commandID, runID, value); err != nil {
 		return domain.Run{}, err
 	}
@@ -205,7 +208,7 @@ func (e *Engine) FailCommand(ctx context.Context, commandID, runID string, failu
 	run, err := e.store.GetRun(ctx, runID)
 	if err == nil {
 		if fallback {
-			e.launchProcess(runID, false)
+			e.launchProcessAfterObservation(runID, false)
 		} else {
 			_, _ = e.startNext(ctx, run.SessionID)
 		}

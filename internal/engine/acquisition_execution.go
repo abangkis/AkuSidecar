@@ -31,6 +31,9 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 		return false, err
 	}
 	if allowPlanning && !dailyRoundOne && len(observations) == 1 && e.config.Capture.MaxAcquisitionRounds > 1 {
+		if run.Source == domain.SourceLinkedIn && observations[0].Coverage["adapterFrame"] != nil {
+			return e.continueDelivery(ctx, run, observations[0], merged, settings)
+		}
 		decision := acquisition.DecideFirstRound(run.Source, observations[0], merged)
 		operational.Report(e.logger, "acquisition", "first_round", string(decision.Action), operational.Fields{
 			"run": operational.OpaqueID(runID), "source": run.Source, "mode": decision.Mode, "has_continuation": decision.Continuation != nil,

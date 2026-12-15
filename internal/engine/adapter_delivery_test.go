@@ -1,0 +1,285 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/abangkis/AkuSidecar/internal/config"
+	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/reasoning"
+	"github.com/abangkis/AkuSidecar/internal/store"
+)
+
+type deliveryProbe struct {
+	reasoning.Deterministic
+	calls   chan []string
+	release chan struct{}
+	fail    bool
+}
+
+func (p *deliveryProbe) Analyze(ctx context.Context, run domain.Run, obs domain.Observation, k []domain.ReasonedItem) (domain.ReasoningResult, domain.ReasoningTelemetry, error) {
+	var keys []string
+	for _, s := range obs.Snapshots {
+		for _, b := range s.Blocks {
+			keys = append(keys, b.EvidenceKey)
+		}
+	}
+	p.calls <- keys
+	select {
+	case <-p.release:
+	case <-ctx.Done():
+		return domain.ReasoningResult{}, domain.ReasoningTelemetry{}, ctx.Err()
+	}
+	if p.fail {
+		return domain.ReasoningResult{}, domain.ReasoningTelemetry{}, errors.New("fixture failure")
+	}
+	return p.Deterministic.Analyze(ctx, run, obs, k)
+}
+func deliveryFixture(t *testing.T, enabled, fail bool) (*Engine, *deliveryProbe, domain.Session, *domain.BridgeCommand) {
+	t.Helper()
+	ctx := context.Background()
+	p := &deliveryProbe{calls: make(chan []string, 5), release: make(chan struct{}), fail: fail}
+	settings := domain.DefaultSettings("expanded", "quiet", "guarded_live", true)
+	settings.ActiveSources = []domain.Source{domain.SourceLinkedIn}
+	settings.CalibrationEnabled = false
+	settings.AutoUpdateEnabled = true
+	state, err := store.Open(filepath.Join(t.TempDir(), "sidecar.db"), settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { state.Close() })
+	if _, err = state.CompleteOnboarding(ctx, settings.ActiveSources); err != nil {
+		t.Fatal(err)
+	}
+	e := New(state, p, config.Config{Capture: config.CaptureConfig{MaxAcquisitionRounds: 2, LinkedInProgressiveV2: enabled}}, log.New(io.Discard, "", 0))
+	t.Cleanup(func() {
+		e.Shutdown()
+		if !e.WaitForIdle(3 * time.Second) {
+			t.Error("worker did not drain")
+		}
+	})
+	e.RecordHeartbeat(ExpectedHeartbeat())
+	session, err := e.StartPreparedUpdateNow(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := e.ClaimCommand(ctx, session.Runs[0].ID, "bridge-test")
+	if err != nil || command == nil {
+		t.Fatalf("initial command: %v %+v", err, session.Runs)
+	}
+	return e, p, session, command
+}
+
+func frameFixture(command *domain.BridgeCommand, seq int, stop string, ids ...string) domain.Observation {
+	var grant adapterGrant
+	decodeDelivery(command.Payload["adapterGrant"], &grant)
+	blocks := []domain.Block{}
+	for _, id := range ids {
+		blocks = append(blocks, domain.Block{EvidenceKey: "linkedin:" + id, Author: "Author " + id, Text: "Material source update for " + id, Permalink: "https://www.linkedin.com/feed/update/urn:li:activity:" + id})
+	}
+	return domain.Observation{Source: domain.SourceLinkedIn, PageURL: "https://www.linkedin.com/feed/", CapturedAt: domain.Now(), Snapshots: []domain.Snapshot{{Blocks: blocks}}, Coverage: map[string]any{
+		"frontier":     map[string]any{"scrollY": 120, "anchorKeys": []string{"linkedin:" + ids[0]}, "hasMoreCandidateSignal": true},
+		"adapterFrame": map[string]any{"version": 2, "grantId": grant.ID, "seq": seq, "browserMs": seq * 1000, "stop": stop},
+	}}
+}
+func TestProgressiveDelivery(t *testing.T) {
+	const first = "7000000000000000001"
+	const second = "7000000000000000002"
+	for _, mode := range []string{"new", "duplicate", "promotion", "fallback", "failure"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := context.Background()
+			e, p, session, cmd := deliveryFixture(t, true, mode == "failure")
+			defer func() {
+				select {
+				case <-p.release:
+				default:
+					close(p.release)
+				}
+			}()
+			initial := frameFixture(cmd, 1, "progress", first)
+			const article = "Long LinkedIn post with an identical author and exact text that receives a native link after the first snapshot."
+			if mode == "promotion" {
+				initial.Snapshots[0].Blocks[0].Permalink = ""
+				initial.Snapshots[0].Blocks[0].Text = article
+			}
+			if _, err := e.AcceptObservation(ctx, cmd.ID, cmd.RunID, initial); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case keys := <-p.calls:
+				if len(keys) != 1 || keys[0] != "linkedin:"+first {
+					t.Fatal(keys)
+				}
+			case <-time.After(3 * time.Second):
+				run, _ := e.store.GetRun(ctx, cmd.RunID)
+				t.Fatalf("no prefix: %+v", run)
+			}
+			next, err := e.ClaimCommand(ctx, cmd.RunID, "bridge-test")
+			if err != nil || next == nil {
+				t.Fatalf("no concurrent claim: %v", err)
+			}
+			if mode == "fallback" {
+				_, err = e.FailCommand(ctx, next.ID, cmd.RunID, domain.Failure{Code: "bridge_failure", Stage: "capture"})
+			} else {
+				ids := []string{first}
+				if mode != "duplicate" && mode != "promotion" {
+					ids = append(ids, second)
+				}
+				last := frameFixture(next, 2, "complete", ids...)
+				if mode == "promotion" {
+					last.Snapshots[0].Blocks[0].EvidenceKey = "linkedin:native"
+					last.Snapshots[0].Blocks[0].Text = article
+				}
+				_, err = e.AcceptObservation(ctx, next.ID, cmd.RunID, last)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			current, err := e.store.GetSession(ctx, session.ID)
+			if err != nil || len(current.Items) != 0 || current.Runs[0].Status == "completed" {
+				t.Fatal("early publication", err)
+			}
+			close(p.release)
+			done := waitSession(t, e, session.ID, func(s domain.Session) bool { return s.Status != "running" })
+			if mode == "failure" {
+				if done.Runs[0].Status != "failed" || len(p.calls) != 0 {
+					t.Fatal("unexpected provider replay", done.Runs)
+				}
+				return
+			}
+			if done.Runs[0].Status != "completed" {
+				t.Fatalf("run: %+v", done.Runs)
+			}
+			if mode == "new" {
+				select {
+				case keys := <-p.calls:
+					if len(keys) != 1 || keys[0] != "linkedin:"+second {
+						t.Fatal(keys)
+					}
+				default:
+					t.Fatal("missing delta")
+				}
+			}
+			if len(p.calls) != 0 {
+				t.Fatal("extra evaluation")
+			}
+			if _, found, err := e.store.ProgressiveEvaluation(ctx, cmd.RunID); found || err != nil {
+				t.Fatal("checkpoint leaked", err)
+			}
+		})
+	}
+}
+func TestProgressiveDeliveryDisabled(t *testing.T) {
+	_, _, _, cmd := deliveryFixture(t, false, false)
+	if cmd.Payload["adapterGrant"] != nil {
+		t.Fatal("unexpected grant")
+	}
+}
+
+func TestProgressiveDeliveryBinding(t *testing.T) {
+	payload := map[string]any{}
+	offerDelivery(payload, domain.Session{CreatedAt: domain.Now()})
+	cmd := &domain.BridgeCommand{Payload: payload}
+	obs := frameFixture(cmd, 1, "complete", "one")
+	delete(obs.Coverage, "adapterFrame")
+	if err := acceptDelivery(payload, obs); err != nil {
+		t.Fatal(err)
+	}
+	payload["adapterDelivery"] = map[string]any{"seq": 2, "usedMs": 1500, "final": true}
+	if acceptDelivery(payload, obs) == nil {
+		t.Fatal("midstream downgrade")
+	}
+	for k, v := range map[string]any{"version": 1, "seq": 1, "grantId": "other", "stop": "progress", "browserMs": 1000} {
+		obs = frameFixture(cmd, 2, "complete", "one")
+		obs.Coverage["adapterFrame"].(map[string]any)[k] = v
+		if acceptDelivery(payload, obs) == nil {
+			t.Fatalf("accepted invalid %s", k)
+		}
+	}
+	if acceptDelivery(nil, frameFixture(cmd, 1, "progress", "one")) == nil {
+		t.Fatal("unsolicited frame")
+	}
+}
+
+func TestProgressiveDeliveryCancellation(t *testing.T) {
+	ctx := context.Background()
+	e, p, session, cmd := deliveryFixture(t, true, false)
+	if _, err := e.AcceptObservation(ctx, cmd.ID, cmd.RunID, frameFixture(cmd, 1, "progress", "7000000000000000001")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-p.calls:
+	case <-time.After(3 * time.Second):
+		t.Fatal("missing initial evaluation")
+	}
+	if err := e.CancelSession(ctx, session.ID); err != nil {
+		t.Fatal(err)
+	}
+	if !e.WaitForIdle(3 * time.Second) {
+		t.Fatal("worker not cancelled")
+	}
+	if _, found, err := e.store.ProgressiveEvaluation(ctx, cmd.RunID); found || err != nil {
+		t.Fatal("pending checkpoint", err)
+	}
+	if next, err := e.ClaimCommand(ctx, cmd.RunID, "bridge-test"); err == nil && next != nil {
+		t.Fatal("cancelled command claimable")
+	}
+}
+
+func TestProgressiveDeliveryTerminal(t *testing.T) {
+	for _, stop := range []string{"no_gain", "progress"} {
+		t.Run(stop, func(t *testing.T) {
+			ctx := context.Background()
+			e, p, session, cmd := deliveryFixture(t, true, false)
+			close(p.release)
+			obs := frameFixture(cmd, 1, stop, "7000000000000000001")
+			if stop == "progress" {
+				obs.Coverage["adapterFrame"].(map[string]any)["browserMs"] = 45000
+			}
+			if _, err := e.AcceptObservation(ctx, cmd.ID, cmd.RunID, obs); err != nil {
+				t.Fatal(err)
+			}
+			done := waitSession(t, e, session.ID, func(s domain.Session) bool { return s.Status != "running" })
+			if done.Runs[0].Status != "completed" || len(p.calls) != 1 {
+				t.Fatal(done.Runs)
+			}
+		})
+	}
+}
+
+func TestProgressiveDeliveryPrefixStoredBeforeBrowserReturns(t *testing.T) {
+	ctx := context.Background()
+	e, p, session, cmd := deliveryFixture(t, true, false)
+	close(p.release)
+	const first = "7000000000000000001"
+	if _, err := e.AcceptObservation(ctx, cmd.ID, cmd.RunID, frameFixture(cmd, 1, "progress", first)); err != nil {
+		t.Fatal(err)
+	}
+	if !e.WaitForIdle(3 * time.Second) {
+		t.Fatal("prefix worker did not retire")
+	}
+	prefix, found, err := e.store.ProgressiveEvaluation(ctx, cmd.RunID)
+	if err != nil || !found || len(prefix.CandidateAssessments) != 1 {
+		t.Fatal("missing durable prefix", err)
+	}
+	next, err := e.ClaimCommand(ctx, cmd.RunID, "bridge-test")
+	if err != nil || next == nil {
+		t.Fatal("missing continuation", err)
+	}
+	if _, err = e.AcceptObservation(ctx, next.ID, cmd.RunID, frameFixture(next, 2, "complete", first)); err != nil {
+		t.Fatal(err)
+	}
+	done := waitSession(t, e, session.ID, func(s domain.Session) bool { return s.Status != "running" })
+	if done.Runs[0].Status != "completed" || len(p.calls) != 1 {
+		t.Fatal("unexpected replay", done.Runs)
+	}
+	receipt, _ := done.Runs[0].Coverage["progressiveDelivery"].(map[string]any)
+	if receipt["initialKeys"] != float64(1) || receipt["additionalKeys"] != float64(0) {
+		t.Fatal(receipt)
+	}
+}

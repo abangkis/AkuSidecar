@@ -1,0 +1,125 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/abangkis/AkuSidecar/internal/acquisition"
+	"github.com/abangkis/AkuSidecar/internal/capturebudget"
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
+	"github.com/abangkis/AkuSidecar/internal/domain"
+)
+
+type adapterGrant struct {
+	Version  int           `json:"version"`
+	ID       string        `json:"grantId"`
+	Source   domain.Source `json:"source"`
+	Deadline int64         `json:"deadlineMs"`
+	Browser  int64         `json:"browserMs"`
+	Keys     int           `json:"maxKeys"`
+}
+
+type adapterFrame struct {
+	Version int    `json:"version"`
+	ID      string `json:"grantId"`
+	Seq     int    `json:"seq"`
+	Browser *int64 `json:"browserMs"`
+	Stop    string `json:"stop"`
+}
+
+func offerDelivery(payload map[string]any, session domain.Session) {
+	start, err := time.Parse(time.RFC3339Nano, session.CreatedAt)
+	if err != nil {
+		return
+	}
+	deadline := start.UnixMilli() + capturebudget.DeadlineMS
+	if deadline <= time.Now().UnixMilli() {
+		return
+	}
+	payload["adapterGrant"] = adapterGrant{2, domain.NewID("grant"), domain.SourceLinkedIn, deadline, capturebudget.BrowserMS, capturebudget.MaxKeys}
+	payload["adapterDelivery"] = map[string]any{"seq": 1, "usedMs": 0, "usedKeys": 0, "final": false}
+}
+
+func decodeDelivery(value, target any) bool {
+	raw, err := json.Marshal(value)
+	return err == nil && json.Unmarshal(raw, target) == nil
+}
+
+// Bind the receipt to the durable command. A legacy peer may decline only
+// before a stream starts. Evidence and navigation stay in the observation.
+func acceptDelivery(payload map[string]any, obs domain.Observation) error {
+	delete(obs.Coverage, "adapterGrant")
+	delete(obs.Coverage, "progressiveDelivery")
+	raw, present := obs.Coverage["adapterFrame"]
+	var transport struct {
+		Seq    int
+		UsedMs int64
+		Final  bool
+	}
+	decodeDelivery(payload["adapterDelivery"], &transport)
+	if !present && transport.Seq < 2 {
+		return nil
+	}
+	var grant adapterGrant
+	var frame adapterFrame
+	if !decodeDelivery(payload["adapterGrant"], &grant) || grant.Version != 2 || grant.ID == "" || grant.Source != domain.SourceLinkedIn || obs.Source != grant.Source ||
+		!decodeDelivery(raw, &frame) || frame.Version != 2 || frame.ID != grant.ID || frame.Seq != transport.Seq || frame.Seq < 1 || frame.Seq > 2 || frame.Browser == nil || *frame.Browser < transport.UsedMs {
+		return errors.New("invalid adapter delivery binding")
+	}
+	switch frame.Stop {
+	case "progress":
+		if transport.Final {
+			return errors.New("progress after final delivery")
+		}
+	case "complete", "no_gain", "exhausted":
+	default:
+		return errors.New("invalid adapter delivery stop")
+	}
+	obs.Coverage["adapterFrame"] = frame
+	obs.Coverage["adapterGrant"] = grant
+	return nil
+}
+
+func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, first, merged domain.Observation, settings domain.Settings) (bool, error) {
+	var grant adapterGrant
+	var frame adapterFrame
+	if !decodeDelivery(first.Coverage["adapterGrant"], &grant) || !decodeDelivery(first.Coverage["adapterFrame"], &frame) || frame.Browser == nil || frame.Seq != 1 || grant.ID != frame.ID {
+		return false, errors.New("invalid stored adapter delivery")
+	}
+	used := acquisition.CandidateCount(mergeObservations([]domain.Observation{first}))
+	cursor := acquisition.ContinuationFrom(first)
+	proceed := frame.Stop == "progress" && cursor != nil && used < grant.Keys && *frame.Browser < grant.Browser && time.Now().UnixMilli() < grant.Deadline
+	receipt := map[string]any{"mode": "adapter_v2", "decision": "finish", "reason": frame.Stop, "followUpQueued": proceed, "followUpNewCandidates": 0}
+	if proceed {
+		receipt["decision"] = "request_follow_up"
+	} else if frame.Stop == "progress" {
+		receipt["reason"] = "continuation_unavailable"
+	}
+	merged.Coverage["acquisitionPlanning"] = receipt
+	if err := e.store.SetRunCoverageField(ctx, run.ID, "acquisitionPlanning", receipt); err != nil || !proceed {
+		return false, err
+	}
+	payload, err := e.ownedCapturePayload(run, run.SessionID, settings, 2, cursor, "adapter_progress")
+	if err != nil {
+		return false, err
+	}
+	payload["adapterGrant"] = grant
+	payload["adapterDelivery"] = map[string]any{"seq": 2, "usedMs": *frame.Browser, "usedKeys": used, "final": true}
+	if _, err = e.store.QueueFollowUp(ctx, run.ID, payload); err != nil {
+		return false, err
+	}
+	// The browser can claim immediately. Keep the existing run worker until
+	// the prefix is durable. A concurrent terminal callback queues one rerun.
+	result, err := e.analyzeCandidates(ctx, run, merged, settings)
+	if err == nil {
+		err = e.store.SaveProgressiveEvaluation(ctx, run.ID, result)
+	}
+	if err != nil {
+		e.pauseAutoUpdateForUsageLimit(context.Background(), run.SessionID, err)
+		operational.Problem(e.logger, "acquisition", "progressive_evaluation", "failed", err, run.ID)
+		// Leave the pending marker. Fail closed once the browser command retires.
+	}
+	return true, nil
+}

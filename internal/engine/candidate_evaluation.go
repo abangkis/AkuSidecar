@@ -10,22 +10,12 @@ import (
 
 // evaluateCandidatesAndCompleteRun persists one evaluated run. Session advancement
 // and its schedule lock remain with the caller.
-func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID string, run domain.Run, merged domain.Observation, settings domain.Settings, continuity map[string]domain.ContentContinuityDecision) error {
-	knowledge, err := e.store.Knowledge(ctx, run.Source, 200)
-	if err != nil {
-		return err
-	}
+func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID string, run domain.Run, merged domain.Observation, settings domain.Settings, continuity map[string]domain.ContentContinuityDecision, promoted map[string]string) error {
 	if err := e.store.SetRunPipelineStage(ctx, runID, "candidate_evaluation"); err != nil {
 		return err
 	}
-	result, telemetry, err := e.analyzeWithProfile(ctx, run, merged, knowledge, settings.ReasoningEvaluationProfile)
-	_ = e.store.SaveTelemetry(context.Background(), telemetry)
-	_ = e.store.SaveRunStageTiming(context.Background(), runID, "evaluated", time.Duration(telemetry.DurationMS)*time.Millisecond)
+	result, err := e.evaluateDelivery(ctx, run, merged, settings, promoted)
 	if err != nil {
-		return err
-	}
-	bindReasoningSourceURLs(merged, &result)
-	if err = validateReasoning(merged, result); err != nil {
 		return err
 	}
 	profile, err := e.preferenceProfile(ctx, true)
@@ -69,4 +59,112 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 	}
 	_ = e.store.SaveRunStageTiming(context.Background(), runID, "added", time.Since(addedStarted))
 	return nil
+}
+
+func (e *Engine) analyzeCandidates(ctx context.Context, run domain.Run, merged domain.Observation, settings domain.Settings) (domain.ReasoningResult, error) {
+	runID := run.ID
+	knowledge, err := e.store.Knowledge(ctx, run.Source, 200)
+	if err != nil {
+		return domain.ReasoningResult{}, err
+	}
+	result, telemetry, err := e.analyzeWithProfile(ctx, run, merged, knowledge, settings.ReasoningEvaluationProfile)
+	_ = e.store.SaveTelemetry(context.Background(), telemetry)
+	_ = e.store.SaveRunStageTiming(context.Background(), runID, "evaluated", time.Duration(telemetry.DurationMS)*time.Millisecond)
+	if err != nil {
+		return domain.ReasoningResult{}, err
+	}
+	bindReasoningSourceURLs(merged, &result)
+	if err = validateReasoning(merged, result); err != nil {
+		return domain.ReasoningResult{}, err
+	}
+
+	return result, nil
+}
+
+// Reconciliation preserves snapshot and block positions. Use only its exact
+// identity promotions, before continuity filtering changes those positions.
+func deliveryPromotions(first, merged domain.Observation) map[string]string {
+	promoted := map[string]string{}
+	for i, snapshot := range mergeObservations([]domain.Observation{first}).Snapshots {
+		for j, block := range snapshot.Blocks {
+			key := merged.Snapshots[i].Blocks[j].EvidenceKey
+			if prev, ok := promoted[block.EvidenceKey]; ok && prev != key {
+				key = block.EvidenceKey
+			}
+			promoted[block.EvidenceKey] = key
+		}
+	}
+	return promoted
+}
+
+func (e *Engine) evaluateDelivery(ctx context.Context, run domain.Run, merged domain.Observation, settings domain.Settings, promoted map[string]string) (domain.ReasoningResult, error) {
+	if run.Source != domain.SourceLinkedIn {
+		return e.analyzeCandidates(ctx, run, merged, settings)
+	}
+	result, found, err := e.store.ProgressiveEvaluation(ctx, run.ID)
+	if err != nil {
+		return result, err
+	}
+	if !found {
+		return e.analyzeCandidates(ctx, run, merged, settings)
+	}
+	eligible := map[string]bool{}
+	for _, snapshot := range merged.Snapshots {
+		for _, block := range snapshot.Blocks {
+			eligible[block.EvidenceKey] = true
+		}
+	}
+	seen := map[string]bool{}
+	assessments := result.CandidateAssessments[:0]
+	for _, a := range result.CandidateAssessments {
+		if key := promoted[a.EvidenceKey]; key != "" {
+			a.EvidenceKey = key
+		}
+		if eligible[a.EvidenceKey] && !seen[a.EvidenceKey] {
+			seen[a.EvidenceKey] = true
+			assessments = append(assessments, a)
+		}
+	}
+	result.CandidateAssessments = assessments
+	items := result.Items[:0]
+	for _, item := range result.Items {
+		if key := promoted[item.EvidenceKey]; key != "" {
+			item.EvidenceKey = key
+		}
+		if seen[item.EvidenceKey] {
+			items = append(items, item)
+		}
+	}
+	result.Items = items
+	delta := merged
+	delta.Snapshots = nil
+	for _, snapshot := range merged.Snapshots {
+		blocks := snapshot.Blocks
+		snapshot.Blocks = nil
+		for _, block := range blocks {
+			if !seen[block.EvidenceKey] {
+				snapshot.Blocks = append(snapshot.Blocks, block)
+			}
+		}
+		if len(snapshot.Blocks) > 0 {
+			delta.Snapshots = append(delta.Snapshots, snapshot)
+		}
+	}
+	if len(delta.Snapshots) > 0 {
+		extra, err := e.analyzeCandidates(ctx, run, delta, settings)
+		if err != nil {
+			return result, err
+		}
+		result.Items = append(result.Items, extra.Items...)
+		result.CandidateAssessments = append(result.CandidateAssessments, extra.CandidateAssessments...)
+		result.RepeatedClaimsCollapsed += extra.RepeatedClaimsCollapsed
+		result.DeferredByBudget += extra.DeferredByBudget
+		result.Limitations = append(result.Limitations, extra.Limitations...)
+		if extra.Summary != "" {
+			result.Summary += "\n" + extra.Summary
+		}
+	}
+	merged.Coverage["progressiveDelivery"] = map[string]any{"initialKeys": len(seen), "additionalKeys": len(result.CandidateAssessments) - len(seen)}
+	bindReasoningSourceURLs(merged, &result)
+	return result, validateReasoning(merged, result)
 }

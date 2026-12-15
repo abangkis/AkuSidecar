@@ -236,6 +236,10 @@ func (e *Engine) process(ctx context.Context, runID string, allowPlanning bool) 
 		return errors.New("no accepted observation")
 	}
 	merged := mergeObservations(observations)
+	var promoted map[string]string
+	if len(observations) > 1 && observations[0].Coverage["adapterFrame"] != nil {
+		promoted = deliveryPromotions(observations[0], merged)
+	}
 	mergeDurableRunCoverage(merged.Coverage, run.Coverage)
 	if len(observations) > 1 {
 		if receipt, ok := merged.Coverage["acquisitionPlanning"].(map[string]any); ok {
@@ -297,7 +301,7 @@ func (e *Engine) process(ctx context.Context, runID string, allowPlanning bool) 
 	if err != nil || followUpQueued {
 		return err
 	}
-	if err = e.evaluateCandidatesAndCompleteRun(ctx, runID, run, merged, settings, continuity); err != nil {
+	if err = e.evaluateCandidatesAndCompleteRun(ctx, runID, run, merged, settings, continuity, promoted); err != nil {
 		return err
 	}
 	_, err = e.startNext(ctx, run.SessionID)

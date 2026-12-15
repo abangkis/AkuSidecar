@@ -2,7 +2,48 @@
 
 This is the offline design for scheduled feed collection. See the separate
 [Sidecar shadow observer](capture-budget-shadow.md) for the measurement implementation.
-The extension, settings and existing acquisition planner remain unchanged.
+The opt-in LinkedIn pilot below implements incremental evaluation. The allocation
+and settlement model remains a simulation.
+
+## LinkedIn Bridge pilot
+
+The Sidecar config switch `capture.linkedInProgressiveV2` defaults to false.
+It applies to prepared updates (scheduler and Prepare) on the LinkedIn Bridge
+route with `maxAcquisitionRounds` above one. Existing target, calibration,
+permission and daily acquisition gates still apply. Leave other sources and
+collectors on their current policy. Disable the flag for new sessions to roll
+back. Drain in-flight commands before replacing either component.
+
+Sidecar offers `adapterGrant` on the existing command. The deadline is Unix
+milliseconds derived from session creation. The pilot uses 95 s elapsed,
+45 s of browser work and 12 distinct keys as outer continuation guards.
+These are not an allocation from a live shared ledger. They cannot preempt
+a capture in progress. Cross-source settlement, hard admission against actual
+browser time and model reservations remain separate work. Existing provider
+usage controls and terminal shadow measurement remain in effect.
+
+The compatibility transport carries one observation per command and at most
+two deliveries. The envelope `adapterDelivery` provides the expected sequence,
+previous cumulative browser time, used keys and final flag. The adapter sends
+`coverage.adapterFrame` with version, grantId, seq, cumulative browserMs and stop.
+The validated observation supplies evidence and the existing frontier supplies
+navigation. The adapter reports progress only on a productive frontier with an
+anchor. A missing first frame uses the legacy planner. After negotiation a
+missing, mismatched or regressing frame is rejected. Command claims fence replay.
+
+When progress is admitted, the follow-up command and pending evaluation marker
+commit together. AI can evaluate the first eligible evidence while Bridge
+continues. A private SQLite checkpoint survives until successful selection or
+cancellation. Final evaluation uses remaining keys after identity reconciliation
+and continuity filtering. No new keys means no extra AI call. A failed browser
+continuation can finalize the prefix. An interrupted initial evaluation fails
+closed after browser retirement and requires explicit retry. A successful prefix
+is retained across a failed delta. Selection and publication still happen once.
+
+Check `acquisitionPlanning.mode` for `adapter_v2`, and `progressiveDelivery`
+for initialKeys and additionalKeys on incremental runs. Compare wall time,
+provider invocations, tokens, unique evidence and delivered items with legacy
+batches before widening rollout. Overlap alone does not prove a latency win.
 
 ## Objective and units
 

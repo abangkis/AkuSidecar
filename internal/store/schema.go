@@ -799,6 +799,10 @@ CREATE TABLE IF NOT EXISTS bridge_commands (
 
 CREATE INDEX IF NOT EXISTS bridge_commands_run_status ON bridge_commands(run_id, status, created_at);
 
+CREATE TABLE IF NOT EXISTS progressive_evaluations (
+ run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+ result_json TEXT
+);
 CREATE TABLE IF NOT EXISTS observations (
   id TEXT PRIMARY KEY,
   run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,

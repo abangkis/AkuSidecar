@@ -95,6 +95,9 @@ func (s *Store) CompleteRun(ctx context.Context, run domain.Run, result domain.R
 			return err
 		}
 	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM progressive_evaluations WHERE run_id=?", run.ID); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='completed',stage='completed',completed_at=?,summary=?,coverage_json=? WHERE id=?`, now, result.Summary, string(coverageRaw), run.ID); err != nil {
 		return err
 	}
@@ -227,6 +230,9 @@ func (s *Store) CancelSession(ctx context.Context, id string) error {
 		WHERE session_id=? AND state='preparing' AND EXISTS (SELECT 1 FROM sessions WHERE id=? AND status='cancelled')`, id, id); err != nil {
 		return err
 	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM progressive_evaluations WHERE run_id IN (SELECT id FROM runs WHERE session_id=?)", id); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, `UPDATE runs SET status='cancelled',stage='cancelled',completed_at=? WHERE session_id=? AND status IN ('queued','waiting_for_bridge','reasoning')`, now, id); err != nil {
 		return err
 	}
@@ -266,6 +272,9 @@ func (s *Store) RetryFailedRun(ctx context.Context, runID string) (domain.Run, e
 	}
 	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `UPDATE sessions SET status='running',active_source=?,completed_at=NULL,error_json=NULL WHERE id=?`, run.Source, run.SessionID); err != nil {
+		return domain.Run{}, err
+	}
+	if _, err = tx.ExecContext(ctx, "DELETE FROM progressive_evaluations WHERE run_id=? AND result_json IS NULL", runID); err != nil {
 		return domain.Run{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE runs SET status='reasoning',stage='reasoning',completed_at=NULL,summary='',error_json=NULL WHERE id=?`, runID); err != nil {
