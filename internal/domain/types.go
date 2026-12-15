@@ -568,11 +568,18 @@ const (
 	BudgetAuthorityUser      BudgetAuthority = "user"
 )
 
+// CaptureBudgetStart freezes the existing admission counters for observation only.
+type CaptureBudgetStart struct {
+	DailyLeft     int64 `json:"dailyLeft"`
+	AutomaticLeft int64 `json:"automaticLeft"`
+}
+
 type UpdatePolicy struct {
-	CaptureTarget   *CaptureTarget  `json:"captureTarget,omitempty"`
-	Trigger         UpdateTrigger   `json:"trigger"`
-	Delivery        UpdateDelivery  `json:"delivery"`
-	BudgetAuthority BudgetAuthority `json:"budgetAuthority"`
+	CaptureBudgetStart *CaptureBudgetStart `json:"-"`
+	CaptureTarget      *CaptureTarget      `json:"captureTarget,omitempty"`
+	Trigger            UpdateTrigger       `json:"trigger"`
+	Delivery           UpdateDelivery      `json:"delivery"`
+	BudgetAuthority    BudgetAuthority     `json:"budgetAuthority"`
 }
 
 func (policy UpdatePolicy) Validate() error {

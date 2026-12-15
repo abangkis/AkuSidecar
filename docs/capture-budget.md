@@ -1,7 +1,8 @@
 # Capture budget and adapter contract proposal
 
-This is an offline design for scheduled feed collection. The Go engine, extension,
-settings and existing acquisition planner remain unchanged.
+This is the offline design for scheduled feed collection. See the separate
+[Sidecar shadow observer](capture-budget-shadow.md) for the measurement implementation.
+The extension, settings and existing acquisition planner remain unchanged.
 
 ## Objective and units
 

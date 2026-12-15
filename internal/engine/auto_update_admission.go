@@ -177,7 +177,8 @@ func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptiv
 		return domain.Session{}, err
 	}
 	estimatedTokens := e.estimatedAutoUpdateTokens(ctx)
-	if !tokenLimits(settings).allows(usage, estimatedTokens) {
+	limits := tokenLimits(settings)
+	if !limits.allows(usage, estimatedTokens) {
 		return domain.Session{}, errors.New("automatic token allowance reached")
 	}
 	if err := e.store.RecordAutoUpdateAttempt(ctx, ""); err != nil {
@@ -193,6 +194,7 @@ func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptiv
 	}
 	session, err = e.startSession(startCtx, "What materially changed since my last prepared batch?", domain.UpdatePolicy{
 		Trigger: trigger, Delivery: domain.UpdateDeliveryPrepared, BudgetAuthority: domain.BudgetAuthorityAutomatic,
+		CaptureBudgetStart: &domain.CaptureBudgetStart{DailyLeft: limits.daily - usage.QuotaTotal, AutomaticLeft: limits.automatic - usage.QuotaAutomatic},
 	})
 	if err != nil {
 		_ = e.store.RecordAutoUpdateAttempt(context.Background(), err.Error())

@@ -59,6 +59,9 @@ func (s *Store) createUpdateSession(ctx context.Context, intent string, settings
 		"delivery":        policy.Delivery,
 		"budgetAuthority": policy.BudgetAuthority,
 	}
+	if policy.Delivery == domain.UpdateDeliveryPrepared && policy.CaptureBudgetStart != nil {
+		coverageValue["captureBudgetStart"] = policy.CaptureBudgetStart
+	}
 	if policy.CaptureTarget != nil {
 		coverageValue["captureTarget"] = policy.CaptureTarget
 	}

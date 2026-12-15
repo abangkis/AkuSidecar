@@ -65,6 +65,7 @@ func (e *Engine) finalizeSessionLocked(ctx context.Context, sessionID string) er
 			operational.Problem(e.logger, "session_finalization", "record_update", "failed", recordErr, sessionID)
 		}
 		e.scheduler.notify()
+		e.recordCaptureBudgetShadow(ctx, sessionID)
 	}
 	if _, retentionErr := e.store.EnforceRetention(ctx, settings); retentionErr != nil {
 		operational.Problem(e.logger, "session_finalization", "retention", "failed", retentionErr, sessionID)

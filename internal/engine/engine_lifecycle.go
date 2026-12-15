@@ -86,6 +86,9 @@ func (e *Engine) CancelSession(ctx context.Context, id string) error {
 		return err
 	}
 	e.releaseTerminalCaptureSessions(ctx)
+	if session.Coverage["captureBudgetStart"] != nil {
+		e.recordCaptureBudgetShadow(ctx, id)
+	}
 	return nil
 }
 
