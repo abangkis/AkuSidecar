@@ -1,0 +1,139 @@
+# Capture budget and adapter contract proposal
+
+This is an offline design for scheduled feed collection. The Go engine, extension,
+settings and existing acquisition planner remain unchanged.
+
+## Objective and units
+
+Maximize distinct, relevant information delivered across enabled sources within
+a common deadline. Track selected organic evidence as an observable proxy,
+then check novelty, event merges, source coverage, failures and user feedback.
+Do not reward raw volume or require a source to fill an allowance.
+
+| Per batch | Target | Simulation ceiling | Meter |
+| --- | ---: | ---: | --- |
+| Time | 55 s | 95 s | Elapsed from session creation through finalization, including queues and AI |
+| Capture | 35 s | 45 s | Sum of claimed browser command intervals across sources, including failures |
+| Capture slots | 8 | 12 | Distinct normalized evidence keys per source run, summed across the batch |
+| Intelligence | 50k | 100k | Input + output + reasoning output, following internal/store/auto_update_usage.go |
+
+Use a monotonic batch deadline in production. Parallel work shares elapsed time
+but consumes separate browser and model resources. Queueing consumes time only.
+A timeout must still release or safely reconcile the browser lease. Never skip
+cleanup to meet the deadline. Meter real use even for rejected or late results.
+
+An unchanged repeat within a run consumes browser time but no additional slot.
+An unchanged item from earlier batches consumes a discovery slot on first sight
+in this batch. Apply continuity checks before evaluation. Fresh and changed
+evidence may proceed. Edits under an already accepted key update evidence without
+a second evaluation in that run. Defer conflicting classifications for review.
+Route confirmed labels to Ads using the platform evidence rule in
+internal/httpapi/web/timeline-rendering.js. They consume discovery and actual AI
+cost, contribute zero organic yield and stay separate from organic evaluation
+in the proposed protocol. Never infer ads from text alone.
+
+## Initial allocation for shadow testing
+
+For the measured three eligible sources, reserve 12 s and two slots each,
+leaving 9 s and six slots shared. Each source may draw from the pool while its
+peers retain their unused minimum. A minimum protects an opportunity, not a
+guarantee of successful capture. Release unused protection on terminal return.
+Do not transfer unused time past the batch deadline. For fewer eligible sources
+return the unused share to the pool. For larger sets, scale minima to fit before
+admission and rotate priority across batches when even one slot each cannot fit.
+The replay is scoped to three sources.
+
+Protect 25k tokens for event resolution and detection. Initially at most 75k are
+available for source reasoning and planning together. Shared work can use any
+unused source allowance after settlement. If its estimate still exceeds the
+remaining batch quota, defer optional work and report unresolved items without
+asserting a merge. Existing daily, automatic and manual reserve checks always
+take precedence. Reserve once per operation ID, reconcile with measured usage once,
+and hold unknown costs pending reconciliation. Never reset a quota on retry.
+
+## Proposed protocol
+
+Sidecar binds a grant to one session, run, source, adapter capability, browser
+lease and document. Browser ownership, permission, pacing, cancellation, access
+challenges and any user pause are authoritative before every dispatch or renewal.
+The adapter chooses discovery, scroll, retry, continuation and when to stop.
+No command count, round number or source-specific selector is part of v2.
+
+The offline receiver models the following subset, with times in milliseconds.
+The binding and token ledger live on the Sidecar side. The adapter cannot call a
+provider directly or increase the grant. The goal is fixed to novel feed evidence.
+
+```json
+{"version":2,"grantId":"g","source":"x","deadlineMs":95000,"browserMs":12000,"maxKeys":2}
+{"version":2,"grantId":"g","seq":1,"browserMs":4000,"entries":[{"key":"k","ad":false}],"stop":"progress","cursor":null}
+{"version":2,"grantId":"g","seq":2,"browserMs":7900,"entries":[],"stop":"exhausted","cursor":"local"}
+```
+
+- Negotiate v2 explicitly. Absent capability keeps the existing legacy planner
+  and Observation path. Version 1 here is a local normalization wrapper for that
+  path, not an existing wire version. Never downgrade and repeat an in-flight job.
+- Sidecar derives keys and ad flags from validated evidence. Entries reference
+  accepted blocks, never arbitrary adapter-selected IDs. Time uses the same
+  origin as the local grant clock. Validate cumulative browser usage against
+  Sidecar measurements. Keep each grant serialized within the source run.
+- Sequence starts at one. Exact retries have no effects. Reject conflicting
+  retries, gaps, regressions and overspending atomically. Persist accepted keys
+  and evaluation intent in one transaction in production. The fixture uses an
+  in-memory map shared across continuation grants. Evaluation means eligibility
+  for continuity filtering, never an automatic model call.
+- A progress frame retains its reservation. Terminal outcomes are complete,
+  no_gain, exhausted, blocked or failed. Preserve accepted partial evidence,
+  release unused allowance once and expose the reason. Only exhausted can offer
+  an opaque cursor. Bind it to the original run and document, consume it once
+  under a fresh grant after rechecking admission. Expired or revoked work cannot
+  add evidence. Reconcile actual outstanding charges independently.
+- In the example 4,100 browser ms and one slot return. The second frame reports
+  cumulative usage of 7,900 ms. The first 4,000 ms are already included.
+
+## Reproducing the assessment
+
+From AkuSidecar with Node 24 and an explicit local ledger path, run
+
+```powershell
+node --test scripts/capture-budget.test.mjs
+node scripts/capture-budget-replay.mjs <database-path> 2026-12-15T08:53:00Z
+```
+
+The script uses read-only SQLite with a single consistent snapshot and prints
+aggregates only. It selects completed, partial and failed scheduler batches with
+exactly one run each for Instagram, LinkedIn and X. The last 48 hours are a
+subset of seven days, not an independent test. Later retention can change counts.
+The ledger spans multiple runtime versions. Legacy observations and simulated
+per-snapshot v2 frames agreed on ordered evaluation keys, ads and key counts for
+706 observations including 248 in the shorter window. No live transport tested.
+
+| Policy | Capture fits 7d / 48h | All budgets fit 7d / 48h | Organic keys exposed by capture 7d / 48h |
+| --- | ---: | ---: | ---: |
+| Equal partitions, 15 s and 4 slots | 62 / 32 | 48 / 31 | 96 / 26 |
+| Protected 12 s and 2 slots, no return | 162 / 71 | 111 / 61 | 19 / 2 |
+| Protected 12 s and 2 slots, return | 169 / 72 | 115 / 62 | 18 / 2 |
+| Protected 10 s and 2 slots, return | 182 / 74 | 124 / 64 | 22 / 1 |
+| Protected 12 s, return and 25k AI reserve | 169 / 72 | 115 / 62 | 18 / 2 |
+| Pool without minimum | 184 / 76 | 126 / 66 | 22 / 1 |
+| Targets as ceilings, protected 10 s and 2 slots | 23 / 11 | 4 / 3 | 114 / 28 |
+
+Denominators are 259 and 81 batches. Selected evidence counts were 261 and 82,
+including two and one labeled ads respectively. The 25k shared reserve covered
+134/141 and 50/50 nonempty shared charges before returns. A 20k reserve covered
+6/141 and 2/50. A 30k reserve covered all but constrained source spending more.
+The 95 s elapsed limit alone fit 146/259 and 72/81 batches.
+
+Replay preserves observed claim order. It uses hindsight for each indivisible
+command cost and the last completion of each source. A denied prefix blocks later
+commands for that source. Unclaimed commands have zero browser time. Failed claims
+can include long stalls. Original elapsed and AI costs are held constant even
+when capture would change. A fit can include historical failures. Exposure counts
+selected organic keys first found in denied commands. It does not predict lost
+items, reranking, time saved or additional discoveries. The 12 s option exposes
+fewer keys over seven days. The 10 s option fits more batches and exposes fewer
+keys over 48 hours. Compare both in shadow mode before choosing a default.
+
+Next validate admission, settlement, revocation, cancellation, idempotence across
+restarts and daily limits in Sidecar. Record predicted versus actual command cost,
+per-source starvation, time to first useful result and final latency. Keep the
+existing implementation authoritative until a separately approved rollout.
