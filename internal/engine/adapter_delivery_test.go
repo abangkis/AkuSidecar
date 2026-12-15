@@ -38,7 +38,10 @@ func (p *deliveryProbe) Analyze(ctx context.Context, run domain.Run, obs domain.
 	if p.fail {
 		return domain.ReasoningResult{}, domain.ReasoningTelemetry{}, errors.New("fixture failure")
 	}
-	return p.Deterministic.Analyze(ctx, run, obs, k)
+	result, telemetry, err := p.Deterministic.Analyze(ctx, run, obs, k)
+	zero := int64(0)
+	telemetry.InputTokens, telemetry.OutputTokens = &zero, &zero
+	return result, telemetry, err
 }
 func deliveryFixture(t *testing.T, enabled, fail bool) (*Engine, *deliveryProbe, domain.Session, *domain.BridgeCommand) {
 	t.Helper()
@@ -281,5 +284,100 @@ func TestProgressiveDeliveryPrefixStoredBeforeBrowserReturns(t *testing.T) {
 	receipt, _ := done.Runs[0].Coverage["progressiveDelivery"].(map[string]any)
 	if receipt["initialKeys"] != float64(1) || receipt["additionalKeys"] != float64(0) {
 		t.Fatal(receipt)
+	}
+}
+
+func TestProgressiveDeliveryUnchangedPrefix(t *testing.T) {
+	const old = "7000000000000000001"
+	const fresh = "7000000000000000002"
+	for _, mode := range []string{"fresh", "repeat", "failure", "terminal", "quota"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := context.Background()
+			e, p, previous, seed := deliveryFixture(t, true, false)
+			close(p.release)
+			if _, err := e.AcceptObservation(ctx, seed.ID, seed.RunID, frameFixture(seed, 1, "complete", old)); err != nil {
+				t.Fatal(err)
+			}
+			waitSession(t, e, previous.ID, func(s domain.Session) bool { return s.Status == "completed" })
+			if !e.WaitForIdle(3*time.Second) || len(p.calls) != 1 {
+				t.Fatal("missing prior evaluation")
+			}
+			<-p.calls
+			session, err := e.StartPreparedUpdateNow(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			runID := session.Runs[0].ID
+			cmd, err := e.ClaimCommand(ctx, runID, "bridge-test")
+			if err != nil || cmd == nil {
+				t.Fatal("initial claim", err)
+			}
+			stop := "progress"
+			if mode == "terminal" {
+				stop = "no_gain"
+			}
+			if _, err = e.AcceptObservation(ctx, cmd.ID, runID, frameFixture(cmd, 1, stop, old)); err != nil {
+				t.Fatal(err)
+			}
+			if !e.WaitForIdle(3*time.Second) || len(p.calls) != 0 {
+				t.Fatal("AI called for unchanged prefix")
+			}
+			if mode != "terminal" {
+				result, found, err := e.store.ProgressiveEvaluation(ctx, runID)
+				if err != nil || !found || len(result.CandidateAssessments) != 0 {
+					t.Fatal("missing empty prefix", err)
+				}
+				if mode == "quota" {
+					tokens := int64(100000)
+					if err = e.store.SaveTelemetry(ctx, domain.ReasoningTelemetry{ID: domain.NewID("reasoning"), RunID: runID, Phase: "candidate_evaluation", Provider: "fixture", Model: "fixture", Status: "completed", InputTokens: &tokens, OutputTokens: &tokens, CreatedAt: domain.Now()}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				next, err := e.ClaimCommand(ctx, runID, "bridge-test")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if mode == "quota" {
+					if next != nil {
+						t.Fatal("spent exhausted quota")
+					}
+				} else if next == nil {
+					t.Fatal("lost continuation")
+				} else if mode == "failure" {
+					_, err = e.FailCommand(ctx, next.ID, runID, domain.Failure{Code: "bridge_failure", Stage: "capture"})
+				} else {
+					ids := []string{old}
+					if mode == "fresh" {
+						ids = append(ids, fresh)
+					}
+					_, err = e.AcceptObservation(ctx, next.ID, runID, frameFixture(next, 2, "complete", ids...))
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			done := waitSession(t, e, session.ID, func(s domain.Session) bool { return s.Status != "running" })
+			run := done.Runs[0]
+			if run.Status != "completed" {
+				t.Fatal(run.Status, run.Error)
+			}
+			if mode == "quota" && run.Coverage["adapterAdmissionStop"] != "source_limit" {
+				t.Fatal(run.Coverage["adapterAdmissionStop"])
+			}
+			if mode == "fresh" {
+				if len(p.calls) != 1 {
+					t.Fatal("expected one call")
+				}
+				if keys := <-p.calls; len(keys) != 1 || keys[0] != "linkedin:"+fresh {
+					t.Fatal(keys)
+				}
+			}
+			if len(p.calls) != 0 {
+				t.Fatal("unexpected evaluation")
+			}
+			if _, found, err := e.store.ProgressiveEvaluation(ctx, runID); found || err != nil {
+				t.Fatal("checkpoint leaked", err)
+			}
+		})
 	}
 }

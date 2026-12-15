@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"time"
@@ -43,6 +44,12 @@ func (s *Store) failCommand(ctx context.Context, commandID, runID string, failur
 		}
 		expectedStatus = "queued"
 	}
+	return s.finishCaptureFailure(ctx, tx, commandID, runID, failure, expectedStatus, now)
+}
+
+// finishCaptureFailure commits the command and run transition together.
+func (s *Store) finishCaptureFailure(ctx context.Context, tx *sql.Tx, commandID, runID string, failure domain.Failure, expectedStatus, now string) (bool, error) {
+	var err error
 	var runStage string
 	var observationCount int
 	if err = tx.QueryRowContext(ctx, `SELECT r.stage,(SELECT COUNT(*) FROM observations o WHERE o.run_id=r.id) FROM runs r JOIN bridge_commands c ON c.run_id=r.id WHERE r.id=? AND c.id=?`, runID, commandID).Scan(&runStage, &observationCount); err != nil {

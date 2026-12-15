@@ -60,6 +60,17 @@ func (s *Store) StartRun(ctx context.Context, runID string, payload map[string]a
 }
 
 func (s *Store) QueueFollowUp(ctx context.Context, runID string, payload map[string]any) (domain.BridgeCommand, error) {
+	return s.queueFollowUp(ctx, runID, payload, true)
+}
+
+func (s *Store) QueueAdapterFollowUp(ctx context.Context, runID string, payload map[string]any, evaluatePrefix bool) (domain.BridgeCommand, error) {
+	if payload["adapterGrant"] == nil {
+		return domain.BridgeCommand{}, errors.New("missing adapter grant")
+	}
+	return s.queueFollowUp(ctx, runID, payload, evaluatePrefix)
+}
+
+func (s *Store) queueFollowUp(ctx context.Context, runID string, payload map[string]any, evaluatePrefix bool) (domain.BridgeCommand, error) {
 	command := domain.BridgeCommand{ID: domain.NewID("command"), RunID: runID, Type: "collect_visible", Status: "queued", Payload: payload, CreatedAt: domain.Now()}
 	raw, _ := json.Marshal(payload)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -80,7 +91,13 @@ func (s *Store) QueueFollowUp(ctx context.Context, runID string, payload map[str
 			return domain.BridgeCommand{}, errors.New("run no longer eligible for follow-up")
 		}
 		if payload["adapterGrant"] != nil {
-			_, err = tx.ExecContext(ctx, "INSERT INTO progressive_evaluations(run_id) VALUES(?)", runID)
+			// NULL means interrupted or pending. An intentionally empty prefix is
+			// complete at queue time, even if the process stops before the next claim.
+			var result any
+			if !evaluatePrefix {
+				result = "{}"
+			}
+			_, err = tx.ExecContext(ctx, "INSERT INTO progressive_evaluations(run_id,result_json) VALUES(?,?)", runID, result)
 		}
 	}
 	if err != nil {
@@ -189,6 +206,26 @@ func (s *Store) ClaimCommandWithDecision(ctx context.Context, runID, bridgeID, c
 	decision, err := s.captureBehaviorDecision(ctx, tx, captureSource, policy)
 	if err != nil || !decision.Allowed {
 		return nil, decision, err
+	}
+	if command.Payload["adapterGrant"] != nil {
+		reason, err := admitAdapter(ctx, tx, &command, captureSource, s.Now())
+		if err != nil {
+			return nil, batchbehavior.Decision{}, err
+		}
+		if reason != "" {
+			if _, err = tx.ExecContext(ctx, `UPDATE runs SET coverage_json=json_set(coverage_json,'$.adapterAdmissionStop',?) WHERE id=?`, reason, runID); err != nil {
+				return nil, batchbehavior.Decision{}, err
+			}
+			failure := domain.Failure{Code: "capture_budget_exhausted", Stage: "capture", Message: "Adapter admission declined: " + reason}
+			fallback, err := s.finishCaptureFailure(ctx, tx, command.ID, runID, failure, "queued", domain.Now())
+			if err != nil {
+				return nil, batchbehavior.Decision{}, err
+			}
+			if fallback {
+				return nil, batchbehavior.Decision{Reason: "adapter_budget_fallback"}, nil
+			}
+			return nil, batchbehavior.Decision{Reason: "adapter_budget_stop"}, nil
+		}
 	}
 	now := domain.Now()
 	result, err := tx.ExecContext(ctx, `UPDATE bridge_commands SET status='claimed',claimed_by=?,claimed_at=? WHERE id=? AND status='queued'`, bridgeID, now, command.ID)

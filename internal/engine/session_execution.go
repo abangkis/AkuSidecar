@@ -290,15 +290,20 @@ func (e *Engine) process(ctx context.Context, runID string, allowPlanning bool) 
 		}
 		merged = visionObservation
 	}
-	if acquisition.CandidateCount(merged) == 0 {
+	// Continuity controls AI eligibility. A negotiated adapter can still
+	// have a useful frontier when this entire delivery was already seen.
+	empty := acquisition.CandidateCount(merged) == 0
+	if !empty || hasAdapterDelivery(run, observations) {
+		followUpQueued, err := e.executeAcquisitionPlanning(ctx, runID, run, observations, merged, settings, allowPlanning)
+		if err != nil || followUpQueued {
+			return err
+		}
+	}
+	if empty {
 		if err = e.completeRunWithoutCandidates(ctx, runID, run, merged, continuity, len(visionInputs)); err != nil {
 			return err
 		}
 		_, err = e.startNext(ctx, run.SessionID)
-		return err
-	}
-	followUpQueued, err := e.executeAcquisitionPlanning(ctx, runID, run, observations, merged, settings, allowPlanning)
-	if err != nil || followUpQueued {
 		return err
 	}
 	if err = e.evaluateCandidatesAndCompleteRun(ctx, runID, run, merged, settings, continuity, promoted); err != nil {

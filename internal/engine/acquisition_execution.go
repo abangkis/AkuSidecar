@@ -12,8 +12,11 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/reasoning"
 )
 
-// executeAcquisitionPlanning reports whether a queued follow-up must finish before
-// candidate evaluation. The caller retains its existing lock and work ownership.
+func hasAdapterDelivery(run domain.Run, observations []domain.Observation) bool {
+	return run.Source == domain.SourceLinkedIn && len(observations) == 1 && observations[0].Coverage["adapterFrame"] != nil
+}
+
+// A queued follow-up postpones selection. Initial evaluation may overlap it.
 func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, run domain.Run, observations []domain.Observation, merged domain.Observation, settings domain.Settings, allowPlanning bool) (bool, error) {
 	session, err := e.store.GetSession(ctx, run.SessionID)
 	if err != nil {
@@ -31,7 +34,7 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 		return false, err
 	}
 	if allowPlanning && !dailyRoundOne && len(observations) == 1 && e.config.Capture.MaxAcquisitionRounds > 1 {
-		if run.Source == domain.SourceLinkedIn && observations[0].Coverage["adapterFrame"] != nil {
+		if hasAdapterDelivery(run, observations) {
 			return e.continueDelivery(ctx, run, observations[0], merged, settings)
 		}
 		decision := acquisition.DecideFirstRound(run.Source, observations[0], merged)

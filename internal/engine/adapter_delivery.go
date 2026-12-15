@@ -35,9 +35,8 @@ func offerDelivery(payload map[string]any, session domain.Session) {
 		return
 	}
 	deadline := start.UnixMilli() + capturebudget.DeadlineMS
-	if deadline <= time.Now().UnixMilli() {
-		return
-	}
+	// Even an expired offer must pass the claim fence. Omitting it here
+	// would silently route a late command through the legacy planner.
 	payload["adapterGrant"] = adapterGrant{2, domain.NewID("grant"), domain.SourceLinkedIn, deadline, capturebudget.BrowserMS, capturebudget.MaxKeys}
 	payload["adapterDelivery"] = map[string]any{"seq": 1, "usedMs": 0, "usedKeys": 0, "final": false}
 }
@@ -91,7 +90,8 @@ func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, first, me
 	used := acquisition.CandidateCount(mergeObservations([]domain.Observation{first}))
 	cursor := acquisition.ContinuationFrom(first)
 	proceed := frame.Stop == "progress" && cursor != nil && used < grant.Keys && *frame.Browser < grant.Browser && time.Now().UnixMilli() < grant.Deadline
-	receipt := map[string]any{"mode": "adapter_v2", "decision": "finish", "reason": frame.Stop, "followUpQueued": proceed, "followUpNewCandidates": 0}
+	eligible := acquisition.CandidateCount(merged)
+	receipt := map[string]any{"mode": "adapter_v2", "initialEligibleKeys": eligible, "decision": "finish", "reason": frame.Stop, "followUpQueued": proceed, "followUpNewCandidates": 0}
 	if proceed {
 		receipt["decision"] = "request_follow_up"
 	} else if frame.Stop == "progress" {
@@ -106,9 +106,27 @@ func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, first, me
 		return false, err
 	}
 	payload["adapterGrant"] = grant
-	payload["adapterDelivery"] = map[string]any{"seq": 2, "usedMs": *frame.Browser, "usedKeys": used, "final": true}
-	if _, err = e.store.QueueFollowUp(ctx, run.ID, payload); err != nil {
+	// Reobserving a prior native post to establish overlap costs no new slot.
+	prior := []string{}
+	seen := map[string]bool{}
+	for _, snapshot := range first.Snapshots {
+		for _, block := range snapshot.Blocks {
+			key := block.PlatformID
+			if key == "" {
+				key = block.Permalink
+			}
+			if key != "" && !seen[key] && len(prior) < grant.Keys {
+				seen[key] = true
+				prior = append(prior, key)
+			}
+		}
+	}
+	payload["adapterDelivery"] = map[string]any{"seq": 2, "usedMs": *frame.Browser, "usedKeys": used, "final": true, "priorIdentities": prior}
+	if _, err = e.store.QueueAdapterFollowUp(ctx, run.ID, payload, eligible > 0); err != nil {
 		return false, err
+	}
+	if eligible == 0 {
+		return true, nil
 	}
 	// The browser can claim immediately. Keep the existing run worker until
 	// the prefix is durable. A concurrent terminal callback queues one rerun.

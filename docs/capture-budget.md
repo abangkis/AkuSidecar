@@ -2,25 +2,41 @@
 
 This is the offline design for scheduled feed collection. See the separate
 [Sidecar shadow observer](capture-budget-shadow.md) for the measurement implementation.
-The opt-in LinkedIn pilot below implements incremental evaluation. The allocation
-and settlement model remains a simulation.
+The LinkedIn Bridge pilot enforces claim admission and incremental evaluation.
+Other adapters remain on the existing capture path. The terminal shadow
+receipt still compares both allocation profiles.
 
 ## LinkedIn Bridge pilot
 
-The Sidecar config switch `capture.linkedInProgressiveV2` defaults to false.
-It applies to prepared updates (scheduler and Prepare) on the LinkedIn Bridge
-route with `maxAcquisitionRounds` above one. Existing target, calibration,
-permission and daily acquisition gates still apply. Leave other sources and
-collectors on their current policy. Disable the flag for new sessions to roll
-back. Drain in-flight commands before replacing either component.
+`capture.linkedInProgressiveV2` is enabled in the development config and
+defaults to false when absent. It applies to prepared updates (scheduler and
+Prepare) using LinkedIn Bridge with `maxAcquisitionRounds` above one.
+Existing target, calibration, permission and daily acquisition gates apply.
+Drain in-flight commands before replacing either component. Disable the flag
+for new sessions to roll back.
 
-Sidecar offers `adapterGrant` on the existing command. The deadline is Unix
-milliseconds derived from session creation. The pilot uses 95 s elapsed,
-45 s of browser work and 12 distinct keys as outer continuation guards.
-These are not an allocation from a live shared ledger. They cannot preempt
-a capture in progress. Cross-source settlement, hard admission against actual
-browser time and model reservations remain separate work. Existing provider
-usage controls and terminal shadow measurement remain in effect.
+The queued grant is a ceiling. Inside the serialized claim transaction,
+Sidecar computes a live allocation using the protected profile (12 seconds
+and two slots per unstarted peer, scaled down when necessary). The ledger
+charges settled claim intervals including failures and distinct observed
+keys per source. Queued work spends elapsed time only. Active browser claims
+prevent dispatch. The allowance cannot exceed 45 seconds and 12 keys across
+the measured batch, the original grant remainder or the remaining 95-second
+batch window. Other adapters do not yet enforce their own grants.
+
+Admission checks recorded model usage against the smaller of the starting
+daily allowance, automatic allowance and 100k token ceiling, protecting up
+to 25k for shared work. Missing provider counters block admission. Calls still
+in flight have no final usage yet. This is not a token reservation system.
+
+The persisted claim payload carries a cumulative `adapterGrant` and per-command
+`adapterDelivery.expiresAtMs` (Unix milliseconds) and `remainingKeys`. Prior
+native identities can repeat for overlap without consuming another slot.
+Bridge checks time before and after readiness and between snapshots. It stops
+scrolling when the next settle cannot fit or slots are exhausted. Work already
+in progress, focus restoration and cleanup can finish beyond the allowance.
+The ledger charges actual elapsed browser time. A denied continuation records
+`adapterAdmissionStop` and finalizes the accepted evidence without a new claim.
 
 The compatibility transport carries one observation per command and at most
 two deliveries. The envelope `adapterDelivery` provides the expected sequence,
@@ -32,8 +48,10 @@ anchor. A missing first frame uses the legacy planner. After negotiation a
 missing, mismatched or regressing frame is rejected. Command claims fence replay.
 
 When progress is admitted, the follow-up command and pending evaluation marker
-commit together. AI can evaluate the first eligible evidence while Bridge
-continues. A private SQLite checkpoint survives until successful selection or
+commit together. An unchanged first delivery may continue on progress.
+An empty eligible prefix is recorded as a completed empty result in the queue
+transaction. A null checkpoint means a pending or interrupted evaluation.
+AI can evaluate the first eligible evidence while Bridge continues. A private SQLite checkpoint survives until successful selection or
 cancellation. Final evaluation uses remaining keys after identity reconciliation
 and continuity filtering. No new keys means no extra AI call. A failed browser
 continuation can finalize the prefix. An interrupted initial evaluation fails

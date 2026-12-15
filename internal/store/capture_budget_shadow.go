@@ -33,20 +33,10 @@ func (s *Store) RecordCaptureBudgetShadow(ctx context.Context, id string) error 
 	if b.End, err = time.Parse(time.RFC3339Nano, end); err != nil {
 		return err
 	}
-	if err = s.shadowCommands(ctx, id, &b); err != nil {
+	if err = budgetCommands(ctx, s.db, id, &b); err != nil {
 		return err
 	}
-	// Match model_usage.go's non-provider cases for missing counters.
-	// Detection and resolution are shared. Do not attribute them to each run.
-	err = s.db.QueryRowContext(ctx, `WITH costs(shared,i,o,r,status,provider,model) AS (
- SELECT 0,i.input_tokens,i.output_tokens,i.reasoning_output_tokens,i.status,i.provider,i.model FROM reasoning_invocations i
- JOIN runs ru ON ru.id=i.run_id WHERE ru.session_id=?
- UNION ALL SELECT 1,input_tokens,output_tokens,reasoning_output_tokens,status,provider,model FROM event_resolution_invocations WHERE session_id=?
- UNION ALL SELECT 1,input_tokens,output_tokens,reasoning_output_tokens,status,provider,model FROM ai_detection_jobs WHERE session_id=?)
- SELECT COALESCE(SUM((1-shared)*(COALESCE(i,0)+COALESCE(o,0)+COALESCE(r,0))),0),
- COALESCE(SUM(shared*(COALESCE(i,0)+COALESCE(o,0)+COALESCE(r,0))),0),
- COALESCE(MAX((i IS NULL OR o IS NULL) AND status!='bypassed'
- AND provider!='local-index' AND model NOT IN ('none','local-deterministic')),0) FROM costs`, id, id, id).Scan(&b.Reasoning, &b.Shared, &b.MissingUsage)
+	err = budgetUsage(ctx, s.db, id, &b)
 	if err != nil {
 		return err
 	}
@@ -63,8 +53,22 @@ func (s *Store) RecordCaptureBudgetShadow(ctx context.Context, id string) error 
 	return err
 }
 
-func (s *Store) shadowCommands(ctx context.Context, id string, b *capturebudget.Batch) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT r.source,c.id,c.created_at,c.claimed_at,c.completed_at,COALESCE(c.status,''),
+func budgetUsage(ctx context.Context, q evidenceQueryer, id string, b *capturebudget.Batch) error {
+	// Match model_usage.go's non-provider cases for missing counters.
+	// Detection and resolution are shared. Do not attribute them to each run.
+	return q.QueryRowContext(ctx, `WITH costs(shared,i,o,r,status,provider,model) AS (
+ SELECT 0,i.input_tokens,i.output_tokens,i.reasoning_output_tokens,i.status,i.provider,i.model FROM reasoning_invocations i
+ JOIN runs ru ON ru.id=i.run_id WHERE ru.session_id=?
+ UNION ALL SELECT 1,input_tokens,output_tokens,reasoning_output_tokens,status,provider,model FROM event_resolution_invocations WHERE session_id=?
+ UNION ALL SELECT 1,input_tokens,output_tokens,reasoning_output_tokens,status,provider,model FROM ai_detection_jobs WHERE session_id=?)
+ SELECT COALESCE(SUM((1-shared)*(COALESCE(i,0)+COALESCE(o,0)+COALESCE(r,0))),0),
+ COALESCE(SUM(shared*(COALESCE(i,0)+COALESCE(o,0)+COALESCE(r,0))),0),
+ COALESCE(MAX((i IS NULL OR o IS NULL) AND status!='bypassed'
+ AND provider!='local-index' AND model NOT IN ('none','local-deterministic')),0) FROM costs`, id, id, id).Scan(&b.Reasoning, &b.Shared, &b.MissingUsage)
+}
+
+func budgetCommands(ctx context.Context, q evidenceQueryer, id string, b *capturebudget.Batch) error {
+	rows, err := q.QueryContext(ctx, `SELECT r.source,c.id,c.created_at,c.claimed_at,c.completed_at,COALESCE(c.status,''),
  COALESCE(json_extract(c.error_json,'$.code'),''),(
  SELECT json_group_array(DISTINCT json_extract(block.value,'$.evidenceKey'))
  FROM observations o,json_each(o.observation_json,'$.snapshots') snap,json_each(snap.value,'$.blocks') block

@@ -79,6 +79,14 @@ func (e *Engine) claimCommandDecision(ctx context.Context, runID, bridgeID, driv
 		return nil, batchbehavior.Decision{}, fmt.Errorf("%w: command belongs to another collection driver", errStaleCaptureRuntime)
 	}
 	command, decision, err := e.store.ClaimCommandWithDecision(ctx, runID, bridgeID, collector, e.capturePacingPolicy())
+	if err == nil && command == nil {
+		switch decision.Reason {
+		case "adapter_budget_fallback":
+			e.launchProcessAfterObservation(runID, false)
+		case "adapter_budget_stop":
+			_, err = e.startNext(ctx, run.SessionID)
+		}
+	}
 	if err != nil || command == nil {
 		return command, decision, err
 	}
