@@ -3,48 +3,12 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/adaptiveupdate"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
-	"github.com/abangkis/AkuSidecar/internal/store"
 )
-
-const defaultAutoUpdateEstimatedTokens int64 = 100000
-const autoDeepDetectionEstimatedTokens int64 = 20000
-
-type autoUpdateCadence struct {
-	Tier     string
-	Duration time.Duration
-}
-
-func (e *Engine) autoDeepDetectionAllowed(ctx context.Context, settings domain.Settings) bool {
-	if pause, err := e.store.AutoUpdateUsageLimitPause(ctx); err != nil || pause != nil {
-		return false
-	}
-	usage, err := e.store.AutoUpdateBudgetUsage(ctx)
-	if err != nil {
-		return false
-	}
-	autoLimit := int64(settings.AutoUpdateDailyTokenBudget * (100 - settings.AutoUpdateManualReservePct) / 100)
-	return usage.QuotaTotal+autoDeepDetectionEstimatedTokens <= int64(settings.AutoUpdateDailyTokenBudget) && usage.QuotaAutomatic+autoDeepDetectionEstimatedTokens <= autoLimit
-}
-
-func (e *Engine) estimatedAutoUpdateTokens(ctx context.Context) int64 {
-	estimate, err := e.store.EstimatedSessionTokens(ctx)
-	if err != nil || estimate <= 0 {
-		return defaultAutoUpdateEstimatedTokens
-	}
-	if estimate < 50000 {
-		return 50000
-	}
-	if estimate > 250000 {
-		return 250000
-	}
-	return estimate
-}
 
 func (e *Engine) RecordUIAccess(ctx context.Context) {
 	if err := e.store.RecordAutoUpdateUIAccess(ctx); err != nil {
@@ -70,13 +34,13 @@ func (e *Engine) AutoUpdateStatus(ctx context.Context) (domain.AutoUpdateStatus,
 	if err != nil {
 		return domain.AutoUpdateStatus{}, err
 	}
-	dailyBudget := int64(settings.AutoUpdateDailyTokenBudget)
+	limits := tokenLimits(settings)
+	dailyBudget, automaticLimit := limits.daily, limits.automatic
 	behavior, err := e.captureBehaviorStatus(ctx, settings.ActiveSources)
 	if err != nil {
 		return domain.AutoUpdateStatus{}, err
 	}
-	manualReserve := dailyBudget * int64(settings.AutoUpdateManualReservePct) / 100
-	automaticLimit := dailyBudget - manualReserve
+	manualReserve := dailyBudget - automaticLimit
 	status := domain.AutoUpdateStatus{
 		CaptureBehavior:    behavior,
 		SourceCapturePause: sourcePause,
@@ -168,7 +132,7 @@ func (e *Engine) AutoUpdateStatus(ctx context.Context) (domain.AutoUpdateStatus,
 		status.State, status.Reason = "paused", "Prepared batch limit reached"
 		return status, nil
 	}
-	if usage.QuotaAutomatic+estimatedTokens > status.AutomaticTokenLimit || usage.QuotaTotal+estimatedTokens > dailyBudget {
+	if !limits.allows(usage, estimatedTokens) {
 		status.State, status.Reason = "budget_paused", "Automatic token allowance reached"
 		return status, nil
 	}
@@ -226,197 +190,4 @@ func (e *Engine) ConfirmAutoUpdateUsageRestored(ctx context.Context) (domain.Aut
 	}
 	e.scheduler.notify()
 	return e.AutoUpdateStatus(ctx)
-}
-
-var errAutoUpdateDisabled = errors.New("Auto Update is disabled")
-
-func (e *Engine) maybeStartAutoUpdate(ctx context.Context) error {
-	_, err := e.startAutoUpdate(ctx, false)
-	return err
-}
-
-// StartPreparedUpdateNow prepares a finite batch on explicit user request.
-// It keeps all safety and budget gates, but intentionally bypasses the
-// scheduler's cadence gate.
-func (e *Engine) StartPreparedUpdateNow(ctx context.Context) (domain.Session, error) {
-	return e.startAutoUpdate(ctx, true)
-}
-
-// RetryPreparedUpdateAfterReaderClose bypasses only cadence. Adaptive buffer,
-// generation allowance, cooldown and readiness rules remain authoritative.
-func (e *Engine) RetryPreparedUpdateAfterReaderClose(ctx context.Context) (domain.Session, error) {
-	return e.startAutoUpdateMode(ctx, true, true)
-}
-
-func (e *Engine) startAutoUpdate(ctx context.Context, force bool) (session domain.Session, resultErr error) {
-	return e.startAutoUpdateMode(ctx, force, false)
-}
-
-func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptive bool) (session domain.Session, resultErr error) {
-	if err := e.store.ExpirePreparedBatches(ctx); err != nil {
-		return domain.Session{}, err
-	}
-	settings, err := e.store.GetSettings(ctx)
-	if err != nil || !settings.AutoUpdateEnabled {
-		if err == nil {
-			err = errAutoUpdateDisabled
-		}
-		return domain.Session{}, err
-	}
-	if pause, pauseErr := e.store.AutoUpdateUsageLimitPause(ctx); pauseErr != nil {
-		return domain.Session{}, pauseErr
-	} else if pause != nil {
-		return domain.Session{}, errors.New("Auto Update is paused because Codex usage is exhausted; confirm restored usage in Settings")
-	}
-	var schedule store.AutoUpdateScheduleState
-	var tickReceipt *domain.AutoUpdateTickReceipt
-	if force && preserveAdaptive && settings.AutoUpdateMode == "adaptive" {
-		schedule, err = e.store.AutoUpdateScheduleState(ctx)
-		if err != nil {
-			return domain.Session{}, err
-		}
-		batches, batchErr := e.store.PreparedBatches(ctx)
-		if batchErr != nil {
-			return domain.Session{}, batchErr
-		}
-		plan, planErr := e.adaptiveDecision(ctx, "retry", settings, schedule, batches, e.store.Now())
-		if planErr != nil {
-			return domain.Session{}, planErr
-		}
-		if !adaptiveRetryCanBypassCadence(plan) {
-			return domain.Session{}, errors.New(plan.Reason)
-		}
-	}
-	defer func() {
-		if tickReceipt == nil {
-			return
-		}
-		completed := *tickReceipt
-		completed.DecidedAt = e.store.Now().UTC().Format(time.RFC3339Nano)
-		if resultErr != nil {
-			completed.Outcome = "skipped"
-			completed.Reason = resultErr.Error()
-		} else {
-			completed.Outcome = "started"
-			completed.SessionID = session.ID
-		}
-		if err := e.store.CompleteAutoUpdateSchedulerTick(context.Background(), completed); err != nil {
-			operational.Problem(e.logger, "auto_update", "scheduler_receipt", "failed", err, "")
-		}
-	}()
-	if !force {
-		schedule, err = e.store.AutoUpdateScheduleState(ctx)
-		if err != nil {
-			return domain.Session{}, err
-		}
-		now := e.store.Now()
-		cadence := scheduledAutoUpdateCadence(settings)
-		adaptivePlanned := false
-		if settings.AutoUpdateMode == "adaptive" {
-			batches, batchesErr := e.store.PreparedBatches(ctx)
-			if batchesErr != nil {
-				return domain.Session{}, batchesErr
-			}
-			plan, planErr := e.adaptiveDecision(ctx, "scheduler", settings, schedule, batches, now)
-			if planErr != nil {
-				return domain.Session{}, planErr
-			}
-			if !plan.Eligible {
-				return domain.Session{}, nil
-			}
-			adaptivePlanned = true
-			cadence = autoUpdateCadence{Tier: "standby", Duration: adaptiveupdate.StandbyCadence}
-			if plan.RecentDemand {
-				cadence = autoUpdateCadence{Tier: "demand", Duration: adaptiveupdate.RefillCadence}
-			}
-		}
-		if !adaptivePlanned {
-			if _, due := adaptiveupdate.NextTick(schedule, cadence.Duration, now); !due {
-				return domain.Session{}, nil
-			}
-		}
-		// Every scheduled tick is consumed before the shared safety, capacity,
-		// and quota stoppers below. A skipped tick waits for its next cadence.
-		receipt := domain.AutoUpdateTickReceipt{
-			ID: domain.NewID("tick"), TickAt: now.Format(time.RFC3339Nano),
-			Mode: settings.AutoUpdateMode, CadenceTier: cadence.Tier,
-			CadenceMinutes: int(cadence.Duration / time.Minute),
-			NextTickAt:     now.Add(cadence.Duration).Format(time.RFC3339Nano), Outcome: "checking",
-		}
-		if err := e.store.RecordAutoUpdateSchedulerTick(ctx, receipt); err != nil {
-			return domain.Session{}, err
-		}
-		tickReceipt = &receipt
-	}
-	onboarding, err := e.store.Onboarding(ctx)
-	if err != nil || onboarding.Status != "completed" {
-		if err == nil {
-			err = errors.New("complete onboarding before starting Auto Update")
-		}
-		return domain.Session{}, err
-	}
-	if !e.injectedCaptureActive() && e.BridgeStatus().Compatible == false {
-		return domain.Session{}, fmt.Errorf("AkuBridge is not ready")
-	}
-	if active, activeErr := e.store.HasActiveSession(ctx); activeErr != nil || active {
-		if activeErr != nil {
-			return domain.Session{}, activeErr
-		}
-		return domain.Session{}, errors.New("another check is already running")
-	}
-	if calibration, calibrationErr := e.store.ActiveCalibration(ctx); calibrationErr != nil || calibration != nil {
-		if calibrationErr != nil {
-			return domain.Session{}, calibrationErr
-		}
-		return domain.Session{}, errors.New("complete the active calibration before starting Auto Update")
-	}
-	if firstRun, firstRunErr := e.store.CalibrationFirstRunStatus(ctx); firstRunErr != nil || firstRun == "pending" {
-		if firstRunErr != nil {
-			return domain.Session{}, firstRunErr
-		}
-		return domain.Session{}, errors.New("complete first-run calibration before starting Auto Update")
-	}
-	count, err := e.store.PreparedBatchCount(ctx)
-	if err != nil || count >= settings.PreparedBatchLimit {
-		if err == nil {
-			err = errors.New("prepared batch limit reached")
-		}
-		return domain.Session{}, err
-	}
-	usage, err := e.store.AutoUpdateBudgetUsage(ctx)
-	if err != nil {
-		return domain.Session{}, err
-	}
-	autoLimit := int64(settings.AutoUpdateDailyTokenBudget * (100 - settings.AutoUpdateManualReservePct) / 100)
-	estimatedTokens := e.estimatedAutoUpdateTokens(ctx)
-	if usage.QuotaTotal+estimatedTokens > int64(settings.AutoUpdateDailyTokenBudget) || usage.QuotaAutomatic+estimatedTokens > autoLimit {
-		return domain.Session{}, errors.New("automatic token allowance reached")
-	}
-	if err := e.store.RecordAutoUpdateAttempt(ctx, ""); err != nil {
-		return domain.Session{}, err
-	}
-	trigger := domain.UpdateTriggerScheduler
-	if force {
-		trigger = domain.UpdateTriggerUser
-	}
-	startCtx := context.Background()
-	if preserveAdaptive {
-		startCtx = ctx
-	}
-	session, err = e.startSession(startCtx, "What materially changed since my last prepared batch?", domain.UpdatePolicy{
-		Trigger: trigger, Delivery: domain.UpdateDeliveryPrepared, BudgetAuthority: domain.BudgetAuthorityAutomatic,
-	})
-	if err != nil {
-		_ = e.store.RecordAutoUpdateAttempt(context.Background(), err.Error())
-		return domain.Session{}, fmt.Errorf("start: %w", err)
-	}
-	return session, nil
-}
-
-func adaptiveRetryCanBypassCadence(plan adaptiveupdate.Plan) bool {
-	return plan.Eligible || plan.WaitingForCadence
-}
-
-func scheduledAutoUpdateCadence(settings domain.Settings) autoUpdateCadence {
-	return autoUpdateCadence{Tier: "continuous", Duration: time.Duration(settings.AutoUpdateRefillMinutes) * time.Minute}
 }
