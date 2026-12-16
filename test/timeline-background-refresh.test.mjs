@@ -213,6 +213,44 @@ test("failed foreground acquisition resumes pending detection without reviving a
   assert.equal(h.counts.renders, 1); assert.equal(h.timers.size, 1);
 });
 
+test("Ads history replaces one batch at a time and resets on new capture without touching organic items", async t => {
+  const batch = fixture();
+  batch.items = [];
+  batch.latestCheck = null;
+  const make = id => ({ ...linkedInAd("ad:" + id), evidenceKey: id });
+  let latest = { batchId: "empty", ads: [], hasOlder: true };
+  const h = harness(t, batch, async before => {
+    if (before === "empty") return { batchId: "prev", ads: [make("prev")], hasOlder: true };
+    if (before === "prev") return { batchId: "older", ads: [make("older")], hasOlder: false };
+    return latest;
+  });
+  await h.ui.refreshTimeline();
+  await settle();
+  assert.equal(h.ui.timelineSidePaneAvailable("ads"), true);
+  h.ui.openTimelineSidePane("ads");
+  await settle();
+  const update = h.$("#ads-update");
+  const keys = () => h.state.timelineAds.map(ad => ad.evidenceKey);
+  assert.deepEqual(keys(), []);
+  assert.equal(update.classList.contains("hidden"), false);
+  await update.onclick();
+  assert.deepEqual(keys(), ["prev"]);
+  await update.onclick();
+  assert.deepEqual(keys(), ["older"]);
+  assert.equal(update.classList.contains("hidden"), true);
+  h.$("#ads-latest").onclick();
+  assert.deepEqual(keys(), []);
+  await update.onclick();
+  latest = { batchId: "fresh", ads: [make("fresh")], hasOlder: true };
+  await h.ui.refreshCapturedAds();
+  assert.deepEqual(keys(), ["fresh"]);
+  latest = { batchId: "next", ads: [], hasOlder: true };
+  await h.ui.refreshCapturedAds();
+  assert.deepEqual(keys(), []);
+  assert.equal(h.counts.fetches, 1);
+  assert.equal(h.counts.renders, 1);
+});
+
 test("Captured ads remain available without a Timeline check and refresh independently", async t => {
   const empty = { ...fixture(), items: [], latestCheck: null, timelineBatches: [] };
   const ad = { ...linkedInAd("ad:run:key"), evidenceKey: "key" };
@@ -241,6 +279,17 @@ test("Historical Timeline and captured ads share a single card per source key", 
   await settle();
   assert.deepEqual(h.state.timelineAds.map(v => v.id), ["old"]);
   assert.equal(h.cards().length, 1);
+});
+
+test("Retained ads arrive independently of the organic page and win over a recaptured copy", async t => {
+  const legacy = { ...linkedInAd("old"), evidenceKey: "key" };
+  const captured = { ...legacy, id: "ad:new:key" };
+  const h = harness(t, fixture(), async () => ({ retainedAds: [legacy], ads: [captured] }));
+  await h.ui.refreshTimeline();
+  await settle();
+  h.ui.openTimelineSidePane("ads");
+  assert.deepEqual(h.$("#timeline-side-pane-items").children.map(c => c.entry.id), ["old"]);
+  assert.deepEqual(h.state.timelineItems.map(item => item.id), ["post-1"]);
 });
 
 test("An Ads card evaluates only on request and reuses the brief while open", async t => {
@@ -346,7 +395,7 @@ test("Ads retain AI badges and pending detection without duplicating cards acros
   assert.deepEqual(cards().map(node => node.entry.id), ["ad"]);
   h.ui.renderTimeline(batch.items.slice(1), batch.latestCheck);
   assert.equal(h.$("#timeline-ads-count").textContent, "0");
-  assert.match(cards()[0].textContent, /No retained ads/);
+  assert.match(cards()[0].textContent, /No ads in this batch/);
 });
 
 function xAd(id, label) {

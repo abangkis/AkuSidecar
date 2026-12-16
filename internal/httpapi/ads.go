@@ -14,7 +14,24 @@ func (s *Server) listAds(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"ads": ads})
+	runs := make([]string, 0, len(ads))
+	for _, ad := range ads {
+		runs = append(runs, ad.RunID)
+	}
+	page, err := s.store.AdPage(r.Context(), runs, r.URL.Query().Get("before"))
+	if err != nil {
+		return err
+	}
+	current := ads[:0]
+	for _, ad := range ads {
+		if ad.SessionID == page.SessionID {
+			current = append(current, ad)
+		}
+	}
+	return writeJSON(w, http.StatusOK, map[string]any{
+		"ads": current, "retainedAds": page.Retained, "batchId": page.SessionID,
+		"capturedAt": page.At, "hasOlder": page.HasOlder,
+	})
 }
 
 func (s *Server) evaluateAd(w http.ResponseWriter, r *http.Request) error {

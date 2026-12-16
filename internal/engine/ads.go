@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"errors"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -11,26 +10,6 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/store"
 )
-
-var xAdFooter = regexp.MustCompile("(?i)^Ad from [a-z0-9-]+([.][a-z0-9-]+)+$")
-
-// Keep the accepted disclosure vocabulary in sync with both capture adapters.
-// Never infer a paid placement from post text, a partnership or the legacy flag.
-func confirmedAd(source domain.Source, b domain.Block) bool {
-	evidence, ok := b.Presentation["adEvidence"].(map[string]any)
-	if !ok || evidence["kind"] != "platform_ad_label" || evidence["source"] != string(source) {
-		return false
-	}
-	label, _ := evidence["label"].(string)
-	label = strings.TrimSpace(label)
-	switch source {
-	case domain.SourceLinkedIn:
-		return strings.EqualFold(label, "Promoted") || strings.EqualFold(label, "Sponsored") || strings.EqualFold(label, "Dipromosikan")
-	case domain.SourceX:
-		return strings.EqualFold(label, "Ad") || strings.EqualFold(label, "Promoted") || strings.EqualFold(label, "Iklan") || xAdFooter.MatchString(label)
-	}
-	return false
-}
 
 // Reconciliation may promote a fallback key or prefer a richer copy without
 // the disclosure. Use the original label and the reconciled identity together.
@@ -40,7 +19,7 @@ func confirmedBlocks(raw []domain.Observation, merged domain.Observation) map[st
 	for _, obs := range raw {
 		for _, snap := range obs.Snapshots {
 			for j, b := range snap.Blocks {
-				if obs.Source != merged.Source || !confirmedAd(obs.Source, b) {
+				if obs.Source != merged.Source || !domain.ConfirmedAd(obs.Source, b) {
 					continue
 				}
 				key := merged.Snapshots[i].Blocks[j].EvidenceKey
@@ -82,6 +61,7 @@ type CapturedAd struct {
 	Evidence    domain.Block  `json:"evidence"`
 	CreatedAt   string        `json:"createdAt"`
 	RunID       string        `json:"runId"`
+	SessionID   string        `json:"sessionId"`
 }
 
 const (
@@ -107,7 +87,7 @@ func cardsForAdRun(r store.AdRun, raw []domain.Observation) []CapturedAd {
 			}
 			cards = append(cards, CapturedAd{
 				ID: "ad:" + r.ID + ":" + ad.EvidenceKey, Source: r.Source, EvidenceKey: ad.EvidenceKey,
-				Evidence: ad, CreatedAt: r.CreatedAt, RunID: r.ID,
+				Evidence: ad, CreatedAt: r.CreatedAt, RunID: r.ID, SessionID: r.SessionID,
 			})
 			delete(ads, block.EvidenceKey)
 		}

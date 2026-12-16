@@ -622,6 +622,9 @@ export function createTimelineRendering({
   let capturedAds = [];
   let adsBootstrap;
   let retainedAds = [];
+  let adsPage = {};
+  let latestAdsPage;
+  let latestCards = [];
 
   function combinedAds() {
     const combined = [];
@@ -635,22 +638,48 @@ export function createTimelineRendering({
     return combined;
   }
 
-  async function refreshCapturedAds() {
+  function showAdsPage(page, cards) {
+    adsPage = page;
+    capturedAds = cards;
+    state.timelineAds = combinedAds();
+    $("#timeline-ads-count").textContent = String(state.timelineAds.length);
+    syncTimelineSidePaneVisibility();
+    const pane = $("#timeline-side-pane");
+    if (state.sidePaneMode === "ads" && !pane.classList.contains("hidden")) {
+      populateTimelineSidePane();
+      pane.scrollTop = 0;
+    }
+  }
+
+  async function refreshCapturedAds(before = "") {
     const bootstrap = state.bootstrap;
     if (!loadAds || bootstrap?.onboarding?.status !== "completed" || bootstrap.calibration?.active) return;
     const request = ++adsRequest;
+    $("#ads-update").disabled = Boolean(before);
     try {
-      const { ads } = await loadAds();
+      const { ads, retainedAds: historical = [], batchId, capturedAt, hasOlder } = await loadAds(before);
       if (request !== adsRequest || bootstrap !== state.bootstrap) return;
-      capturedAds = ads.filter(ad => ad.id?.startsWith("ad:") && ad.evidenceKey && isTimelineAd(ad));
-      const next = combinedAds();
-      if (next.length === state.timelineAds?.length && next.every((ad, i) => ad.id === state.timelineAds[i].id)) return;
-      state.timelineAds = next;
-      $("#timeline-ads-count").textContent = String(next.length);
-      syncTimelineSidePaneVisibility();
-      if (state.sidePaneMode === "ads" && !$("#timeline-side-pane").classList.contains("hidden")) populateTimelineSidePane();
+      // Preserve existing actions and feedback when a retained card also appears in recent captures.
+      const cards = [
+        ...historical.filter(ad => ad.id && ad.evidenceKey && isTimelineAd(ad)),
+        ...ads.filter(ad => ad.id?.startsWith("ad:") && ad.evidenceKey && isTimelineAd(ad)),
+      ];
+      if (before && !batchId) return refreshCapturedAds();
+      const page = { batchId, capturedAt, hasOlder, history: Boolean(before) };
+      if (!before) {
+        const unchanged = latestAdsPage && latestAdsPage.batchId === batchId
+          && latestAdsPage.hasOlder === hasOlder && latestCards.length === cards.length
+          && cards.every((ad, i) => ad.id === latestCards[i].id);
+        latestAdsPage = page;
+        latestCards = cards;
+        if (unchanged) return;
+      }
+      showAdsPage(page, cards);
     } catch (error) {
       globalThis.AkuWebDiagnostics?.issue("ads_refresh", error);
+      if (before && request === adsRequest) showError(error);
+    } finally {
+      if (request === adsRequest) $("#ads-update").disabled = false;
     }
   }
 
@@ -658,6 +687,9 @@ export function createTimelineRendering({
     if (adsBootstrap !== state.bootstrap) {
       adsBootstrap = state.bootstrap;
       capturedAds = [];
+      latestCards = [];
+      latestAdsPage = null;
+      adsPage = {};
     }
     retainedAds = ads;
     ads = combinedAds();
@@ -678,7 +710,7 @@ export function createTimelineRendering({
       && state.bootstrap?.onboarding?.status === "completed"
       && !state.onboardingEditing
       && !state.bootstrap?.calibration?.active
-      && ((mode === "ads" && state.timelineAds?.length > 0)
+      && ((mode === "ads" && (state.timelineAds?.length > 0 || adsPage.hasOlder || adsPage.history))
         || (Boolean(state.bootstrap?.latestCheck) && state.timelineItems.length > 0));
   }
 
@@ -691,6 +723,7 @@ export function createTimelineRendering({
 
   function openTimelineSidePane(mode = "signals") {
     if (!timelineSidePaneAvailable(mode)) return;
+    if (mode !== "ads" && adsPage.history) showAdsPage(latestAdsPage, latestCards);
     state.sidePaneMode = mode;
     if (mode === "ads") void refreshCapturedAds();
     const pane = $("#timeline-side-pane");
@@ -706,6 +739,10 @@ export function createTimelineRendering({
     const pane = $("#timeline-side-pane");
     if (pane.classList.contains("hidden")) return;
     pane.classList.add("hidden");
+    if (state.sidePaneMode === "ads") {
+      ++adsRequest;
+      if (adsPage.history) showAdsPage(latestAdsPage, latestCards);
+    }
     $("#timeline-side-pane-toggle").setAttribute("aria-expanded", "false");
     $("#timeline-ads-toggle").setAttribute("aria-expanded", "false");
     const container = $("#timeline-side-pane-items");
@@ -719,9 +756,19 @@ export function createTimelineRendering({
   function populateTimelineSidePane() {
     const ads = state.sidePaneMode === "ads";
     const items = ads ? state.timelineAds : state.sidePaneItems;
+    $("#ads-history").classList.toggle("hidden", !ads || !(adsPage.hasOlder || adsPage.history));
+    $("#ads-update").classList.toggle("hidden", !adsPage.hasOlder);
+    $("#ads-history-hint").classList.toggle("hidden", !adsPage.hasOlder);
+    $("#ads-latest").classList.toggle("hidden", !adsPage.history);
+    $("#ads-update").onclick = () => refreshCapturedAds(adsPage.batchId);
+    $("#ads-latest").onclick = () => {
+      ++adsRequest;
+      $("#ads-update").disabled = false;
+      showAdsPage(latestAdsPage, latestCards);
+    };
     $("#timeline-side-pane-title").textContent = ads ? "Ads" : "AI Signals";
     $("#timeline-side-pane-detail").textContent = ads
-      ? "Recent LinkedIn and X ads · up to 50 separate captures from the past 7 days, plus retained Timeline ads."
+      ? [adsPage.history ? "Previous batch" : "Latest batch", adsPage.capturedAt && formatDate(adsPage.capturedAt)].filter(Boolean).join(" · ")
       : state.sidePanePending
         ? `${items.length} routed post${items.length === 1 ? "" : "s"} · Deep Detection is still reviewing this Timeline.`
         : `${items.length} strong-signal post${items.length === 1 ? "" : "s"} routed from the current finite Timeline.`;
@@ -731,7 +778,7 @@ export function createTimelineRendering({
     if (!items.length) {
       const empty = document.createElement("p");
       empty.className = "timeline-side-pane-empty";
-      empty.textContent = ads ? "No retained ads." : "No strong AI-origin signals are routed here yet.";
+      empty.textContent = ads ? "No ads in this batch." : "No strong AI-origin signals are routed here yet.";
       container.append(empty);
       return;
     }

@@ -408,7 +408,7 @@ const {
 const {
   applyStreamWidth, applySingleImageFit, applyPostFreshnessStyle, scheduleTimelineSidePanePosition, syncTimelineSidePanePosition, applyTimelineBatchGap, resetTimelineBatchGap, applyTimelineBoundaryReturnDuration, resetTimelineBoundaryReturnDuration, scheduleBackToTop, syncBackToTopNow, timelineContentContextObstacles, syncBackToTopPosition, syncBackToTopBoundaryPosition, releaseBackToTopBoundary, returnToTop, refreshTimeline, orderTimelineForRevealedBatch, handleFinishLineAction, revealPreparedBatch, routeAIDetectedItems, renderTimeline, renderTimelineNow, renderTimelineActions, observeTimelineItem, scheduleAIDeepRefresh, timelineInteractionActive, queueBackgroundTimelineRefresh, flushBackgroundTimelineRefresh, applyBackgroundTimelineRefresh, invalidateBackgroundTimelineRefresh, renderTimelineSidePane, timelineSidePaneAvailable, syncTimelineSidePaneVisibility, openTimelineSidePane, closeTimelineSidePane, populateTimelineSidePane, refreshCapturedAds
 } = createTimelineRendering({
-  loadAds: () => api("/api/ads"),
+  loadAds: before => api(before ? `/api/ads?before=${encodeURIComponent(before)}` : "/api/ads"),
   $: (...args) => $(...args),
   AI_DEEP_POLL_INTERVAL_MS,
   BACK_TO_TOP_THRESHOLD_PX,
@@ -1786,7 +1786,8 @@ window.setInterval(refreshVisiblePostFreshness, 60 * 1000);
 const playbackRecovery = createPlaybackRecoveryQueue({
   isReady: playbackRecoveryReady,
   resolveEntry: (request) => {
-    const entry = state.timelineItems.find((item) => item.id === request.id);
+    const entry = state.timelineItems.find((item) => item.id === request.id)
+      ?? state.timelineAds?.find(item => item.id === request.id && !item.id.startsWith("ad:"));
     if ((entry?.source || entry?.item?.source) !== request.source
       || !safeSourceUrl(entry.item?.sourceUrl || entry.evidence?.permalink, request.source)) return null;
     return entry.evidence?.media?.some((media) => media.playbackMode === "inline"

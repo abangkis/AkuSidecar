@@ -50,7 +50,11 @@ func (s *Store) ListTimeline(ctx context.Context, limit, offset int) ([]domain.T
 	}
 	var items []domain.TimelineItem
 	if settings.SemanticEventMode == "show_all" {
-		items, err = s.listItems(ctx, `WHERE COALESCE((SELECT state FROM auto_update_batches b WHERE b.session_id=timeline_items.session_id),batch_state) IN ('','visible')`+timelinePresentationOrderSQL+` LIMIT ? OFFSET ?`, limit, offset)
+		adIDs, err := s.timelineAdIDs(ctx)
+		if err != nil {
+			return nil, err
+		}
+		items, err = s.listItems(ctx, "WHERE "+organicTimelineSQL+timelinePresentationOrderSQL+` LIMIT ? OFFSET ?`, adIDs, limit, offset)
 		if err != nil {
 			return nil, err
 		}

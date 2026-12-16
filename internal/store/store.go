@@ -19,6 +19,7 @@ import (
 )
 
 type Store struct {
+	timelineAds             timelineAdIndex
 	diagnosticLogger        *log.Logger
 	db                      *sql.DB
 	path                    string

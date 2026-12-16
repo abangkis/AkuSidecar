@@ -13,16 +13,24 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
-// Frozen reference to the previous full-hydration path. This compares complete
+// Full-hydration reference with organic filtering applied to complete
 // public items, not just IDs, including semantic, evidence and memory fields.
 func legacyTimelinePage(ctx context.Context, s *Store, mode string, limit, offset int) ([]domain.TimelineItem, error) {
-	items, err := s.listItems(ctx, `WHERE COALESCE((SELECT state FROM auto_update_batches b WHERE b.session_id=timeline_items.session_id),batch_state) IN ('','visible')`+timelinePresentationOrderSQL+` LIMIT 1000`)
+	items, err := s.listItems(ctx, `WHERE COALESCE((SELECT state FROM auto_update_batches b WHERE b.session_id=timeline_items.session_id),batch_state) IN ('','visible')`+timelinePresentationOrderSQL)
 	if err != nil {
 		return nil, err
 	}
 	result := make([]domain.TimelineItem, 0, limit)
 	seen, included := 0, 0
+	organic := 0
 	for _, item := range items {
+		if item.Evidence != nil && domain.TimelineAd(item.Source, *item.Evidence) {
+			continue
+		}
+		if organic >= 1000 {
+			break
+		}
+		organic++
 		if item.SemanticEvent != nil && item.SemanticEvent.Relation == "duplicate_report" {
 			if mode == "collapse" && seen >= offset && included <= limit {
 				result = append(result, item)
@@ -201,5 +209,31 @@ func TestTimelinePageReadOnlyPerformance(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatal("complete item projection changed or database changed during the comparison")
 	}
-	t.Logf("read-only equivalence verified: requested=12 returned=%d old_ms=%d new_ms=%d", len(got), before.Milliseconds(), after.Milliseconds())
+	start = time.Now()
+	warm, err := s.ListTimeline(ctx, 12, 0)
+	elapsed := time.Since(start)
+	if err != nil || !reflect.DeepEqual(got, warm) {
+		t.Fatal("warm projection changed", err)
+	}
+	ads, err := s.RetainedTimelineAds(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unique := 0
+	for _, item := range got {
+		if item.SemanticEvent == nil || item.SemanticEvent.Relation != "duplicate_report" {
+			unique++
+		}
+	}
+	target := os.Getenv("AKU_TIMELINE_RETAINED_AD_KEY")
+	found := false
+	for _, ad := range ads {
+		if target != "" && ad.EvidenceKey == target {
+			found = true
+		}
+	}
+	if target != "" && !found {
+		t.Fatal("expected retained ad missing")
+	}
+	t.Logf("organic requested=12 unique=%d returned=%d retainedAds=%d expectedAd=%t reference_ms=%d cold_ms=%d warm_ms=%d", unique, len(got), len(ads), found, before.Milliseconds(), after.Milliseconds(), elapsed.Milliseconds())
 }

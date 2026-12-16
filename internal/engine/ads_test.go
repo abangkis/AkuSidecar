@@ -24,16 +24,16 @@ func TestDistributionLabels(t *testing.T) {
 	} {
 		b := domain.Block{Text: "Promoted"}
 		discloseAd(&b, tc.source, tc.label)
-		if confirmedAd(domain.Source(tc.source), b) != tc.want {
+		if domain.ConfirmedAd(domain.Source(tc.source), b) != tc.want {
 			t.Error(tc)
 		}
-		if confirmedAd("other", b) {
+		if domain.ConfirmedAd("other", b) {
 			t.Fatal("cross-source evidence")
 		}
 	}
 	var b domain.Block
 	discloseAd(&b, "linkedin", "Promoted")
-	if confirmedAd(domain.SourceX, b) {
+	if domain.ConfirmedAd(domain.SourceX, b) {
 		t.Fatal("mismatched source")
 	}
 }
