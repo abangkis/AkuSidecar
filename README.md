@@ -56,7 +56,7 @@ It preserves existing session plans. The legacy collector is no longer available
 - Go 1.21 or newer
 - Windows x64 or macOS x64/arm64 for the current portable preview
 - a valid local Codex login for the managed Codex App Server
-- Source candidate: AkuBridge `0.9.44` / `source-adapters-v171`, pinned by
+- Source candidate: AkuBridge `0.9.45` / `source-adapters-v172`, pinned by
   AkuBrowser/contracts/source-candidate-identity.json; this is not installed or
   published release qualification
 - AkuSupervisor is recommended for normal Windows development and daily

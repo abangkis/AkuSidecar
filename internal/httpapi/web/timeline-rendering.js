@@ -8,6 +8,34 @@ import { createTimelineBackgroundRefresh } from "./timeline-background-refresh.j
 import { createTimelineRefreshCoordinator } from "./timeline-refresh-coordinator.js";
 import { createTimelineRefreshUi, renderWithReadingAnchor } from "./timeline-refresh-ui.js";
 
+// Older LinkedIn captures could retain the disclosure only as attribution.
+// That field also scans body text, so require corroborating company metadata
+// and never override an explicit result from the current adapter.
+function isLegacyLinkedInAd(block, presentation) {
+  return presentation.adLabelVersion === undefined && presentation.promoted === false
+    && /^Promoted$/i.test(presentation.attributionText)
+    && /^\d[\d,. \u00a0\u202f]*\s+(?:followers?|pengikut)$/i.test(presentation.headline)
+    && !presentation.socialContext && !presentation.connectionDegree
+    && !presentation.timestampText && presentation.timestampAvailability === "unavailable"
+    && presentation.timestampSource === "unavailable" && !block.publishedAt
+    && presentation.permalinkSource === "embed_urn"
+    && /^https:\/\/www\.linkedin\.com\/feed\/update\/urn:li:(?:share|ugcPost):\d+\/?$/i.test(block.permalink)
+    && block.contentKind === "post" && block.relationshipType === "original"
+    && !block.parentPermalink && !block.quotedPost
+    && typeof block.author === "string" && Boolean(block.author.trim())
+    && typeof block.text === "string" && Boolean(block.text.trim()) && !/\bpromoted\b/i.test(block.text);
+}
+
+export function isTimelineAd(entry) {
+  if (entry.source !== "linkedin" && entry.source !== "x") return false;
+  const presentation = entry.evidence?.presentation;
+  if (!presentation) return false;
+  const ad = presentation.adEvidence;
+  if (ad === undefined) return entry.source === "linkedin" && isLegacyLinkedInAd(entry.evidence, presentation);
+  return ad?.kind === "platform_ad_label" && ad.source === entry.source
+    && typeof ad.label === "string" && Boolean(ad.label.trim());
+}
+
 export function createTimelineRendering({
   $, AI_DEEP_POLL_INTERVAL_MS, BACK_TO_TOP_THRESHOLD_PX, DEFAULT_TIMELINE_BATCH_GAP_PX, DEFAULT_TIMELINE_BOUNDARY_RETURN_MS, api, buildTimelineItem, closeTimelineContentContextDrawer, formatDate, measureTimelineContentContextTabs, renderAutoUpdateStatus, schedulePassiveMediaEnrichment, scheduleTimelineContentContextPosition, getScrollPerformanceTrace, getScrollUIFrames, showError, showNotice, startVisibleUpdate, state, stopObservingInlineVideoVisibilityWithin, syncRunButtons, syncTimelineContentContextTabs, getTimelineScrollIdle
 }) {
@@ -333,11 +361,8 @@ export function createTimelineRendering({
     for (const entry of items) {
       const detection = enabled ? entry.aiDetection : null;
       result.pending ||= Boolean(detection?.pendingDeep || detection?.pendingMedia);
-      // Route only after capacity selection. The legacy promoted flag can match body text.
-      const ad = entry.evidence?.presentation?.adEvidence;
-      if ((entry.source === "linkedin" || entry.source === "x")
-        && ad?.kind === "platform_ad_label" && ad.source === entry.source
-        && typeof ad.label === "string" && ad.label.trim()) {
+      // Route only after capacity selection.
+      if (isTimelineAd(entry)) {
         result.ads.push(entry);
         continue;
       }

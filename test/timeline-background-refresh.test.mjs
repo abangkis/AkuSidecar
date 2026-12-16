@@ -214,6 +214,38 @@ function linkedInAd(id) {
     evidence: { presentation: { adEvidence: { kind: "platform_ad_label", source: "linkedin", label: "Promoted" } } } };
 }
 
+test("Legacy LinkedIn company disclosures move to Ads on read without rewriting evidence", async t => {
+  const presentation = {
+    attributionText: "Promoted", headline: "70,371 followers", promoted: false,
+    timestampAvailability: "unavailable", timestampSource: "unavailable", permalinkSource: "embed_urn",
+  };
+  const evidence = {
+    author: "AML Watcher", text: "The payment moves fast. Can your controls move faster?",
+    permalink: "https://www.linkedin.com/feed/update/urn:li:share:7519392001784639489/",
+    contentKind: "post", relationshipType: "original", presentation,
+  };
+  const legacy = { ...linkedInAd("legacy"), evidence };
+  const controls = [
+    { ...legacy, source: "x" },
+    ...[{ text: "Promoted" }, { text: "I was promoted yesterday" }, { publishedAt: "2026-12-17" },
+      { relationshipType: "repost" }, { quotedPost: {} }, { permalink: "" }]
+      .map(fields => ({ ...legacy, evidence: { ...evidence, ...fields } })),
+    ...[{ attributionText: "Partnership with LinkedIn" }, { headline: "" }, { timestampText: "2h" },
+      { socialContext: "Someone likes this" }, { promoted: true }, { adLabelVersion: 2 },
+      { adEvidence: { kind: "platform_ad_label", source: "x", label: "Ad" } }]
+      .map(fields => ({ ...legacy, evidence: { ...evidence, presentation: { ...presentation, ...fields } } })),
+  ].map((entry, index) => ({ ...entry, id: String(index) }));
+  const batch = fixture();
+  batch.items = [controls[0], legacy, ...controls.slice(1)];
+  const original = structuredClone(batch.items);
+  const h = harness(t, batch);
+  await h.ui.refreshTimeline();
+  h.ui.openTimelineSidePane("ads");
+  assert.deepEqual(h.$("#timeline-side-pane-items").children.map(node => node.entry.id), ["legacy"]);
+  assert.deepEqual(h.ui.routeAIDetectedItems(batch.items).inline, controls);
+  assert.deepEqual(batch.items, original);
+});
+
 test("LinkedIn Ads partition a selected batch even without AI and preserve organic order", async t => {
   const batch = fixture();
   batch.items = Array.from({ length: 24 }, (_, i) => i % 4 === 0 ? linkedInAd(String(i))
