@@ -12,6 +12,34 @@ type ReaderContentAudit struct {
 	// Zero samples means no recorded observation, including older builds.
 	FirstHiddenMS, HiddenSamples int
 	Recovered                    bool
+	// An empty TimingStop is legacy/unmeasured. With a timing record, -1
+	// denotes an unobserved milestone and zero is a valid first sample.
+	FirstVisibleMS, FirstReadyMS int
+	TimingStop                   string
+}
+
+func (r ReaderContentAudit) validTiming() bool {
+	if r.Mode != "reuse" || r.Route != "bridge" || r.WaitMS < 0 || r.FirstVisibleMS < -1 || r.FirstVisibleMS > r.WaitMS ||
+		r.FirstReadyMS < -1 || r.FirstReadyMS > r.WaitMS || r.Retry != "none" {
+		return false
+	}
+	if r.State == "ready" {
+		return r.TimingStop == "ready" && r.FirstVisibleMS >= 0 && r.FirstReadyMS >= r.FirstVisibleMS
+	}
+	if r.FirstReadyMS != -1 {
+		return false
+	}
+	switch r.TimingStop {
+	case "document_changed", "superseded", "left":
+		return r.State == "left"
+	case "deadline":
+		return r.State == "hidden" || r.State == "unverified" || r.State == "blank"
+	case "minimized":
+		return r.State == "hidden" && r.Reason == "minimized"
+	case "restricted", "other", "unverified":
+		return r.State == r.TimingStop
+	}
+	return false
 }
 
 func (r ReaderContentAudit) valid() bool {

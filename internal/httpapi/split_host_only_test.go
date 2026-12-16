@@ -73,6 +73,14 @@ func TestHostOnlyRetirementActionIsNegotiatedAndAtMostOnce(t *testing.T) {
 		t.Fatal("unnegotiated retirement queued")
 	}
 	bootstrap(`{"sourceWindowLifetime":1,"captureHostClose":1,"captureHostOnlyRetirement":1}`)
+	// A verified reader may still be sampling the existing document when the
+	// runtime needs to relinquish its owner for collection.
+	observer := &pendingSplitAction{
+		action:  splitCaptureAction{ID: "split_observing", Type: "open_native_post"},
+		claimed: true, readerForegroundVerified: true, readerObservationOnly: true,
+		result: make(chan splitActionResult, 1),
+	}
+	s.splitCapture.actions = append(s.splitCapture.actions, observer)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	replaced := make(chan error, 1)
@@ -107,7 +115,7 @@ func TestHostOnlyRetirementActionIsNegotiatedAndAtMostOnce(t *testing.T) {
 	if err := s.CloseSplitCaptureHost(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.splitCapture.actions) != 1 {
+	if len(s.splitCapture.actions) != 2 || s.splitCapture.actions[0] != observer {
 		t.Fatal("retirement replayed")
 	}
 	close(p.release)

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/captureruntime"
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/captureactivity"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/readerbroker"
@@ -63,6 +64,13 @@ func TestReaderBrokerForegroundReturnsManualRequiredAfterNavigationFallback(t *t
 }
 
 func TestReaderBrokerMatchesClickAndVerifiesHelperBeforeCaptureSuccess(t *testing.T) {
+	t.Run("ordinary", func(t *testing.T) { testReaderBrokerSuccess(t, false, true) })
+	t.Run("observation", func(t *testing.T) { testReaderBrokerSuccess(t, true, true) })
+	t.Run("legacy UI", func(t *testing.T) { testReaderBrokerSuccess(t, true, false) })
+}
+
+func testReaderBrokerSuccess(t *testing.T, requestReuse, progress bool) {
+	reuse := requestReuse && progress
 	s, token := splitTestServer(t)
 	req := readerbroker.Request{RequestID: "broker_" + strings.Repeat("a", 32), Source: "x", URL: "https://x.com/a/status/1"}
 	verified := 0
@@ -70,7 +78,21 @@ func TestReaderBrokerMatchesClickAndVerifiesHelperBeforeCaptureSuccess(t *testin
 		return readerbroker.Target{HWND: 123, PID: 456, Value: 1, Action: "split_reader", Expires: time.Now().Add(time.Second)}, func(context.Context) error { verified++; return nil }, nil
 	})
 	entry := &pendingSplitAction{action: splitCaptureAction{ID: "split_reader", Type: "open_native_post", RequestID: req.RequestID, Source: req.Source, URL: req.URL}, brokerReady: make(chan struct{}), brokerDone: make(chan error, 1)}
-	entry.foregroundReady = make(chan struct{})
+	if progress {
+		entry.foregroundReady = make(chan struct{})
+	}
+	manager, err := captureruntime.New(&splitLeaseProcess{done: make(chan error, 1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(manager.Terminate)
+	entry.runtimeLease, err = manager.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	releases := 0
+	entry.interactionRelease = func() { releases++ }
+	entry.result = make(chan splitActionResult, 1)
 	s.splitCapture.actions = []*pendingSplitAction{entry}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -91,7 +113,14 @@ func TestReaderBrokerMatchesClickAndVerifiesHelperBeforeCaptureSuccess(t *testin
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
-	w = splitRequest(s, token, s.splitCapture.key, "POST", "/api/bridge/split-capture/reader/foreground/split_reader", "{}")
+	if manager.Snapshot().ActiveLeases != 1 || releases != 0 {
+		t.Fatal("profile released before foreground")
+	}
+	body := "{}"
+	if requestReuse {
+		body = `{"observeReuse":true}`
+	}
+	w = splitRequest(s, token, s.splitCapture.key, "POST", "/api/bridge/split-capture/reader/foreground/split_reader", body)
 	if w.Code != 200 {
 		t.Fatal(w.Code, w.Body)
 	}
@@ -101,10 +130,62 @@ func TestReaderBrokerMatchesClickAndVerifiesHelperBeforeCaptureSuccess(t *testin
 	if verified != 1 || !entry.readerForegroundVerified {
 		t.Fatal("server verification missing")
 	}
+	if strings.Contains(w.Body.String(), `"observeReuse":true`) != reuse || entry.readerObservationOnly != reuse {
+		t.Fatal(w.Body)
+	}
+	if reuse {
+		if manager.Snapshot().ActiveLeases != 0 || releases != 1 {
+			t.Fatal("profile retained during read-only observation")
+		}
+		next, err := manager.Acquire()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer next.Release()
+		w = splitRequest(s, token, s.splitCapture.key, "POST", "/api/bridge/split-capture/results/split_reader", `{"ok":true,"result":{"readerContent":{"state":"ready","readerMode":"reuse","reason":"ready","waitMs":4300,"retry":"none","timing":{"firstVisibleMs":1200,"firstReadyMs":4200,"stop":"ready"}}}}`)
+		if w.Code != 204 || manager.Snapshot().ActiveLeases != 1 || releases != 1 {
+			t.Fatal("late result disturbed new lease", w.Code, w.Body)
+		}
+		rows, err := s.engine.ReadSplitActionAudit(ctx, "", 24)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, row := range rows {
+			if row.Reader != nil && row.Reader.FirstVisibleMS == 1200 && row.Reader.FirstReadyMS == 4200 && row.Reader.TimingStop == "ready" {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatal("missing persisted timing")
+		}
+	} else if manager.Snapshot().ActiveLeases != 1 || releases != 0 {
+		t.Fatal("ordinary action must keep lease until result")
+	}
+	if !progress {
+		return
+	}
 	select {
 	case <-entry.foregroundReady:
 	default:
 		t.Fatal("no progress after verification")
+	}
+}
+
+func TestSplitReaderObservationDoesNotBlockRotation(t *testing.T) {
+	s, _ := splitTestServer(t)
+	e := &pendingSplitAction{readerObservationOnly: true, claimed: true, action: splitCaptureAction{Type: "open_native_post", ID: "split_observe"}, result: make(chan splitActionResult, 1)}
+	s.splitCapture.actions = []*pendingSplitAction{e}
+	if err := s.RotateSplitCapture(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case result := <-e.result:
+		if !result.OK || !strings.Contains(string(result.Result), "owner_changed") {
+			t.Fatal(result)
+		}
+	default:
+		t.Fatal("rotation left UI waiting")
 	}
 }
 

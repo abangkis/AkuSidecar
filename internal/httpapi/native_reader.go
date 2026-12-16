@@ -100,7 +100,7 @@ func (s *Server) closeNativeReaderAndResume(ctx context.Context) (map[string]any
 			t.mu.Lock()
 			active := false
 			for _, entry := range t.actions {
-				if entry != nil && entry.action.Type == "open_native_post" && !entry.completed {
+				if entry != nil && entry.action.Type == "open_native_post" && !entry.completed && !entry.readerObservationOnly {
 					active = true
 					break
 				}

@@ -45,6 +45,7 @@ func projectReaderContent(entry *pendingSplitAction, result splitActionResult) *
 			State, ReaderMode, Reason, Retry string
 			WaitMS                           *int
 			Visibility                       json.RawMessage
+			Timing                           json.RawMessage
 		}
 	}
 	if len(result.Result) == 0 {
@@ -72,6 +73,13 @@ func projectReaderContent(entry *pendingSplitAction, result splitActionResult) *
 		r.Retry = c.Retry
 	}
 	// Ignore missing/malformed optional evidence without losing the base result.
+	var timing struct {
+		FirstVisibleMS, FirstReadyMS *int
+		Stop                         string
+	}
+	if entry.readerObservationOnly && json.Unmarshal(c.Timing, &timing) == nil && timing.FirstVisibleMS != nil && timing.FirstReadyMS != nil {
+		r.FirstVisibleMS, r.FirstReadyMS, r.TimingStop = *timing.FirstVisibleMS, *timing.FirstReadyMS, timing.Stop
+	}
 	var v struct {
 		FirstHiddenMS, HiddenSamples *int
 		Recovered                    *bool

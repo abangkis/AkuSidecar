@@ -30,6 +30,13 @@ CREATE TABLE IF NOT EXISTS reader_content_audit (
   FOREIGN KEY(action_id,phase,outcome,occurred_at)
     REFERENCES split_action_audit(action_id,phase,outcome,occurred_at) ON DELETE CASCADE
 );
+CREATE TABLE IF NOT EXISTS reader_timing_audit (
+  action_id TEXT NOT NULL, phase TEXT NOT NULL, outcome TEXT NOT NULL, occurred_at TEXT NOT NULL,
+  first_visible_ms INTEGER NOT NULL, first_ready_ms INTEGER NOT NULL, stop_reason TEXT NOT NULL,
+  PRIMARY KEY(action_id,phase,outcome,occurred_at),
+  FOREIGN KEY(action_id,phase,outcome,occurred_at)
+    REFERENCES reader_content_audit(action_id,phase,outcome,occurred_at) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS reader_visibility_audit (
   action_id TEXT NOT NULL, phase TEXT NOT NULL, outcome TEXT NOT NULL, occurred_at TEXT NOT NULL,
   first_hidden_ms INTEGER NOT NULL, hidden_samples INTEGER NOT NULL, recovered INTEGER NOT NULL,
@@ -84,6 +91,14 @@ func (s *Store) RecordSplitActionAudit(ctx context.Context, value SplitActionAud
 			r.Source, r.Route, r.Collection, r.Mode, r.State, r.Reason, r.Retry, r.WaitMS); err != nil {
 			return err
 		}
+		if r.validTiming() {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO reader_timing_audit
+			  (action_id,phase,outcome,occurred_at,first_visible_ms,first_ready_ms,stop_reason)
+			  VALUES(?,?,?,?,?,?,?)`, value.ActionID, value.Phase, value.Outcome, value.OccurredAt,
+				r.FirstVisibleMS, r.FirstReadyMS, r.TimingStop); err != nil {
+				return err
+			}
+		}
 		if r.HiddenSamples > 0 && r.HiddenSamples <= 40 && r.FirstHiddenMS >= 0 && r.FirstHiddenMS <= r.WaitMS {
 			if _, err = tx.ExecContext(ctx, `INSERT INTO reader_visibility_audit
 			  (action_id,phase,outcome,occurred_at,first_hidden_ms,hidden_samples,recovered)
@@ -118,9 +133,11 @@ func (s *Store) ReadSplitActionAudit(ctx context.Context, since string, limit in
 	rows, err := s.db.QueryContext(ctx, `SELECT action_id,action_type,phase,outcome,occurred_at,
 		coalesce(source,''),coalesce(route,''),coalesce(collection,''),coalesce(reader_mode,''),
 		coalesce(content_state,''),coalesce(reason,''),coalesce(retry,''),coalesce(wait_ms,-1),
-		coalesce(first_hidden_ms,0),coalesce(hidden_samples,0),coalesce(recovered,0)
+		coalesce(first_hidden_ms,0),coalesce(hidden_samples,0),coalesce(recovered,0),
+		coalesce(first_visible_ms,0),coalesce(first_ready_ms,0),coalesce(stop_reason,'')
 		FROM split_action_audit LEFT JOIN reader_content_audit USING(action_id,phase,outcome,occurred_at)
 		LEFT JOIN reader_visibility_audit USING(action_id,phase,outcome,occurred_at)
+		LEFT JOIN reader_timing_audit USING(action_id,phase,outcome,occurred_at)
 		WHERE occurred_at>=? ORDER BY occurred_at DESC,action_id DESC,phase DESC,outcome DESC LIMIT ?`, since, limit)
 	if err != nil {
 		return nil, err
@@ -132,7 +149,7 @@ func (s *Store) ReadSplitActionAudit(ctx context.Context, since string, limit in
 		var r ReaderContentAudit
 		if err := rows.Scan(&value.ActionID, &value.ActionType, &value.Phase, &value.Outcome, &value.OccurredAt,
 			&r.Source, &r.Route, &r.Collection, &r.Mode, &r.State, &r.Reason, &r.Retry, &r.WaitMS,
-			&r.FirstHiddenMS, &r.HiddenSamples, &r.Recovered); err != nil {
+			&r.FirstHiddenMS, &r.HiddenSamples, &r.Recovered, &r.FirstVisibleMS, &r.FirstReadyMS, &r.TimingStop); err != nil {
 			return nil, err
 		}
 		if r.valid() {

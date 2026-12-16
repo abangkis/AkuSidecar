@@ -60,7 +60,7 @@ func (s *Server) CloseSplitCaptureHost(ctx context.Context) error {
 	for _, candidate := range t.actions {
 		if candidate.action.Type == "close_capture_host" {
 			entry = candidate // A claimed retirement is never replayed on timeout.
-		} else if !candidate.completed {
+		} else if !candidate.completed && !candidate.readerObservationOnly {
 			t.mu.Unlock()
 			return captureruntime.ErrBusy
 		}

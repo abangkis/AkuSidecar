@@ -57,10 +57,21 @@
     if (typeof value.retryAttempted === "boolean") entry.retryAttempted = value.retryAttempted;
     if (["issued", "none", "skipped", "unknown"].includes(value.retry)) entry.retry = value.retry;
     if (["ready", "blank", "hidden", "minimized", "left", "other", "restricted", "navigation", "loading",
-      "card_only", "unmatched_text", "probe_failed", "tab_unavailable", "url_unavailable"].includes(value.contentReason)) {
+      "card_only", "unmatched_text", "probe_failed", "tab_unavailable", "url_unavailable", "owner_changed"].includes(value.contentReason)) {
       entry.contentReason = value.contentReason;
     }
     if (Number.isInteger(value.waitMs) && value.waitMs >= 0 && value.waitMs <= 60_000) entry.waitMs = value.waitMs;
+    if (entry.readerMode === "reuse" && entry.waitMs !== undefined) {
+      const { firstVisibleMs, firstReadyMs, observationStop } = value;
+      if (Number.isInteger(firstVisibleMs) && firstVisibleMs >= 0 && firstVisibleMs <= entry.waitMs) {
+        entry.firstVisibleMs = firstVisibleMs;
+        if (entry.content === "ready" && Number.isInteger(firstReadyMs) && firstReadyMs >= firstVisibleMs &&
+            firstReadyMs <= entry.waitMs) entry.firstReadyMs = firstReadyMs;
+      }
+      if (["ready", "deadline", "left", "superseded", "document_changed", "minimized", "unverified", "restricted", "other"].includes(observationStop)) {
+        entry.observationStop = observationStop;
+      }
+    }
     if (errorKinds.has(value.errorKind)) entry.errorKind = value.errorKind;
     if (Number.isInteger(value.status) && value.status >= 100 && value.status <= 599) entry.status = value.status;
     if (Number.isInteger(value.elapsedMs) && value.elapsedMs >= 0 && value.elapsedMs <= 600_000) entry.elapsedMs = value.elapsedMs;

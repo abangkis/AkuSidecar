@@ -25,7 +25,7 @@ func TestSplitActionAuditReaderUpgradeAndRetention(t *testing.T) {
 	if err := s.RecordSplitActionAudit(ctx, row); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec("DROP TABLE reader_visibility_audit; DROP TABLE reader_content_audit"); err != nil {
+	if _, err := s.db.Exec("DROP TABLE reader_timing_audit; DROP TABLE reader_visibility_audit; DROP TABLE reader_content_audit"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -64,6 +64,57 @@ func TestSplitActionAuditReaderUpgradeAndRetention(t *testing.T) {
 		t.Fatal(count, err)
 	}
 	if err := s.db.QueryRow("SELECT count(*) FROM reader_visibility_audit").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+}
+
+func TestSplitActionAuditTimingValidationAndRetention(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(filepath.Join(t.TempDir(), "timing.db"), domain.DefaultSettings("expanded", "quiet", "promote_unused_budget", true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	base := ReaderContentAudit{Source: "x", Route: "bridge", Collection: "idle", Mode: "reuse", State: "unverified", Reason: "loading", Retry: "none", WaitMS: 10000, FirstVisibleMS: 0, FirstReadyMS: -1, TimingStop: "deadline"}
+	for i, change := range []func(*ReaderContentAudit){
+		func(r *ReaderContentAudit) {},
+		func(r *ReaderContentAudit) { r.TimingStop = "PRIVATE" },
+		func(r *ReaderContentAudit) { r.FirstVisibleMS = 10001 },
+		func(r *ReaderContentAudit) { r.FirstReadyMS = 500 },
+		func(r *ReaderContentAudit) {
+			r.State = "ready"
+			r.TimingStop = "ready"
+			r.FirstVisibleMS = 1200
+			r.FirstReadyMS = 600
+		},
+	} {
+		r := base
+		change(&r)
+		if err := s.RecordSplitActionAudit(ctx, SplitActionAudit{ActionID: "split_timing" + strconv.Itoa(i), ActionType: "open_native_post", Phase: "result", Outcome: "accepted", Reader: &r}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := s.ReadSplitActionAudit(ctx, "", 10)
+	if err != nil || len(rows) != 5 {
+		t.Fatal(err, rows)
+	}
+	for _, row := range rows {
+		if row.Reader == nil {
+			t.Fatal("optional timing discarded valid base")
+		}
+		if row.ActionID == "split_timing0" {
+			if *row.Reader != base {
+				t.Fatal(row.Reader)
+			}
+		} else if row.Reader.TimingStop != "" {
+			t.Fatal("invalid timing persisted")
+		}
+	}
+	if _, err := s.db.Exec("DELETE FROM split_action_audit"); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := s.db.QueryRow("SELECT count(*) FROM reader_timing_audit").Scan(&count); err != nil || count != 0 {
 		t.Fatal(count, err)
 	}
 }

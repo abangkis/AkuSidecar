@@ -17,6 +17,22 @@ function load(storage, messages = []) {
   return window.akuNativePostDiagnostics;
 }
 
+test("reuse diagnostics keep zero timestamps and reject malformed visibility evidence", () => {
+  const values = new Map();
+  const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) };
+  const trace = load(storage);
+  const id = "broker_" + "b".repeat(32);
+  const base = { readerMode: "reuse", waitMs: 3200, content: "ready", firstVisibleMs: 0, firstReadyMs: 3100, observationStop: "ready" };
+  trace.record(id, "terminal", base);
+  trace.record(id, "terminal", { ...base, firstVisibleMs: 3200, observationStop: "private" });
+  const [first, second] = load(storage).read();
+  assert.equal(first.firstVisibleMs, 0);
+  assert.equal(first.firstReadyMs, 3100);
+  assert.equal(first.observationStop, "ready");
+  assert.equal(second.firstReadyMs, undefined);
+  assert.equal(second.observationStop, undefined);
+});
+
 test("native post trace survives a reload and stores only allowlisted fields", () => {
   const values = new Map();
   const storage = {

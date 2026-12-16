@@ -113,6 +113,8 @@ type pendingSplitAction struct {
 	readerForeground                    func(context.Context) error
 	readerNavigatePost                  func(context.Context) error
 	readerForegroundVerified            bool
+	readerReuseRequested                bool
+	readerObservationOnly               bool
 	readerManualForegroundRequired      bool
 	readerManualForegroundReplyConsumed bool
 	brokerReady                         chan struct{}
@@ -206,7 +208,7 @@ func (s *Server) SetSplitCaptureRuntime(owner *captureruntime.Manager) error {
 	}
 	var adopted []*pendingSplitAction
 	for _, entry := range t.actions {
-		if entry == nil || entry.completed {
+		if entry == nil || entry.completed || entry.readerObservationOnly {
 			continue
 		}
 		lease, err := owner.Acquire()
@@ -264,6 +266,12 @@ func (t *splitCaptureTransport) removeAction(entry *pendingSplitAction) {
 			break
 		}
 	}
+	entry.releaseProfile()
+}
+
+// Called under t.mu. The result can still arrive after a verified read-only
+// observation starts. Neither it nor cancellation may release a second lease.
+func (entry *pendingSplitAction) releaseProfile() {
 	if entry.runtimeLease != nil {
 		entry.runtimeLease.Release()
 		entry.runtimeLease = nil
@@ -432,6 +440,10 @@ func (s *Server) HandleReaderBroker(ctx context.Context, req readerbroker.Reques
 	if foregroundVerified {
 		t.mu.Lock()
 		entry.readerForegroundVerified = true
+		if entry.readerReuseRequested && !entry.directReader && !entry.completed && !t.closed {
+			entry.releaseProfile()
+			entry.readerObservationOnly = true
+		}
 		if entry.foregroundReady != nil {
 			close(entry.foregroundReady)
 		}
@@ -669,9 +681,20 @@ func (s *Server) RotateSplitCapture() error {
 		return errors.New("split capture closed")
 	}
 	for _, entry := range t.actions {
-		if !entry.completed {
+		if !entry.completed && !entry.readerObservationOnly {
 			t.mu.Unlock()
 			return captureruntime.ErrBusy
+		}
+	}
+	// No observation can cross an owner change. Retire the waiting UI without
+	// reporting an opening failure or waiting for the old worker to respond.
+	for _, entry := range t.actions {
+		if entry.readerObservationOnly && !entry.completed {
+			entry.completed = true
+			select {
+			case entry.result <- splitActionResult{OK: true, Result: json.RawMessage(`{"readerContent":{"state":"left","readerMode":"reuse","reason":"owner_changed"}}`)}:
+			default:
+			}
 		}
 	}
 	t.actions = nil
@@ -694,12 +717,7 @@ func (t *splitCaptureTransport) close() {
 		t.cancelReaderBrokersLocked(time.Now())
 		for _, entry := range t.actions {
 			if entry != nil {
-				entry.runtimeLease.Release()
-				entry.runtimeLease = nil
-				if entry.interactionRelease != nil {
-					entry.interactionRelease()
-					entry.interactionRelease = nil
-				}
+				entry.releaseProfile()
 			}
 		}
 		t.actions = nil
@@ -916,6 +934,15 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 		if len(parts) != 2 || (parts[0] != "prepare" && parts[0] != "foreground") {
 			return notFound("reader intent")
 		}
+		var request struct {
+			ObserveReuse bool `json:"observeReuse"`
+		}
+		if parts[0] == "foreground" && r.ContentLength != 0 {
+			r.Body = http.MaxBytesReader(w, r.Body, 1024)
+			if err := readJSON(r, &request); err != nil {
+				return err
+			}
+		}
 		t.mu.Lock()
 		var entry *pendingSplitAction
 		for _, candidate := range t.actions {
@@ -944,6 +971,7 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 					t.mu.Unlock()
 					return apiError{Status: 409, Code: "reader_intent_consumed", Message: "Reader intent was already requested."}
 				default:
+					entry.readerReuseRequested = request.ObserveReuse && entry.foregroundReady != nil && !entry.directReader
 					close(entry.brokerReady)
 				}
 				t.mu.Unlock()
@@ -954,12 +982,16 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 					}
 					t.mu.Lock()
 					manualForegroundRequired := entry.readerManualForegroundRequired
+					observing := entry.readerObservationOnly
 					t.mu.Unlock()
 					if manualForegroundRequired {
 						return writeJSON(w, 200, map[string]any{
 							"foreground": false, "manualRequired": true,
 							"message": nativeReaderManualForegroundMessage,
 						})
+					}
+					if observing {
+						return writeJSON(w, 200, map[string]bool{"foreground": true, "observeReuse": true})
 					}
 					return writeJSON(w, 200, map[string]bool{"foreground": true})
 				case <-r.Context().Done():
@@ -1254,7 +1286,7 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 		defer func() {
 			t.mu.Lock()
 			defer t.mu.Unlock()
-			if t.runtime != nil && entry.claimed && !entry.completed && !t.closed {
+			if t.runtime != nil && entry.claimed && !entry.completed && !entry.readerObservationOnly && !t.closed {
 				entry.detached = true
 				return
 			}
@@ -1412,12 +1444,7 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 						reuseEvents = captureactivity.BridgeReaderReuse(s.logger, id, envelope.ReaderReuseTrace)
 					}
 					resultEvent = entry.activity.Result(result.OK, entry.readerForegroundVerified, entry.readerManualForegroundRequired)
-					entry.runtimeLease.Release()
-					entry.runtimeLease = nil
-					if entry.interactionRelease != nil {
-						entry.interactionRelease()
-						entry.interactionRelease = nil
-					}
+					entry.releaseProfile()
 					if entry.detached {
 						t.removeAction(entry)
 					}
