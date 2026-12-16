@@ -56,7 +56,7 @@
     if (["ready", "blank", "unverified", "unobserved", "left", "hidden", "other", "restricted"].includes(value.content)) entry.content = value.content;
     if (typeof value.retryAttempted === "boolean") entry.retryAttempted = value.retryAttempted;
     if (["issued", "none", "skipped", "unknown"].includes(value.retry)) entry.retry = value.retry;
-    if (["ready", "blank", "hidden", "left", "other", "restricted", "navigation", "loading",
+    if (["ready", "blank", "hidden", "minimized", "left", "other", "restricted", "navigation", "loading",
       "card_only", "unmatched_text", "probe_failed", "tab_unavailable", "url_unavailable"].includes(value.contentReason)) {
       entry.contentReason = value.contentReason;
     }

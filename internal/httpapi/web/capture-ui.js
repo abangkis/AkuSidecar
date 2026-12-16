@@ -189,7 +189,11 @@ export function createCaptureUi({
             showNotice(event.data.message || "The post opened in your Native Reader tab, but Windows did not bring that window to the foreground. Switch to the Native Reader window manually.");
           }
           const content = event.data.readerContent;
-          if (content?.state === "blank") {
+          if (content?.state === "hidden" && event.data.foreground !== "manual_required") {
+            showNotice(content.reason === "minimized"
+              ? "Native Reader is minimized. Select it on the taskbar to see the post."
+              : "The Native Reader tab is hidden. Switch to Native Reader to check the post.");
+          } else if (content?.state === "blank") {
             showNotice(content.attempted
               ? "The post is still blank after one recovery attempt. Check the Native Reader tab."
               : "The reader tab is blank. Reload it when you are ready.");

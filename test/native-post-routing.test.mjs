@@ -109,6 +109,21 @@ test("unverified reader evidence is still opened and does not claim a reload", a
   }
 });
 
+test("hidden reader gets one precise notice, recovered and switched tabs stay quiet", async () => {
+  for (const [state, reason, notice] of [["hidden", "minimized", /minimized.*taskbar/],
+    ["hidden", "hidden", /tab is hidden/], ["ready", "ready", null], ["left", "left", null]]) {
+    const f = fixture({ effective: "browser", state: "ready", available: true });
+    const opened = f.open();
+    await new Promise(setImmediate);
+    f.reply("AKU_BROWSER_NATIVE_POST_OPENED", { state, reason, retry: "none" });
+    await opened;
+    assert.equal(f.notices.length, notice ? 1 : 0);
+    if (notice) assert.match(f.notices[0], notice);
+    assert.equal(f.traces.at(-1).outcome, state === "ready" ? "ready" : "opened");
+    assert.equal(f.messages.length, 1);
+  }
+});
+
 test("an early trusted broker failure cancels routing before status arrives", async () => {
   const f = fixture(null, true);
   const opened = f.open();

@@ -25,7 +25,7 @@ func TestSplitActionAuditReaderUpgradeAndRetention(t *testing.T) {
 	if err := s.RecordSplitActionAudit(ctx, row); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec("DROP TABLE reader_content_audit"); err != nil {
+	if _, err := s.db.Exec("DROP TABLE reader_visibility_audit; DROP TABLE reader_content_audit"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -35,6 +35,7 @@ func TestSplitActionAuditReaderUpgradeAndRetention(t *testing.T) {
 	defer s.Close()
 	r := ReaderContentAudit{Source: "instagram", Route: "bridge", Collection: "idle", Mode: "tab", State: "unverified", Reason: "card_only", Retry: "skipped", WaitMS: 10000}
 	row.ActionID = "split_new"
+	r.FirstHiddenMS, r.HiddenSamples, r.Recovered = 305, 2, true
 	row.OccurredAt = "2026-12-15T01:00:01Z"
 	row.Reader = &r
 	if err := s.RecordSplitActionAudit(ctx, row); err != nil {
@@ -60,6 +61,9 @@ func TestSplitActionAuditReaderUpgradeAndRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.db.QueryRow("SELECT count(*) FROM reader_content_audit").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+	if err := s.db.QueryRow("SELECT count(*) FROM reader_visibility_audit").Scan(&count); err != nil || count != 0 {
 		t.Fatal(count, err)
 	}
 }

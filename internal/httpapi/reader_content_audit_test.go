@@ -13,7 +13,7 @@ func TestReaderContentSettlement(t *testing.T) {
 		claimed: true, readerForegroundVerified: true, readerCollection: "idle", result: make(chan splitActionResult, 1),
 	}
 	s.splitCapture.actions = []*pendingSplitAction{e}
-	body := `{"ok":true,"result":{"state":"native_post_opened","readerContent":{"state":"unverified","readerMode":"tab","reason":"card_only","waitMs":10000,"retry":"none"}}}`
+	body := `{"ok":true,"result":{"state":"native_post_opened","readerContent":{"state":"unverified","readerMode":"tab","reason":"card_only","waitMs":10000,"retry":"none","visibility":{"firstHiddenMs":300,"hiddenSamples":2,"recovered":true}}}}`
 	w := splitRequest(s, token, s.splitCapture.key, "POST", "/api/bridge/split-capture/results/"+e.action.ID, body)
 	if w.Code != 204 {
 		t.Fatalf("settlement %d: %s", w.Code, w.Body)
@@ -26,8 +26,25 @@ func TestReaderContentSettlement(t *testing.T) {
 		t.Fatalf("%+v %v", rows, err)
 	}
 	r := rows[0].Reader
+	if r == nil || r.FirstHiddenMS != 300 || r.HiddenSamples != 2 || !r.Recovered {
+		t.Fatal(r)
+	}
 	if r == nil || r.State != "unverified" || r.Reason != "card_only" || r.WaitMS != 10000 || r.Mode != "tab" || r.Source != "instagram" {
 		t.Fatalf("%+v", r)
+	}
+}
+
+func TestReaderContentMinimizationEvidence(t *testing.T) {
+	e := &pendingSplitAction{action: splitCaptureAction{Type: "open_native_post", Source: "x"}}
+	for i, visibility := range []string{`{"firstHiddenMs":0,"hiddenSamples":4,"recovered":false}`, `{"hiddenSamples":4}`, `"unknown"`} {
+		v := splitActionResult{OK: true, Result: json.RawMessage(`{"readerContent":{"state":"hidden","reason":"minimized","readerMode":"window","retry":"none","waitMs":900,"visibility":` + visibility + `}}`)}
+		r := projectReaderContent(e, v)
+		if r.State != "hidden" || r.Reason != "minimized" || r.WaitMS != 900 || r.Recovered {
+			t.Fatal(r)
+		}
+		if (r.HiddenSamples == 4) != (i == 0) {
+			t.Fatal(visibility, r)
+		}
 	}
 }
 

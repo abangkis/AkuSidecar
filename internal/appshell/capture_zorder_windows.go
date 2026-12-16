@@ -37,6 +37,8 @@ var (
 )
 
 type captureZOrder struct {
+	observations                         map[uintptr]*readerObservation
+	observationTag                       *uint16
 	mu                                   sync.Mutex
 	job                                  windows.Handle
 	root                                 uint32
@@ -189,6 +191,7 @@ func (c *captureZOrder) cycle() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	fg, _, _ := captureForeground.Call()
+	c.observeReaders(fg)
 	ordered := c.snapshot()
 	if ordered == nil {
 		c.failed++
@@ -209,9 +212,11 @@ func (c *captureZOrder) cycle() {
 		// currently sampled anchor, never disappearance or a missing anchor.
 		found := readbackForeground == fg && captureReadbackVerified(hwnd, fg, ordered)
 		if found {
+			c.readerReadback(hwnd, at, "verified")
 			c.readback++
 			delete(c.pending, hwnd)
 		} else if time.Since(at) > time.Second {
+			c.readerReadback(hwnd, at, "unverified")
 			c.failed++
 			c.lastFailure = "readback_unverified"
 			delete(c.pending, hwnd)
@@ -237,6 +242,7 @@ func (c *captureZOrder) cycle() {
 		}
 		c.attempted++
 		if !applied {
+			c.readerLowered(hwnd, false, time.Time{})
 			c.failed++
 			c.lastFailure = "set_window_pos_rejected"
 			continue
@@ -245,6 +251,7 @@ func (c *captureZOrder) cycle() {
 		if _, exists := c.pending[hwnd]; !exists && len(c.pending) < 128 {
 			c.pending[hwnd] = time.Now()
 		}
+		c.readerLowered(hwnd, true, c.pending[hwnd])
 	}
 }
 
@@ -339,6 +346,9 @@ func (c *captureZOrder) Stop() {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		c.stopped = true
+		for hwnd := range c.observations {
+			c.endObservation(hwnd, "stopped")
+		}
 		for hwnd := range c.readers {
 			if c.owns(hwnd) && c.isReader(hwnd) {
 				captureRemoveProp.Call(hwnd, uintptr(unsafe.Pointer(c.property)))
@@ -504,6 +514,7 @@ func (c *captureZOrder) bindReader(marker string) (uintptr, uintptr, time.Time, 
 	binding := captureReaderBinding{id: c.nextReader, expires: time.Now().Add(5 * time.Second), action: marker}
 	c.readers[match] = binding
 	c.readerLifetimes[match] = struct{}{}
+	c.startObservation(match, binding)
 	return match, binding.id, binding.expires, nil
 }
 

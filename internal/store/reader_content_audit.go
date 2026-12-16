@@ -9,6 +9,9 @@ type ReaderContentAudit struct {
 	Source, Route, Collection  string
 	Mode, State, Reason, Retry string
 	WaitMS                     int
+	// Zero samples means no recorded observation, including older builds.
+	FirstHiddenMS, HiddenSamples int
+	Recovered                    bool
 }
 
 func (r ReaderContentAudit) valid() bool {
@@ -17,7 +20,7 @@ func (r ReaderContentAudit) valid() bool {
 		slices.Contains([]string{"active", "idle", "unknown"}, r.Collection) &&
 		slices.Contains([]string{"window", "tab", "reuse", "unknown"}, r.Mode) &&
 		slices.Contains([]string{"ready", "blank", "unverified", "unobserved", "hidden", "left", "other", "restricted"}, r.State) &&
-		slices.Contains([]string{"ready", "blank", "hidden", "left", "other", "restricted", "navigation", "loading", "card_only", "unmatched_text", "probe_failed", "tab_unavailable", "url_unavailable", "unknown", "manual_required", "direct", "rejected", "missing", "invalid"}, r.Reason) &&
+		slices.Contains([]string{"ready", "blank", "hidden", "minimized", "left", "other", "restricted", "navigation", "loading", "card_only", "unmatched_text", "probe_failed", "tab_unavailable", "url_unavailable", "unknown", "manual_required", "direct", "rejected", "missing", "invalid"}, r.Reason) &&
 		slices.Contains([]string{"issued", "none", "unknown", "skipped"}, r.Retry) &&
 		r.WaitMS >= -1 && r.WaitMS <= 60000
 }
