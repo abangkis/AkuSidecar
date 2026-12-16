@@ -1,0 +1,74 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/abangkis/AkuSidecar/internal/store"
+)
+
+func (s *Server) auditReaderResult(ctx context.Context, entry *pendingSplitAction, result splitActionResult) {
+	outcome := "rejected"
+	if result.OK {
+		outcome = "accepted"
+	}
+	if record, ok := s.splitActionAuditRecord(entry.action, "result", outcome); ok {
+		record.Reader = projectReaderContent(entry, result)
+		s.persistSplitActionAudit(ctx, record)
+	}
+}
+
+// Use the admitted action for identity. Never persist the raw reply or page data.
+func projectReaderContent(entry *pendingSplitAction, result splitActionResult) *store.ReaderContentAudit {
+	r := &store.ReaderContentAudit{Source: entry.action.Source, Collection: entry.readerCollection, Route: "bridge",
+		Mode: "unknown", State: "unobserved", Reason: "missing", Retry: "unknown", WaitMS: -1}
+	if r.Collection == "" {
+		r.Collection = "unknown"
+	}
+	if entry.directReader {
+		r.Route = "direct"
+	}
+	if !result.OK {
+		r.Reason = "rejected"
+		return r
+	}
+	if entry.readerManualForegroundRequired {
+		r.Reason = "manual_required"
+		return r
+	}
+	if entry.directReader {
+		r.Reason = "direct"
+		return r
+	}
+	var reply struct {
+		ReaderContent *struct {
+			State, ReaderMode, Reason, Retry string
+			WaitMS                           *int
+		}
+	}
+	if len(result.Result) == 0 {
+		return r
+	}
+	if len(result.Result) > 16384 || json.Unmarshal(result.Result, &reply) != nil {
+		r.Reason = "invalid"
+		return r
+	}
+	c := reply.ReaderContent
+	if c == nil {
+		return r
+	}
+	if c.WaitMS == nil || *c.WaitMS < 0 || c.State == "" || c.ReaderMode == "" {
+		r.Reason = "invalid"
+		return r
+	}
+	r.Mode, r.State, r.WaitMS = c.ReaderMode, c.State, *c.WaitMS
+	// Legacy 'attempted' described entering the retry branch, not a confirmed reload.
+	r.Reason = c.Reason
+	if r.Reason == "" {
+		r.Reason = "unknown"
+	}
+	if c.Retry != "" {
+		r.Retry = c.Retry
+	}
+	return r
+}

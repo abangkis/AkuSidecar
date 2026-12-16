@@ -20,6 +20,16 @@ CREATE TABLE IF NOT EXISTS split_action_audit (
   PRIMARY KEY (action_id, phase, outcome, occurred_at)
 );
 CREATE INDEX IF NOT EXISTS split_action_audit_occurred ON split_action_audit(occurred_at DESC, action_id);
+CREATE TABLE IF NOT EXISTS reader_content_audit (
+  action_id TEXT NOT NULL, phase TEXT NOT NULL CHECK(phase='result'),
+  outcome TEXT NOT NULL, occurred_at TEXT NOT NULL,
+  source TEXT NOT NULL, route TEXT NOT NULL, collection TEXT NOT NULL,
+  reader_mode TEXT NOT NULL, content_state TEXT NOT NULL, reason TEXT NOT NULL,
+  retry TEXT NOT NULL, wait_ms INTEGER NOT NULL,
+  PRIMARY KEY(action_id,phase,outcome,occurred_at),
+  FOREIGN KEY(action_id,phase,outcome,occurred_at)
+    REFERENCES split_action_audit(action_id,phase,outcome,occurred_at) ON DELETE CASCADE
+);
 `
 
 type SplitActionAudit struct {
@@ -28,6 +38,7 @@ type SplitActionAudit struct {
 	Phase      string
 	Outcome    string
 	OccurredAt string
+	Reader     *ReaderContentAudit
 }
 
 func (s *Store) RecordSplitActionAudit(ctx context.Context, value SplitActionAudit) error {
@@ -53,9 +64,19 @@ func (s *Store) RecordSplitActionAudit(ctx context.Context, value SplitActionAud
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO split_action_audit(action_id,action_type,phase,outcome,occurred_at) VALUES(?,?,?,?,?)`,
-		value.ActionID, value.ActionType, value.Phase, value.Outcome, value.OccurredAt); err != nil {
+	insert, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO split_action_audit(action_id,action_type,phase,outcome,occurred_at) VALUES(?,?,?,?,?)`,
+		value.ActionID, value.ActionType, value.Phase, value.Outcome, value.OccurredAt)
+	if err != nil {
 		return err
+	}
+	if n, _ := insert.RowsAffected(); n == 1 && value.ActionType == "open_native_post" && value.Phase == "result" && value.Reader != nil && value.Reader.valid() {
+		r := value.Reader
+		if _, err = tx.ExecContext(ctx, `INSERT INTO reader_content_audit
+		  (action_id,phase,outcome,occurred_at,source,route,collection,reader_mode,content_state,reason,retry,wait_ms)
+		  VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, value.ActionID, value.Phase, value.Outcome, value.OccurredAt,
+			r.Source, r.Route, r.Collection, r.Mode, r.State, r.Reason, r.Retry, r.WaitMS); err != nil {
+			return err
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `DELETE FROM split_action_audit WHERE (action_id,phase,outcome,occurred_at) IN (
 		SELECT action_id,phase,outcome,occurred_at FROM split_action_audit
@@ -79,8 +100,11 @@ func (s *Store) ReadSplitActionAudit(ctx context.Context, since string, limit in
 		}
 		since = parsed.UTC().Format(splitActionAuditTimeLayout)
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT action_id,action_type,phase,outcome,occurred_at
-		FROM split_action_audit WHERE occurred_at>=? ORDER BY occurred_at DESC,action_id DESC,phase DESC,outcome DESC LIMIT ?`, since, limit)
+	rows, err := s.db.QueryContext(ctx, `SELECT action_id,action_type,phase,outcome,occurred_at,
+		coalesce(source,''),coalesce(route,''),coalesce(collection,''),coalesce(reader_mode,''),
+		coalesce(content_state,''),coalesce(reason,''),coalesce(retry,''),coalesce(wait_ms,-1)
+		FROM split_action_audit LEFT JOIN reader_content_audit USING(action_id,phase,outcome,occurred_at)
+		WHERE occurred_at>=? ORDER BY occurred_at DESC,action_id DESC,phase DESC,outcome DESC LIMIT ?`, since, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -88,8 +112,13 @@ func (s *Store) ReadSplitActionAudit(ctx context.Context, since string, limit in
 	result := make([]SplitActionAudit, 0, limit)
 	for rows.Next() {
 		var value SplitActionAudit
-		if err := rows.Scan(&value.ActionID, &value.ActionType, &value.Phase, &value.Outcome, &value.OccurredAt); err != nil {
+		var r ReaderContentAudit
+		if err := rows.Scan(&value.ActionID, &value.ActionType, &value.Phase, &value.Outcome, &value.OccurredAt,
+			&r.Source, &r.Route, &r.Collection, &r.Mode, &r.State, &r.Reason, &r.Retry, &r.WaitMS); err != nil {
 			return nil, err
+		}
+		if r.valid() {
+			value.Reader = &r
 		}
 		result = append(result, value)
 	}

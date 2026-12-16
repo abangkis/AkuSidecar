@@ -96,6 +96,7 @@ type splitActionResult struct {
 	Result  json.RawMessage `json:"result,omitempty"`
 }
 type pendingSplitAction struct {
+	readerCollection                    string
 	collectionCleanupGeneration         uint64
 	browserRecaptureGeneration          uint64
 	action                              splitCaptureAction
@@ -1132,6 +1133,15 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 			defer releaseNativeAction()
 		}
 		entry := &pendingSplitAction{action: a, result: make(chan splitActionResult, 1)}
+		// Sample before the reader itself borrows a lease.
+		if a.Type == "open_native_post" && s.engine != nil {
+			runtime := s.engine.CollectionRuntime()
+			if runtime.ActiveLeases > 0 || runtime.CollectionBorrowSource != "" {
+				entry.readerCollection = "active"
+			} else if runtime.State == "ready" {
+				entry.readerCollection = "idle"
+			}
+		}
 		queued := false
 		ordinaryXAction := a.Source == "x" && (a.Type == "open_source" || a.Type == "open_native_post") && s.engine.XUsesOrdinaryBrowserActions()
 		if !ordinaryXAction && a.Source == "x" && s.engine.XDailyConfigured() && (a.Type == "open_source" || a.Type == "open_native_post" && s.engine.XCaptureStatus().EffectiveMode != "concurrent") {
@@ -1391,7 +1401,9 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 						result = splitActionResult{OK: false, Message: "Native reader foreground was not verified. Reload AkuBridge to load the current runtime, then retry Open native post."}
 					}
 				}
-				if entry.action.Type == "open_source" || entry.action.Type == "open_native_post" {
+				if entry.action.Type == "open_native_post" {
+					s.auditReaderResult(r.Context(), entry, result)
+				} else if entry.action.Type == "open_source" {
 					outcome := "rejected"
 					if result.OK {
 						outcome = "accepted"

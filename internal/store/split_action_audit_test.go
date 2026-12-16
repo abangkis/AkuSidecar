@@ -10,6 +10,60 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+func TestSplitActionAuditReaderUpgradeAndRetention(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "reader.db")
+	open := func() *Store {
+		s, err := Open(path, domain.DefaultSettings("expanded", "quiet", "promote_unused_budget", true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := open()
+	row := SplitActionAudit{ActionID: "split_old", ActionType: "open_native_post", Phase: "result", Outcome: "accepted", OccurredAt: "2026-12-15T01:00:00Z"}
+	if err := s.RecordSplitActionAudit(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("DROP TABLE reader_content_audit"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = open()
+	defer s.Close()
+	r := ReaderContentAudit{Source: "instagram", Route: "bridge", Collection: "idle", Mode: "tab", State: "unverified", Reason: "card_only", Retry: "skipped", WaitMS: 10000}
+	row.ActionID = "split_new"
+	row.OccurredAt = "2026-12-15T01:00:01Z"
+	row.Reader = &r
+	if err := s.RecordSplitActionAudit(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	bad := r
+	bad.Reason = "PRIVATE"
+	row.Reader = &bad
+	row.ActionID = "split_bad"
+	row.OccurredAt = "2026-12-15T01:00:02Z"
+	if err := s.RecordSplitActionAudit(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ReadSplitActionAudit(ctx, "", 10)
+	if err != nil || len(got) != 3 || got[0].Reader != nil || got[1].Reader == nil || *got[1].Reader != r || got[2].Reader != nil {
+		t.Fatalf("readback: %+v %v", got, err)
+	}
+	var count int
+	if err := s.db.QueryRow("SELECT count(*) FROM reader_content_audit").Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
+	}
+	if _, err := s.db.Exec("DELETE FROM split_action_audit WHERE action_id='split_new'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow("SELECT count(*) FROM reader_content_audit").Scan(&count); err != nil || count != 0 {
+		t.Fatal(count, err)
+	}
+}
+
 func TestSplitActionAuditIsWhitelistedBoundedAndQueryable(t *testing.T) {
 	ctx := context.Background()
 	state, err := Open(filepath.Join(t.TempDir(), "split-action-audit.db"), domain.DefaultSettings("expanded", "quiet", "promote_unused_budget", true))

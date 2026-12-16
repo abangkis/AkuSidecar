@@ -205,12 +205,8 @@ func (s *Server) runDirectNativeReader(ctx context.Context, t *splitCaptureTrans
 			t.removeAction(entry)
 		}
 		t.mu.Unlock()
-		phase := "accepted"
-		if outcome != nil {
-			phase = "rejected"
-		}
 		auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-		s.auditSplitAction(auditCtx, entry.action, "result", phase)
+		s.auditReaderResult(auditCtx, entry, result)
 		cancel()
 		select {
 		case entry.result <- result:

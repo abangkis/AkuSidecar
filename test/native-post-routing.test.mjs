@@ -94,6 +94,21 @@ for (const effective of ["headless", "browser"]) {
   });
 }
 
+test("unverified reader evidence is still opened and does not claim a reload", async () => {
+  for (const [reason, notice] of [["card_only", /text or media/], ["unmatched_text", /requested post/]]) {
+    const f = fixture({ effective: "browser", state: "ready", available: true });
+    const opened = f.open();
+    await new Promise(setImmediate);
+    f.reply("AKU_BROWSER_NATIVE_POST_OPENED", { state: "unverified", reason, retry: "skipped", attempted: false });
+    await opened;
+    const last = f.traces.at(-1);
+    assert.equal(last.outcome, "opened");
+    assert.equal(last.contentReason, reason);
+    assert.equal(last.retry, "skipped");
+    assert.match(f.notices[0], notice);
+  }
+});
+
 test("an early trusted broker failure cancels routing before status arrives", async () => {
   const f = fixture(null, true);
   const opened = f.open();

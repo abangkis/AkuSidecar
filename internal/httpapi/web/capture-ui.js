@@ -173,6 +173,8 @@ export function createCaptureUi({
             content: content?.state ?? "unobserved",
             readerMode: content?.readerMode,
             retryAttempted: content?.attempted,
+            retry: content?.retry,
+            contentReason: content?.reason,
             waitMs: content?.waitMs,
           } : {}),
           elapsedMs: Math.round(performance.now() - started),
@@ -191,6 +193,10 @@ export function createCaptureUi({
             showNotice(content.attempted
               ? "The post is still blank after one recovery attempt. Check the Native Reader tab."
               : "The reader tab is blank. Reload it when you are ready.");
+          } else if (content?.state === "unverified" && content.reason === "card_only") {
+            showNotice("The reader opened a post, but its text or media could not be confirmed.");
+          } else if (content?.state === "unverified" && content.reason === "unmatched_text") {
+            showNotice("The reader page contains text, but the requested post could not be confirmed.");
           } else if (content?.state === "unverified") {
             showNotice("The reader opened, but post content could not be confirmed.");
           }
