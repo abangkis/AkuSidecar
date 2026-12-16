@@ -73,7 +73,7 @@ function fixture(reply = { ok: true, result: {} }, lateDiagnostics = false, opti
     const isCancel = url === "/api/split-capture/reader-broker/cancel";
     return { ok: isBootstrap || isCancel || (options.responseStatus ? options.responseStatus === 200 : reply.ok !== false), status: isBootstrap || isCancel ? 200 : options.responseStatus ?? (reply.ok === false ? 409 : 200), json: async () => isBootstrap
       ? { bridgeToken: "trusted-token", bridgeContractVersion: "aku-browser.bridge.v2", instanceEpoch: "current-epoch" }
-      : isCancel ? { cancelled: true } : reply };
+      : isCancel ? { cancelled: true } : reply, headers: options.headers };
   } };
   if (!lateDiagnostics) vm.runInNewContext(diagnosticsScript, context);
   vm.runInNewContext(script, context);
@@ -83,6 +83,23 @@ function fixture(reply = { ok: true, result: {} }, lateDiagnostics = false, opti
   context.location.hash = "";
   return { stored, reloads, loadDiagnostics: () => vm.runInNewContext(diagnosticsScript, context), calls, messages, timers, traces, window, advance: (ms) => { now += ms; }, read: () => window.akuNativePostDiagnostics.read(), send: (data, eventOrigin = origin) => listeners.get("message")({ source: window, origin: eventOrigin, data }) };
 }
+
+test("verified response headers release only the correlated native click before content", async () => {
+  let complete;
+  const body = new Promise(resolve => { complete = resolve; });
+  const f = fixture(body, false, { headers: { get: key => key === "X-Aku-Reader-Progress" ? "foreground" : null } });
+  const requestId = "broker_" + "b".repeat(32);
+  await f.send({ type: "AKU_BROWSER_READER_BROKER_READY" });
+  const pending = f.send({ type: "AKU_BROWSER_OPEN_NATIVE_POST", requestId, source: "x", url: "https://x.com/a/status/1" });
+  await new Promise(setImmediate);
+  assert.equal(f.calls.at(-1).options.headers["X-Aku-Reader-Progress"], "foreground");
+  assert.equal(f.messages.at(-1).type, "AKU_BROWSER_NATIVE_POST_FOREGROUND");
+  assert.equal(f.messages.at(-1).requestId, requestId);
+  complete({ ok: true, result: { readerContent: { state: "ready" } } });
+  await pending;
+  assert.equal(f.messages.at(-1).type, "AKU_BROWSER_NATIVE_POST_OPENED");
+  assert.equal(f.messages.at(-1).readerContent.state, "ready");
+});
 
 test("native post fails visibly without broker readiness or trusted-click correlation", async () => {
   const f = fixture();

@@ -60,6 +60,55 @@ function fixture(runtime, delayed = false) {
       data: { type, readerContent, requestId: "broker_" + "a".repeat(32), message: "broker rejected" } }) };
 }
 
+test("late results keep diagnostics but cannot unlock a newer click or overwrite its notices", async () => {
+  const source = readFileSync(new URL("../internal/httpapi/web/capture-ui.js", import.meta.url), "utf8");
+  for (const terminal of ["AKU_BROWSER_NATIVE_POST_OPENED", "AKU_BROWSER_NATIVE_POST_OPEN_FAILED"]) {
+    const f = fixture({ effective: "browser" });
+    const { context: c } = f;
+    const listeners = new Set();
+    c.window.addEventListener = (_, fn) => listeners.add(fn);
+    c.window.removeEventListener = (_, fn) => listeners.delete(fn);
+    let opening = false, click;
+    const link = { dataset: {}, addEventListener: (_, fn) => { click = fn; } };
+    Object.assign(c, {
+      document: { querySelectorAll: () => [link] },
+      getNativePostOpening: () => opening, setNativePostOpening: value => { opening = value; },
+      getNativePointerTraces: () => new Map(), getRouteNativePost: () => async () => {},
+      nativePostWaitReason: () => opening ? "busy" : "", syncNativePostAvailability: () => {},
+      showError: error => f.notices.push(error.message),
+    });
+    vm.runInContext(source.slice(source.indexOf("function syncNativePostLinks"), source.indexOf("function setSourceSessionStatus")), c);
+    c.configureNativePostLink(link, "https://x.com/a/status/1", "x");
+    const begin = id => {
+      link.dataset.akuReaderRequest = id;
+      click({ isTrusted: true, button: 0, preventDefault() {} });
+    };
+    const send = (requestId, type) => {
+      for (const fn of listeners) fn({ source: c.window, origin: c.endpoint,
+        data: { requestId, type, readerContent: { state: "hidden" } } });
+    };
+    const a = "broker_" + "a".repeat(32), b = "broker_" + "b".repeat(32);
+    begin(a);
+    send(b, "AKU_BROWSER_NATIVE_POST_FOREGROUND");
+    assert.equal(opening, true);
+    send(a, "AKU_BROWSER_NATIVE_POST_FOREGROUND");
+    send(a, "AKU_BROWSER_NATIVE_POST_FOREGROUND");
+    assert.equal(opening, false);
+    begin(b);
+    send(a, terminal);
+    await new Promise(setImmediate);
+    assert.equal(opening, true);
+    assert.deepEqual(f.notices, []);
+    assert.equal(f.traces.filter(t => t.phase === "interaction_released").length, 1);
+    assert.equal(f.traces.filter(t => t.phase === "terminal").length, 1);
+    send(b, "AKU_BROWSER_NATIVE_POST_OPENED");
+    await new Promise(setImmediate);
+    assert.equal(opening, false);
+    assert.equal(f.notices.length, 1);
+    assert.equal(listeners.size, 0);
+  }
+});
+
 test("reader timing distinguishes verified content from foreground alone and an exhausted retry", async () => {
   for (const state of ["ready", "blank", undefined]) {
     const f = fixture({ effective: "browser", state: "ready", available: true, activeLeases: 1 });

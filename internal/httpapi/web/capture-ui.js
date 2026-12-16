@@ -109,6 +109,7 @@ export function createCaptureUi({
       nativePostWaitReason(state.bootstrap?.collectionRuntime, state.session, getNativePostOpening() || state.closingNativeReaders, link.dataset.akuNativePost));
   }
 
+  let latestNativeClick;
   function configureNativePostLink(link, href, source) {
     link.href = href;
     link.dataset.akuNativePost = source;
@@ -136,14 +137,20 @@ export function createCaptureUi({
       delete link.dataset.akuReaderRequest;
       setNativePostOpening(true);
       syncNativePostLinks();
-      openNativePostInReaderWindow(href, source, brokerRequestId, gesture, state.session).catch(showError).finally(() => {
+      const click = latestNativeClick = {};
+      const current = () => latestNativeClick === click;
+      function release() {
+        if (!current() || click.released) return;
+        click.released = true;
         setNativePostOpening(false);
         syncNativePostLinks();
-      });
+      }
+      openNativePostInReaderWindow(href, source, brokerRequestId, gesture, state.session, release, current)
+        .catch(error => { if (current()) showError(error); }).finally(release);
     });
   }
 
-  function openNativePostInReaderWindow(url, source, brokerRequestId = null, gesture = null, session = null) {
+  function openNativePostInReaderWindow(url, source, brokerRequestId = null, gesture = null, session = null, release = null, current = () => true) {
     const requestId = brokerRequestId || `native_post_${Date.now()}_${Math.random().toString(16).slice(2)}`;
     const started = performance.now();
     const sessionActive = session && !["completed", "partial", "failed", "cancelled"].includes(session.status);
@@ -182,9 +189,20 @@ export function createCaptureUi({
         });
         callback(value);
       }
+      let released = false;
       function onResult(event) {
         if (event.source !== window || event.origin !== endpoint || event.data?.requestId !== requestId) return;
+        if (event.data.type === "AKU_BROWSER_NATIVE_POST_FOREGROUND" && brokerRequestId && release && !released && current()) {
+          released = true;
+          release();
+          logNativePostTrace(requestId, "interaction_released", { source, collection, elapsedMs: Math.round(performance.now() - started) });
+          return;
+        }
         if (event.data.type === "AKU_BROWSER_NATIVE_POST_OPENED") {
+          if (!current()) {
+            finish(resolve, event.data, event.data.readerContent?.state === "ready" ? "ready" : "opened");
+            return;
+          }
           if (event.data.foreground === "manual_required") {
             showNotice(event.data.message || "The post opened in your Native Reader tab, but Windows did not bring that window to the foreground. Switch to the Native Reader window manually.");
           }

@@ -96,6 +96,7 @@ type splitActionResult struct {
 	Result  json.RawMessage `json:"result,omitempty"`
 }
 type pendingSplitAction struct {
+	foregroundReady                     chan struct{}
 	readerCollection                    string
 	collectionCleanupGeneration         uint64
 	browserRecaptureGeneration          uint64
@@ -431,6 +432,9 @@ func (s *Server) HandleReaderBroker(ctx context.Context, req readerbroker.Reques
 	if foregroundVerified {
 		t.mu.Lock()
 		entry.readerForegroundVerified = true
+		if entry.foregroundReady != nil {
+			close(entry.foregroundReady)
+		}
 		t.mu.Unlock()
 	}
 	return outcome
@@ -1121,15 +1125,17 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 		if a.Type == "open_native_post" {
 			defer captureactivity.BeginNativeReader(s.logger, "request", a.ID, "request_total").Total()
 		}
+		var releaseNativeAction func()
 		if a.Type == "open_native_post" {
 			// One bounded conversation includes both profile handoff and queue wait.
 			readerCtx, cancel := context.WithTimeout(r.Context(), readerbroker.PreparationLifetime)
 			defer cancel()
 			r = r.WithContext(readerCtx)
-			releaseNativeAction, gateErr := s.beginNativeReaderAction(r.Context())
+			release, gateErr := s.beginNativeReaderAction(r.Context())
 			if gateErr != nil {
 				return apiError{Status: http.StatusConflict, Code: "native_reader_closing", Message: gateErr.Error()}
 			}
+			releaseNativeAction = sync.OnceFunc(release)
 			defer releaseNativeAction()
 		}
 		entry := &pendingSplitAction{action: a, result: make(chan splitActionResult, 1)}
@@ -1212,6 +1218,9 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 			entry.brokerReady = make(chan struct{})
 			entry.brokerDone = make(chan error, 1)
 			entry.directReader = manualReader || t.directReader != nil
+			if !entry.directReader && r.Header.Get("X-Aku-Reader-Progress") == "foreground" {
+				entry.foregroundReady = make(chan struct{})
+			}
 		}
 		if t.closed || len(t.actions) >= splitActionLimit {
 			t.mu.Unlock()
@@ -1268,23 +1277,7 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 		timer := time.NewTimer(timeout)
 		defer timer.Stop()
 		admission.Write()
-		select {
-		case result := <-entry.result:
-			return writeJSON(w, 200, result)
-		case <-t.done:
-			endWait(captureactivity.TransportStopped)
-			return apiError{Status: 503, Code: "capture_stopped", Message: "Capture process stopped."}
-		case <-r.Context().Done():
-			if errors.Is(r.Context().Err(), context.DeadlineExceeded) {
-				endWait(captureactivity.TimedOut)
-			} else {
-				endWait(captureactivity.ClientCancelled)
-			}
-			return r.Context().Err()
-		case <-timer.C:
-			endWait(captureactivity.TimedOut)
-			return apiError{Status: 504, Code: "capture_timeout", Message: "Capture action timed out; an already claimed action may still finish. It was not replayed."}
-		}
+		return waitSplitResult(w, r, entry, t.done, timer.C, releaseNativeAction, endWait)
 	}
 	if p == "/api/bridge/split-capture/next" && r.Method == http.MethodGet {
 		poll := captureactivity.BeginPoll(s.logger, domain.NewID("splitpoll"))

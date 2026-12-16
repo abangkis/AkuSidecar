@@ -5,10 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/captureactivity"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/readerbroker"
 )
@@ -66,6 +70,7 @@ func TestReaderBrokerMatchesClickAndVerifiesHelperBeforeCaptureSuccess(t *testin
 		return readerbroker.Target{HWND: 123, PID: 456, Value: 1, Action: "split_reader", Expires: time.Now().Add(time.Second)}, func(context.Context) error { verified++; return nil }, nil
 	})
 	entry := &pendingSplitAction{action: splitCaptureAction{ID: "split_reader", Type: "open_native_post", RequestID: req.RequestID, Source: req.Source, URL: req.URL}, brokerReady: make(chan struct{}), brokerDone: make(chan error, 1)}
+	entry.foregroundReady = make(chan struct{})
 	s.splitCapture.actions = []*pendingSplitAction{entry}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
@@ -95,6 +100,106 @@ func TestReaderBrokerMatchesClickAndVerifiesHelperBeforeCaptureSuccess(t *testin
 	}
 	if verified != 1 || !entry.readerForegroundVerified {
 		t.Fatal("server verification missing")
+	}
+	select {
+	case <-entry.foregroundReady:
+	default:
+		t.Fatal("no progress after verification")
+	}
+}
+
+type progressRecorder struct {
+	*httptest.ResponseRecorder
+	flushed chan struct{}
+}
+
+func (w *progressRecorder) Flush() { w.ResponseRecorder.Flush(); close(w.flushed) }
+
+func TestSplitReaderSecondClickBeforeFirstBody(t *testing.T) {
+	s := &Server{nativeReaderGate: make(chan struct{}, 1)}
+	entry := &pendingSplitAction{foregroundReady: make(chan struct{}), result: make(chan splitActionResult, 1)}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		release, err := s.beginNativeReaderAction(r.Context())
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		unlock := sync.OnceFunc(release)
+		defer unlock()
+		close(entry.foregroundReady)
+		if err := waitSplitResult(w, r, entry, nil, time.After(2*time.Second), unlock, func(captureactivity.WaitOutcome) {}); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	req, err := http.NewRequestWithContext(ctx, "POST", server.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := server.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.Header.Get("X-Aku-Reader-Progress") != "foreground" {
+		t.Fatal("missing progress")
+	}
+	release, err := s.beginNativeReaderAction(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	entry.result <- splitActionResult{OK: true}
+	var result splitActionResult
+	if err := json.NewDecoder(response.Body).Decode(&result); err != nil || !result.OK {
+		t.Fatalf("bad final response %+v %v", result, err)
+	}
+	if len(s.nativeReaderGate) != 1 {
+		t.Fatal("old result released next click")
+	}
+}
+
+func TestSplitReaderProgressBeforeTerminal(t *testing.T) {
+	for _, outcome := range []string{"success", "timeout", "stopped"} {
+		t.Run(outcome, func(t *testing.T) {
+			entry := &pendingSplitAction{foregroundReady: make(chan struct{}), result: make(chan splitActionResult, 1)}
+			w := &progressRecorder{httptest.NewRecorder(), make(chan struct{})}
+			stopped := make(chan struct{})
+			timeout := make(chan time.Time, 1)
+			done := make(chan error, 1)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			released := 0
+			go func() {
+				done <- waitSplitResult(&diagnosticResponseWriter{ResponseWriter: w}, httptest.NewRequestWithContext(ctx, "POST", "/", nil), entry, stopped, timeout, func() { released++ }, func(captureactivity.WaitOutcome) {})
+			}()
+			close(entry.foregroundReady)
+			select {
+			case <-w.flushed:
+			case <-ctx.Done():
+				t.Fatal("progress blocked on content")
+			}
+			if released != 1 || w.Header().Get("X-Aku-Reader-Progress") != "foreground" || strings.TrimSpace(w.Body.String()) != "" {
+				t.Fatal("invalid progress")
+			}
+			switch outcome {
+			case "success":
+				entry.result <- splitActionResult{OK: true, Result: json.RawMessage(`{"ready":true}`)}
+			case "timeout":
+				timeout <- time.Now()
+			case "stopped":
+				close(stopped)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			var reply splitActionResult
+			if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil || reply.OK != (outcome == "success") || (!reply.OK && reply.Error == "") || released != 1 {
+				t.Fatalf("bad terminal %s", w.Body)
+			}
+		})
 	}
 }
 

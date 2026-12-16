@@ -166,12 +166,16 @@
       if (nativeStarted !== null) nativePostTrace(nativeTraceId, "relay_request_start", { elapsedMs: Math.round(performance.now() - nativeStarted) });
       const response = await fetch("/api/split-capture/actions", {
         method: "POST", cache: "no-store", headers: {
+          ...(nativeStarted !== null ? { "X-Aku-Reader-Progress": "foreground" } : {}),
           "Content-Type": "application/json",
           "X-Aku-Bridge-Token": config.bridgeToken,
           "X-Aku-Bridge-Contract": config.bridgeContractVersion,
           "X-Aku-Split-Epoch": config.instanceEpoch,
         }, body: JSON.stringify(body),
       });
+      if (nativeStarted !== null && response.ok && response.headers?.get("X-Aku-Reader-Progress") === "foreground") {
+        window.postMessage({ ...correlation, type: "AKU_BROWSER_NATIVE_POST_FOREGROUND" }, origin);
+      }
       const reply = await response.json();
       if (nativeStarted !== null) nativePostTrace(nativeTraceId, "relay_request_end", { status: response.status, elapsedMs: Math.round(performance.now() - nativeStarted) });
       // A passive probe sent before auto-return may reach the server after it.

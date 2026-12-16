@@ -9,7 +9,7 @@
     "broker_ready", "broker_unavailable",
     "broker_listener_ready", "broker_startup_error",
     "broker_reload_attempt", "broker_reload_failed",
-    "pointerdown", "click_ignored", "click", "runtime_checked", "dispatch", "terminal",
+    "pointerdown", "click_ignored", "click", "runtime_checked", "dispatch", "interaction_released", "terminal",
     "relay_received", "relay_bootstrap_done", "relay_request_start",
     "relay_request_end", "relay_error", "relay_cancel",
   ]);
