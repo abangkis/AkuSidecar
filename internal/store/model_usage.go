@@ -225,7 +225,7 @@ func (s *Store) SessionModelUsage(ctx context.Context, sessionID string) (domain
 		SELECT i.id,r.source,i.phase,i.status,i.provider,i.model,i.model_descriptor_version,i.model_maturity,i.effort,i.duration_ms,i.caller_latency_ms,i.queue_wait_ms,i.provider_execution_ms,i.response_total_ms,
 		       i.input_tokens,i.cached_input_tokens,i.output_tokens,i.reasoning_output_tokens,i.created_at
 		FROM reasoning_invocations i JOIN runs r ON r.id=i.run_id
-		WHERE r.session_id=? ORDER BY i.created_at,i.id`, sessionID)
+		WHERE r.session_id=? AND i.id NOT GLOB 'adbrief_*' ORDER BY i.created_at,i.id`, sessionID)
 	if err != nil {
 		return domain.ModelUsageReport{}, err
 	}
@@ -418,7 +418,7 @@ func (s *Store) AggregateModelUsage(ctx context.Context, windowDays int) (domain
 		FROM reasoning_invocations i
 		JOIN runs r ON r.id=i.run_id
 		JOIN sessions s ON s.id=r.session_id
-		WHERE s.created_at>=? ORDER BY i.created_at,i.id`, fromValue)
+		WHERE (CASE WHEN i.id GLOB 'adbrief_*' THEN i.created_at ELSE s.created_at END)>=? ORDER BY i.created_at,i.id`, fromValue)
 	if err != nil {
 		return domain.ModelUsageReport{}, err
 	}

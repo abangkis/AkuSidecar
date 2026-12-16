@@ -240,6 +240,7 @@ func (e *Engine) process(ctx context.Context, runID string, allowPlanning bool) 
 	if len(observations) > 1 && (run.Source == domain.SourceX || observations[0].Coverage["adapterFrame"] != nil) {
 		promoted = deliveryPromotions(observations[0], merged)
 	}
+	merged = organicDelivery(observations, merged)
 	mergeDurableRunCoverage(merged.Coverage, run.Coverage)
 	if len(observations) > 1 {
 		if receipt, ok := merged.Coverage["acquisitionPlanning"].(map[string]any); ok {
@@ -293,7 +294,13 @@ func (e *Engine) process(ctx context.Context, runID string, allowPlanning bool) 
 	// Continuity controls AI eligibility. A negotiated adapter can still
 	// have a useful frontier when this entire delivery was already seen.
 	empty := acquisition.CandidateCount(merged) == 0
-	if !empty || hasAdapterDelivery(run, observations) {
+	// An ad-only X prefix may still carry an actionable local frontier.
+	// Do not consult a planner model for an empty organic observation.
+	var continueX bool
+	if empty && run.Source == domain.SourceX && len(observations) == 1 && merged.Coverage["confirmedAdCount"] != nil {
+		_, continueX = acquisition.XFollowUpReason(run.Source, observations[0])
+	}
+	if !empty || hasAdapterDelivery(run, observations) || continueX {
 		followUpQueued, err := e.executeAcquisitionPlanning(ctx, runID, run, observations, merged, settings, allowPlanning)
 		if err != nil || followUpQueued {
 			return err

@@ -217,7 +217,7 @@ func (s *Store) timelineCheckDiagnostics(ctx context.Context, sessionID string) 
 			if run.Error.Stage == "reasoning" {
 				d.FailedReasoningRuns++
 				var phase string
-				err := s.db.QueryRowContext(ctx, `SELECT phase FROM reasoning_invocations WHERE run_id=? AND status='failed' ORDER BY created_at DESC LIMIT 1`, run.ID).Scan(&phase)
+				err := s.db.QueryRowContext(ctx, `SELECT phase FROM reasoning_invocations WHERE run_id=? AND id NOT GLOB 'adbrief_*' AND status='failed' ORDER BY created_at DESC LIMIT 1`, run.ID).Scan(&phase)
 				if err != nil && err != sql.ErrNoRows {
 					return nil, err
 				}
@@ -367,7 +367,7 @@ func (s *Store) inboxRun(ctx context.Context, run domain.Run) (domain.InboxRun, 
 		WHERE t.run_id=? AND COALESCE(r.relation,'') != 'duplicate_report'`, run.ID).Scan(&entry.AddedItems); err != nil {
 		return domain.InboxRun{}, err
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(duration_ms),0) FROM reasoning_invocations WHERE run_id=?`, run.ID).Scan(&entry.ReasoningDurationMS); err != nil && err != sql.ErrNoRows {
+	if err := s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(duration_ms),0) FROM reasoning_invocations WHERE run_id=? AND id NOT GLOB 'adbrief_*'`, run.ID).Scan(&entry.ReasoningDurationMS); err != nil && err != sql.ErrNoRows {
 		return domain.InboxRun{}, err
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT stage,duration_ms FROM run_stage_timings WHERE run_id=?`, run.ID)
@@ -420,7 +420,7 @@ func (s *Store) inboxRunReasoning(ctx context.Context, runID string) (domain.Inb
 	// These are the two source-run reasoning lanes. Session resolution, async AI
 	// detection and shadow experiments have separate authority and must not label a run.
 	rows, err := s.db.QueryContext(ctx, `SELECT TRIM(provider),COUNT(*),SUM(CASE WHEN status='failed' THEN 1 ELSE 0 END)
-		FROM reasoning_invocations WHERE run_id=? AND phase IN ('acquisition_planning','candidate_evaluation')
+		FROM reasoning_invocations WHERE run_id=? AND id NOT GLOB 'adbrief_*' AND phase IN ('acquisition_planning','candidate_evaluation')
 		GROUP BY TRIM(provider) ORDER BY TRIM(provider)`, runID)
 	if err != nil {
 		return entry, err

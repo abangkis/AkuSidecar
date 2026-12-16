@@ -1,0 +1,42 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/abangkis/AkuSidecar/internal/engine"
+)
+
+func (s *Server) listAds(w http.ResponseWriter, r *http.Request) error {
+	ads, err := s.engine.Ads(r.Context())
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, http.StatusOK, map[string]any{"ads": ads})
+}
+
+func (s *Server) evaluateAd(w http.ResponseWriter, r *http.Request) error {
+	var request struct {
+		ID string `json:"id"`
+	}
+	if err := readJSON(r, &request); err != nil {
+		return err
+	}
+	if request.ID == "" {
+		return badRequest("ad ID is required")
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	brief, err := s.engine.EvaluateAd(ctx, request.ID)
+	switch {
+	case errors.Is(err, engine.ErrAdUnavailable):
+		return notFound("ad")
+	case errors.Is(err, engine.ErrAdBusy):
+		return conflict(err.Error())
+	case err != nil:
+		return err
+	}
+	return writeJSON(w, http.StatusOK, map[string]any{"item": brief})
+}

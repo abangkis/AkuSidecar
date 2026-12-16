@@ -328,6 +328,10 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 		return s.cancelSession(w, r, p)
 	case r.Method == http.MethodGet && strings.HasPrefix(p, "/api/runs/"):
 		return s.runDetail(w, r, p)
+	case r.Method == http.MethodGet && p == "/api/ads":
+		return s.listAds(w, r)
+	case r.Method == http.MethodPost && p == "/api/ads/evaluate":
+		return s.evaluateAd(w, r)
 	case r.Method == http.MethodGet && p == "/api/timeline":
 		return s.timeline(w, r)
 	case r.Method == http.MethodGet && strings.HasPrefix(p, "/api/timeline/") && strings.HasSuffix(p, "/content-context"):

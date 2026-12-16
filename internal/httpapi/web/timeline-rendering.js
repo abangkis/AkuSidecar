@@ -32,11 +32,15 @@ export function isTimelineAd(entry) {
   if (!presentation) return false;
   const ad = presentation.adEvidence;
   if (ad === undefined) return entry.source === "linkedin" && isLegacyLinkedInAd(entry.evidence, presentation);
-  return ad?.kind === "platform_ad_label" && ad.source === entry.source
-    && typeof ad.label === "string" && Boolean(ad.label.trim());
+  if (ad?.kind !== "platform_ad_label" || ad.source !== entry.source || typeof ad.label !== "string") return false;
+  const label = ad.label.trim();
+  return entry.source === "linkedin"
+    ? /^(?:Promoted|Sponsored|Dipromosikan)$/i.test(label)
+    : /^(?:Ad|Promoted|Iklan|Ad from [a-z0-9-]+(?:\.[a-z0-9-]+)+)$/i.test(label);
 }
 
 export function createTimelineRendering({
+  loadAds,
   $, AI_DEEP_POLL_INTERVAL_MS, BACK_TO_TOP_THRESHOLD_PX, DEFAULT_TIMELINE_BATCH_GAP_PX, DEFAULT_TIMELINE_BOUNDARY_RETURN_MS, api, buildTimelineItem, closeTimelineContentContextDrawer, formatDate, measureTimelineContentContextTabs, renderAutoUpdateStatus, schedulePassiveMediaEnrichment, scheduleTimelineContentContextPosition, getScrollPerformanceTrace, getScrollUIFrames, showError, showNotice, startVisibleUpdate, state, stopObservingInlineVideoVisibilityWithin, syncRunButtons, syncTimelineContentContextTabs, getTimelineScrollIdle
 }) {
   const backgroundRefresh = createTimelineBackgroundRefresh();
@@ -361,7 +365,7 @@ export function createTimelineRendering({
     for (const entry of items) {
       const detection = enabled ? entry.aiDetection : null;
       result.pending ||= Boolean(detection?.pendingDeep || detection?.pendingMedia);
-      // Route only after capacity selection.
+      // Compatibility path for ads previously stored as Timeline items.
       if (isTimelineAd(entry)) {
         result.ads.push(entry);
         continue;
@@ -478,7 +482,7 @@ export function createTimelineRendering({
       title.textContent = routed.ads.length || routed.drawer.length || routed.hidden.length ? "No inline updates in this view" : "No retained updates yet";
       const detail = document.createElement("p");
       detail.textContent = routed.ads.length
-        ? "Open Ads to view ads from this Timeline."
+        ? "Open Ads to view captured ads."
         : routed.drawer.length
         ? "Strong AI-origin signals are available in the AI Signals side pane."
         : routed.hidden.length
@@ -613,7 +617,51 @@ export function createTimelineRendering({
     if (state.currentView === "timeline") void refreshCoordinator.request();
   }
 
+  // Ads are independent of pagination, prepared-batch reveal and AI polling.
+  let adsRequest = 0;
+  let capturedAds = [];
+  let adsBootstrap;
+  let retainedAds = [];
+
+  function combinedAds() {
+    const combined = [];
+    const seen = new Set();
+    for (const ad of [...retainedAds, ...capturedAds]) {
+      const key = ad.source + ":" + (ad.evidenceKey || ad.id);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      combined.push(ad);
+    }
+    return combined;
+  }
+
+  async function refreshCapturedAds() {
+    const bootstrap = state.bootstrap;
+    if (!loadAds || bootstrap?.onboarding?.status !== "completed" || bootstrap.calibration?.active) return;
+    const request = ++adsRequest;
+    try {
+      const { ads } = await loadAds();
+      if (request !== adsRequest || bootstrap !== state.bootstrap) return;
+      capturedAds = ads.filter(ad => ad.id?.startsWith("ad:") && ad.evidenceKey && isTimelineAd(ad));
+      const next = combinedAds();
+      if (next.length === state.timelineAds?.length && next.every((ad, i) => ad.id === state.timelineAds[i].id)) return;
+      state.timelineAds = next;
+      $("#timeline-ads-count").textContent = String(next.length);
+      syncTimelineSidePaneVisibility();
+      if (state.sidePaneMode === "ads" && !$("#timeline-side-pane").classList.contains("hidden")) populateTimelineSidePane();
+    } catch (error) {
+      globalThis.AkuWebDiagnostics?.issue("ads_refresh", error);
+    }
+  }
+
   function renderTimelineSidePane(items, pending, ads) {
+    if (adsBootstrap !== state.bootstrap) {
+      adsBootstrap = state.bootstrap;
+      capturedAds = [];
+    }
+    retainedAds = ads;
+    ads = combinedAds();
+    void refreshCapturedAds();
     state.sidePaneItems = items;
     state.sidePanePending = pending;
     state.timelineAds = ads;
@@ -630,8 +678,8 @@ export function createTimelineRendering({
       && state.bootstrap?.onboarding?.status === "completed"
       && !state.onboardingEditing
       && !state.bootstrap?.calibration?.active
-      && Boolean(state.bootstrap?.latestCheck)
-      && state.timelineItems.length > 0;
+      && ((mode === "ads" && state.timelineAds?.length > 0)
+        || (Boolean(state.bootstrap?.latestCheck) && state.timelineItems.length > 0));
   }
 
   function syncTimelineSidePaneVisibility() {
@@ -644,6 +692,7 @@ export function createTimelineRendering({
   function openTimelineSidePane(mode = "signals") {
     if (!timelineSidePaneAvailable(mode)) return;
     state.sidePaneMode = mode;
+    if (mode === "ads") void refreshCapturedAds();
     const pane = $("#timeline-side-pane");
     pane.classList.remove("hidden");
     pane.scrollTop = 0;
@@ -672,7 +721,7 @@ export function createTimelineRendering({
     const items = ads ? state.timelineAds : state.sidePaneItems;
     $("#timeline-side-pane-title").textContent = ads ? "Ads" : "AI Signals";
     $("#timeline-side-pane-detail").textContent = ads
-      ? "Posts labeled as ads by LinkedIn or X."
+      ? "Recent LinkedIn and X ads · up to 50 separate captures from the past 7 days, plus retained Timeline ads."
       : state.sidePanePending
         ? `${items.length} routed post${items.length === 1 ? "" : "s"} · Deep Detection is still reviewing this Timeline.`
         : `${items.length} strong-signal post${items.length === 1 ? "" : "s"} routed from the current finite Timeline.`;
@@ -682,7 +731,7 @@ export function createTimelineRendering({
     if (!items.length) {
       const empty = document.createElement("p");
       empty.className = "timeline-side-pane-empty";
-      empty.textContent = ads ? "No ads in this Timeline." : "No strong AI-origin signals are routed here yet.";
+      empty.textContent = ads ? "No retained ads." : "No strong AI-origin signals are routed here yet.";
       container.append(empty);
       return;
     }
@@ -695,6 +744,6 @@ export function createTimelineRendering({
   }
 
   return {
-    applyStreamWidth, applySingleImageFit, applyPostFreshnessStyle, scheduleTimelineSidePanePosition, syncTimelineSidePanePosition, applyTimelineBatchGap, resetTimelineBatchGap, applyTimelineBoundaryReturnDuration, resetTimelineBoundaryReturnDuration, scheduleBackToTop, syncBackToTopNow, timelineContentContextObstacles, syncBackToTopPosition, syncBackToTopBoundaryPosition, releaseBackToTopBoundary, returnToTop, refreshTimeline, orderTimelineForRevealedBatch, handleFinishLineAction, revealPreparedBatch, routeAIDetectedItems, renderTimeline, renderTimelineNow, renderTimelineActions, observeTimelineItem, scheduleAIDeepRefresh, timelineInteractionActive, queueBackgroundTimelineRefresh, flushBackgroundTimelineRefresh, applyBackgroundTimelineRefresh, invalidateBackgroundTimelineRefresh, renderTimelineSidePane, timelineSidePaneAvailable, syncTimelineSidePaneVisibility, openTimelineSidePane, closeTimelineSidePane, populateTimelineSidePane
+    applyStreamWidth, applySingleImageFit, applyPostFreshnessStyle, scheduleTimelineSidePanePosition, syncTimelineSidePanePosition, applyTimelineBatchGap, resetTimelineBatchGap, applyTimelineBoundaryReturnDuration, resetTimelineBoundaryReturnDuration, scheduleBackToTop, syncBackToTopNow, timelineContentContextObstacles, syncBackToTopPosition, syncBackToTopBoundaryPosition, releaseBackToTopBoundary, returnToTop, refreshTimeline, orderTimelineForRevealedBatch, handleFinishLineAction, revealPreparedBatch, routeAIDetectedItems, renderTimeline, renderTimelineNow, renderTimelineActions, observeTimelineItem, scheduleAIDeepRefresh, timelineInteractionActive, queueBackgroundTimelineRefresh, flushBackgroundTimelineRefresh, applyBackgroundTimelineRefresh, invalidateBackgroundTimelineRefresh, renderTimelineSidePane, timelineSidePaneAvailable, syncTimelineSidePaneVisibility, openTimelineSidePane, closeTimelineSidePane, populateTimelineSidePane, refreshCapturedAds
   };
 }

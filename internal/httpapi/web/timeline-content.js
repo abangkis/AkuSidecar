@@ -2,11 +2,66 @@ import { classifyPostFreshness, postHeaderContext } from "./post-freshness.js";
 import { primaryMediaMissing } from "./video-recapture-policy.js";
 
 export function createTimelineContent({
+  api,
   QUOTE_TEXT_COLLAPSE_CHARACTERS, QUOTE_TEXT_COLLAPSE_LINES, SOURCE_TEXT_COLLAPSE_CHARACTERS, SOURCE_TEXT_COLLAPSE_LINES, buildAIDetectionControls, buildActions, buildForegroundRecaptureOffer, buildMedia, buildMediaRecaptureButton, buildSourceIcon, buildTimelineContentContextAnchor, closeTimelineContentContextDrawer, formatDate, humanize, initials, mediaRecaptureReasonForEntry, getPostScreenshotUI, safeMediaUrl, safeSourceUrl, sourceDescriptor, sourceIdentity, sourceLabel, state, syncTimelineContentContextTabs
 }) {
   const postHeaderContexts = new WeakMap();
 
+  function buildCapturedAd(entry) {
+    const card = document.createElement("article");
+    card.className = "presentable-item";
+    const bar = document.createElement("div");
+    bar.className = "item-presentation-toolbar";
+    const label = document.createElement("strong");
+    label.textContent = entry.evidence.presentation.adEvidence.label;
+    bar.append(buildSourceIcon(entry.source), label);
+    const url = safeSourceUrl(entry.evidence.permalink, entry.source);
+    if (url) {
+      const link = document.createElement("a");
+      link.href = url;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Open post";
+      bar.append(link);
+    }
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary-button";
+    button.textContent = "Generate AI brief";
+    const status = document.createElement("div");
+    status.setAttribute("role", "status");
+    const source = buildSourceCard(entry);
+    let brief;
+    button.addEventListener("click", async () => {
+      if (button.disabled) return;
+      if (!brief) {
+        button.disabled = true;
+        button.textContent = "Generating…";
+        status.textContent = "";
+        try {
+          const { item } = await api("/api/ads/evaluate", { method: "POST", body: { id: entry.id } });
+          brief = buildBrief({ ...entry, item });
+          brief.hidden = true;
+          card.append(brief);
+        } catch (error) {
+          status.textContent = error.message;
+          button.textContent = "Retry AI brief";
+          return;
+        } finally {
+          button.disabled = false;
+        }
+      }
+      brief.hidden = !brief.hidden;
+      source.hidden = !brief.hidden;
+      button.textContent = brief.hidden ? "Show AI brief" : "Switch to source";
+    });
+    bar.append(button);
+    card.append(bar, status, source);
+    return card;
+  }
+
   function buildTimelineItem(entry, { contentContext = true } = {}) {
+    if (entry.id?.startsWith("ad:")) return buildCapturedAd(entry);
     if (entry.semanticEvent?.relation === "duplicate_report") return buildCollapsedDuplicate(entry, { contentContext });
     const item = buildExpandedTimelineItem(entry);
     return contentContext ? buildTimelineContentContextAnchor(entry, item) : item;
@@ -211,12 +266,12 @@ export function createTimelineContent({
         message.textContent = "Video refresh failed. No playable link was found.";
       }
       unavailable.append(message);
-      if (nativePostUrl) {
+      if (nativePostUrl && !entry.id?.startsWith("ad:")) {
         unavailable.append(state.foregroundRecaptureOffers.has(entry.id) && state.bootstrap?.collectionRuntime?.effective !== "headless"
           ? buildForegroundRecaptureOffer(entry)
           : buildMediaRecaptureButton(entry, recaptureReason));
       } else {
-        message.textContent += " The native post link was not captured.";
+        if (!nativePostUrl) message.textContent += " The native post link was not captured.";
       }
       card.append(unavailable);
     }

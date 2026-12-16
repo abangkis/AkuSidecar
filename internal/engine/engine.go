@@ -46,6 +46,7 @@ var expectedBridgeActions = []string{
 }
 
 type Engine struct {
+	ads                                      adIndex
 	bridgeWake                               chan struct{}
 	nativeDerivationHold                     *activationguard.Guard
 	store                                    *store.Store

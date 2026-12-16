@@ -58,7 +58,7 @@ func budgetUsage(ctx context.Context, q evidenceQueryer, id string, b *capturebu
 	// Detection and resolution are shared. Do not attribute them to each run.
 	return q.QueryRowContext(ctx, `WITH costs(shared,i,o,r,status,provider,model) AS (
  SELECT 0,i.input_tokens,i.output_tokens,i.reasoning_output_tokens,i.status,i.provider,i.model FROM reasoning_invocations i
- JOIN runs ru ON ru.id=i.run_id WHERE ru.session_id=?
+ JOIN runs ru ON ru.id=i.run_id WHERE ru.session_id=? AND i.id NOT GLOB 'adbrief_*'
  UNION ALL SELECT 1,input_tokens,output_tokens,reasoning_output_tokens,status,provider,model FROM event_resolution_invocations WHERE session_id=?
  UNION ALL SELECT 1,input_tokens,output_tokens,reasoning_output_tokens,status,provider,model FROM ai_detection_jobs WHERE session_id=?)
  SELECT COALESCE(SUM((1-shared)*(COALESCE(i,0)+COALESCE(o,0)+COALESCE(r,0))),0),

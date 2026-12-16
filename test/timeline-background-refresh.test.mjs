@@ -1,4 +1,5 @@
 import test from "node:test";
+import { createTimelineContent } from "../internal/httpapi/web/timeline-content.js";
 import assert from "node:assert/strict";
 import { createTimelineBackgroundRefresh } from "../internal/httpapi/web/timeline-background-refresh.js";
 import { createTimelineRendering } from "../internal/httpapi/web/timeline-rendering.js";
@@ -17,7 +18,7 @@ function fixture() {
   };
 }
 
-function harness(t, initial = fixture()) {
+function harness(t, initial = fixture(), loadAds) {
   const globals = { document: globalThis.document, window: globalThis.window, clearTimeout: globalThis.clearTimeout };
   t.after(() => Object.assign(globalThis, globals));
   class Element {
@@ -29,9 +30,11 @@ function harness(t, initial = fixture()) {
     append(...children) { this.children.push(...children); }
     replaceChildren(...children) { this.children = children; }
     setAttribute(key, value) { this[key] = value; }
+    addEventListener(name, fn) { this[name] = fn; }
     focus() { globalThis.document.activeElement = this; }
     querySelector() { return null; }
     querySelectorAll() { return []; }
+    closest() { return null; }
     contains() { return false; }
   }
   const nodes = new Map();
@@ -58,6 +61,7 @@ function harness(t, initial = fixture()) {
   let response = copy(initial), failBuild = false, fetchError = null;
   const errors = [], noop = () => {};
   const ui = createTimelineRendering({
+    loadAds,
     $, state, AI_DEEP_POLL_INTERVAL_MS: 5000,
     api: async () => { counts.fetches++; if (fetchError) throw fetchError; return copy(response); },
     buildTimelineItem: entry => { counts.builds++; if (failBuild) throw Error("Fixture render failed"); const node = new Element(); node.entry = entry; return node; },
@@ -209,6 +213,62 @@ test("failed foreground acquisition resumes pending detection without reviving a
   assert.equal(h.counts.renders, 1); assert.equal(h.timers.size, 1);
 });
 
+test("Captured ads remain available without a Timeline check and refresh independently", async t => {
+  const empty = { ...fixture(), items: [], latestCheck: null, timelineBatches: [] };
+  const ad = { ...linkedInAd("ad:run:key"), evidenceKey: "key" };
+  let ads = [ad, ad, { ...xAd("ad:run:x", "Iklan"), evidenceKey: "x" }];
+  const h = harness(t, empty, async () => ({ ads }));
+  await h.ui.refreshTimeline();
+  await settle();
+  assert.equal(h.ui.timelineSidePaneAvailable("ads"), true);
+  assert.equal(h.ui.timelineSidePaneAvailable("signals"), false);
+  assert.equal(h.$("#timeline-ads-count").textContent, "2");
+  h.ui.openTimelineSidePane("ads");
+  assert.deepEqual(h.$("#timeline-side-pane-items").children.map(c => c.entry.id), ["ad:run:key", "ad:run:x"]);
+  ads = [];
+  await h.ui.refreshCapturedAds();
+  assert.equal(h.$("#timeline-ads-count").textContent, "0");
+  assert.equal(h.ui.timelineSidePaneAvailable("ads"), false);
+  assert.equal(h.counts.renders, 1);
+});
+
+test("Historical Timeline and captured ads share a single card per source key", async t => {
+  const ad = { ...linkedInAd("old"), evidenceKey: "key" };
+  const batch = fixture();
+  batch.items.push(ad);
+  const h = harness(t, batch, async () => ({ ads: [{ ...ad, id: "ad:new:key" }] }));
+  await h.ui.refreshTimeline();
+  await settle();
+  assert.deepEqual(h.state.timelineAds.map(v => v.id), ["old"]);
+  assert.equal(h.cards().length, 1);
+});
+
+test("An Ads card evaluates only on request and reuses the brief while open", async t => {
+  harness(t);
+  const calls = [];
+  const content = createTimelineContent({
+    state: { expandedTimelineText: new Set() },
+    api: async (...args) => { calls.push(args); return { item: { whatChanged: "Brief" } }; },
+    buildMedia: () => null, buildSourceIcon: () => document.createElement("span"),
+    sourceDescriptor: () => ({}), sourceIdentity: name => ({ displayName: name }),
+    safeMediaUrl: () => "", safeSourceUrl: () => "", humanize: String,
+    initials: () => "AW", sourceLabel: String, formatDate: String, mediaRecaptureReasonForEntry: () => "",
+    SOURCE_TEXT_COLLAPSE_CHARACTERS: 500, SOURCE_TEXT_COLLAPSE_LINES: 5,
+  });
+  const ad = linkedInAd("ad:run:key");
+  ad.evidence.author = "AML Watcher";
+  ad.evidence.text = "Canada FATF evaluation";
+  const card = content.buildTimelineItem(ad);
+  assert.equal(calls.length, 0);
+  const button = card.children[0].children.at(-1);
+  await button.click();
+  assert.deepEqual(calls, [["/api/ads/evaluate", { method: "POST", body: { id: ad.id } }]]);
+  assert.equal(card.children.at(-1).hidden, false);
+  await button.click();
+  await button.click();
+  assert.equal(calls.length, 1);
+});
+
 function linkedInAd(id) {
   return { id, sessionId: "batch-1", source: "linkedin",
     evidence: { presentation: { adEvidence: { kind: "platform_ad_label", source: "linkedin", label: "Promoted" } } } };
@@ -286,7 +346,7 @@ test("Ads retain AI badges and pending detection without duplicating cards acros
   assert.deepEqual(cards().map(node => node.entry.id), ["ad"]);
   h.ui.renderTimeline(batch.items.slice(1), batch.latestCheck);
   assert.equal(h.$("#timeline-ads-count").textContent, "0");
-  assert.match(cards()[0].textContent, /No ads in this Timeline/);
+  assert.match(cards()[0].textContent, /No retained ads/);
 });
 
 function xAd(id, label) {

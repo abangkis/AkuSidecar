@@ -406,8 +406,9 @@ const {
   state,
 });
 const {
-  applyStreamWidth, applySingleImageFit, applyPostFreshnessStyle, scheduleTimelineSidePanePosition, syncTimelineSidePanePosition, applyTimelineBatchGap, resetTimelineBatchGap, applyTimelineBoundaryReturnDuration, resetTimelineBoundaryReturnDuration, scheduleBackToTop, syncBackToTopNow, timelineContentContextObstacles, syncBackToTopPosition, syncBackToTopBoundaryPosition, releaseBackToTopBoundary, returnToTop, refreshTimeline, orderTimelineForRevealedBatch, handleFinishLineAction, revealPreparedBatch, routeAIDetectedItems, renderTimeline, renderTimelineNow, renderTimelineActions, observeTimelineItem, scheduleAIDeepRefresh, timelineInteractionActive, queueBackgroundTimelineRefresh, flushBackgroundTimelineRefresh, applyBackgroundTimelineRefresh, invalidateBackgroundTimelineRefresh, renderTimelineSidePane, timelineSidePaneAvailable, syncTimelineSidePaneVisibility, openTimelineSidePane, closeTimelineSidePane, populateTimelineSidePane
+  applyStreamWidth, applySingleImageFit, applyPostFreshnessStyle, scheduleTimelineSidePanePosition, syncTimelineSidePanePosition, applyTimelineBatchGap, resetTimelineBatchGap, applyTimelineBoundaryReturnDuration, resetTimelineBoundaryReturnDuration, scheduleBackToTop, syncBackToTopNow, timelineContentContextObstacles, syncBackToTopPosition, syncBackToTopBoundaryPosition, releaseBackToTopBoundary, returnToTop, refreshTimeline, orderTimelineForRevealedBatch, handleFinishLineAction, revealPreparedBatch, routeAIDetectedItems, renderTimeline, renderTimelineNow, renderTimelineActions, observeTimelineItem, scheduleAIDeepRefresh, timelineInteractionActive, queueBackgroundTimelineRefresh, flushBackgroundTimelineRefresh, applyBackgroundTimelineRefresh, invalidateBackgroundTimelineRefresh, renderTimelineSidePane, timelineSidePaneAvailable, syncTimelineSidePaneVisibility, openTimelineSidePane, closeTimelineSidePane, populateTimelineSidePane, refreshCapturedAds
 } = createTimelineRendering({
+  loadAds: () => api("/api/ads"),
   $: (...args) => $(...args),
   AI_DEEP_POLL_INTERVAL_MS,
   BACK_TO_TOP_THRESHOLD_PX,
@@ -503,6 +504,7 @@ const {
 const {
   handleTimelinePrimaryAction, startVisibleUpdate, cancelSession, startPolling, stopPolling, pollSession, releaseCaptureSurface, releaseCaptureSurfaceOnce, dispatch, renderSession, updatePolicyBadge, describeSessionProgress, renderNativeReaderNotice, closeNativeReadersAndResume, syncRunButtons, renderTimelineCalibrationProgress, preparedBatchDisabledReason, runDisabledReason, bridgeUnavailableReason, sourceAccessNeedsAttention, bridgeSourceReadiness, openSourceAccessSettings, showSessionFailure, isWindowsSecurityRuntimeFailure, matchingWindowsPortableBundleURL, firstRunCalibrationPending, showCalibrationRetry, showSessionOutcome, hideFailure
 } = createSessionUi({
+  refreshCapturedAds,
   $: (...args) => $(...args),
   CAPTURE_CLEANUP_PENDING_DETAIL,
   CAPTURE_CLEANUP_PENDING_MESSAGE,
@@ -547,6 +549,7 @@ const {
 const {
   buildTimelineItem, buildCollapsedDuplicate, buildExpandedTimelineItem, buildBrief, buildSourceCard, applyPostFreshness, refreshVisiblePostFreshness, buildAvatar, buildQuotedPost, buildExpandableText, buildAttachments, buildEngagement
 } = createTimelineContent({
+  api,
   QUOTE_TEXT_COLLAPSE_CHARACTERS,
   QUOTE_TEXT_COLLAPSE_LINES,
   SOURCE_TEXT_COLLAPSE_CHARACTERS,

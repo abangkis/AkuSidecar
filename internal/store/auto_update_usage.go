@@ -19,7 +19,7 @@ func (s *Store) DailyTokenUsage(ctx context.Context) (total, automatic int64, er
 	dayStart := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).UTC().Format(time.RFC3339Nano)
 	query := `
 		WITH usage AS (
-		  SELECT r.session_id AS session_id,COALESCE(i.input_tokens,0)+COALESCE(i.output_tokens,0)+COALESCE(i.reasoning_output_tokens,0) AS tokens,i.created_at AS created_at
+		  SELECT CASE WHEN i.id GLOB 'adbrief_*' THEN NULL ELSE r.session_id END AS session_id,COALESCE(i.input_tokens,0)+COALESCE(i.output_tokens,0)+COALESCE(i.reasoning_output_tokens,0) AS tokens,i.created_at AS created_at
 		  FROM reasoning_invocations i JOIN runs r ON r.id=i.run_id
 		  UNION ALL
 		  SELECT session_id,COALESCE(input_tokens,0)+COALESCE(output_tokens,0)+COALESCE(reasoning_output_tokens,0),created_at FROM event_resolution_invocations
@@ -112,7 +112,7 @@ func (s *Store) EstimatedSessionTokens(ctx context.Context) (int64, error) {
 		)
 		SELECT COALESCE(AVG(
 		  COALESCE((SELECT SUM(COALESCE(input_tokens,0)+COALESCE(output_tokens,0)+COALESCE(reasoning_output_tokens,0))
-		            FROM reasoning_invocations i JOIN runs r ON r.id=i.run_id WHERE r.session_id=s.id),0)
+		            FROM reasoning_invocations i JOIN runs r ON r.id=i.run_id WHERE r.session_id=s.id AND i.id NOT GLOB 'adbrief_*'),0)
 		  + COALESCE((SELECT SUM(COALESCE(input_tokens,0)+COALESCE(output_tokens,0)+COALESCE(reasoning_output_tokens,0))
 		              FROM event_resolution_invocations WHERE session_id=s.id),0)
 		  + COALESCE((SELECT SUM(COALESCE(input_tokens,0)+COALESCE(output_tokens,0)+COALESCE(reasoning_output_tokens,0))

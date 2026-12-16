@@ -20,12 +20,19 @@ func (e *Engine) completeRunWithoutCandidates(ctx context.Context, runID string,
 			"followUpQueued":        false,
 			"followUpNewCandidates": 0,
 		}
+		if count, _ := merged.Coverage["confirmedAdCount"].(int); count > 0 {
+			receipt["mode"] = "ads_bypass"
+			receipt["reason"] = "Confirmed ads are available separately. No organic candidates remain."
+		}
 		merged.Coverage["acquisitionPlanning"] = receipt
 		if err := e.store.SetRunCoverageField(ctx, runID, "acquisitionPlanning", receipt); err != nil {
 			return fmt.Errorf("save continuity bypass receipt: %w", err)
 		}
 	}
 	summary := fmt.Sprintf("%d unchanged resurfaced item%s skipped before reasoning inside the configured cooldown.", skipped, map[bool]string{true: "", false: "s"}[skipped == 1])
+	if count, _ := merged.Coverage["confirmedAdCount"].(int); count > 0 {
+		summary = fmt.Sprintf("%d confirmed ads routed separately. No organic candidates remained for reasoning.", count)
+	}
 	if visionCandidateCount > 0 {
 		summary = fmt.Sprintf("%d Instagram media-only candidate%s held for bounded vision evaluation; no text-bearing candidate entered reasoning.", visionCandidateCount, map[bool]string{true: "", false: "s"}[visionCandidateCount == 1])
 	}

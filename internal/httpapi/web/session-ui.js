@@ -6,6 +6,7 @@ import { releaseCompletedSourceSurfaces, runUsesBrowserCapture, sessionUsesBrows
 import { setSettingsText } from "./settings-render.js";
 
 export function createSessionUi({
+  refreshCapturedAds,
   $, CAPTURE_CLEANUP_PENDING_DETAIL, CAPTURE_CLEANUP_PENDING_MESSAGE, api, clearNotice, defaultIntent, drainPlaybackRecovery, endpoint, humanize, getNativePostOpening, pollCollectionRuntime, refreshTimeline, renderAutoUpdateStatus, requestSourceSessionReadiness, retryBootstrap, schedulePassiveMediaEnrichment, setNoticeText, setPill, setView, shouldShowOnboardingLearning, showCalibration, showError, showNotice, sourceLabel, startPendingFirstCalibration, state, syncNativePostLinks, syncOnboardingLearning, terminalStatuses
 }) {
   async function handleTimelinePrimaryAction() {
@@ -109,6 +110,7 @@ export function createSessionUi({
         if (state.captureCleanupPending === session.id) state.captureCleanupPending = null;
         stopPolling();
         if (session.delivery === "prepared") {
+          void refreshCapturedAds?.();
           const { autoUpdate } = await api("/api/auto-update/status");
           renderAutoUpdateStatus(autoUpdate);
         } else {

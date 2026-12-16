@@ -52,7 +52,7 @@ WITH failures AS (
 	SELECT completed_at AS at, 'capture' AS boundary, 1 AS priority
 	FROM bridge_commands WHERE run_id=?1 AND type='collect_visible' AND status='failed'
 	UNION ALL
-	SELECT created_at, phase, 2 FROM reasoning_invocations WHERE run_id=?1 AND status='failed'
+	SELECT created_at, phase, 2 FROM reasoning_invocations WHERE run_id=?1 AND id NOT GLOB 'adbrief_*' AND status='failed'
 	UNION ALL
 	SELECT completed_at, CASE WHEN stage IN ('capture','acquisition_planning','candidate_evaluation','reasoning')
 		THEN stage ELSE 'run' END, 3 FROM runs WHERE id=?1 AND status='failed'
@@ -70,7 +70,7 @@ SELECT r.id, r.status,
 	(SELECT COUNT(*) FROM content_continuity_occurrences c WHERE c.run_id=r.id
 		AND c.status='resurfaced_unchanged' AND c.action='fail_fast' AND NOT EXISTS (
 			SELECT 1 FROM candidate_assessments a WHERE a.run_id=c.run_id AND a.evidence_key=c.evidence_key)),
-	COALESCE((SELECT status FROM reasoning_invocations WHERE run_id=r.id AND phase='candidate_evaluation'
+	COALESCE((SELECT status FROM reasoning_invocations WHERE run_id=r.id AND id NOT GLOB 'adbrief_*' AND phase='candidate_evaluation'
 		ORDER BY rtrim(created_at,'Z') DESC,rowid DESC LIMIT 1),'not_observed'),
 	(SELECT COUNT(*) FROM candidate_assessments WHERE run_id=r.id),
 	(SELECT COUNT(*) FROM candidate_assessments WHERE run_id=r.id AND selected=1),
