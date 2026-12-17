@@ -115,6 +115,7 @@ type pendingSplitAction struct {
 	readerForegroundVerified            bool
 	readerReuseRequested                bool
 	readerSelectionPending              bool
+	readerFirstOpen                     bool
 	readerObservationOnly               bool
 	readerManualForegroundRequired      bool
 	readerManualForegroundReplyConsumed bool
@@ -938,6 +939,7 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 		var request struct {
 			ObserveReuse          bool `json:"observeReuse"`
 			SelectAfterForeground bool `json:"selectAfterForeground"`
+			FirstOpen             bool `json:"firstOpen"`
 		}
 		if parts[0] == "foreground" && r.ContentLength != 0 {
 			r.Body = http.MaxBytesReader(w, r.Body, 1024)
@@ -958,13 +960,18 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 			return notFound("active reader intent")
 		}
 		if parts[0] == "selected" {
-			// The marker is gone and the same post is active. Release the profile
-			// only now, before the read-only content observation starts.
+			// Release the UI gate only after the marker-to-post transition.
+			// First opens retain the profile for the existing bounded blank retry.
 			if entry.completed || !entry.readerSelectionPending || !entry.readerForegroundVerified || entry.foregroundReady == nil {
 				t.mu.Unlock()
 				return apiError{Status: 409, Code: "reader_selection_invalid", Message: "Reader selection was not pending."}
 			}
 			entry.readerSelectionPending = false
+			if entry.readerFirstOpen {
+				close(entry.foregroundReady)
+				t.mu.Unlock()
+				return writeJSON(w, 200, map[string]bool{"foreground": true, "observeFirst": true})
+			}
 			entry.releaseProfile()
 			entry.readerObservationOnly = true
 			close(entry.foregroundReady)
@@ -989,6 +996,7 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 				default:
 					progress := entry.foregroundReady != nil && !entry.directReader
 					entry.readerSelectionPending = request.SelectAfterForeground && progress
+					entry.readerFirstOpen = entry.readerSelectionPending && request.FirstOpen
 					entry.readerReuseRequested = request.ObserveReuse && !request.SelectAfterForeground && progress
 					close(entry.brokerReady)
 				}

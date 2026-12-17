@@ -10,6 +10,19 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+func TestFirstOpenTiming(t *testing.T) {
+	for _, mode := range []string{"tab", "window"} {
+		r := ReaderContentAudit{Route: "bridge", Mode: mode, State: "hidden", Reason: "hidden", Retry: "none", WaitMS: 900, FirstVisibleMS: -1, FirstReadyMS: -1, TimingStop: "hidden"}
+		if !r.validTiming() {
+			t.Fatal("missing first-open hidden measurement", mode)
+		}
+		r.State, r.TimingStop, r.FirstVisibleMS, r.FirstReadyMS = "ready", "ready", 300, 600
+		if !r.validTiming() {
+			t.Fatal("missing first-open ready measurement", mode)
+		}
+	}
+}
+
 func TestSplitActionAuditReaderUpgradeAndRetention(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "reader.db")

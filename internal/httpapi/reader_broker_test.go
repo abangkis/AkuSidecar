@@ -66,6 +66,7 @@ func TestReaderBrokerForegroundReturnsManualRequiredAfterNavigationFallback(t *t
 func TestReaderBrokerMatchesClickAndVerifiesHelperBeforeCaptureSuccess(t *testing.T) {
 	t.Run("ordinary", func(t *testing.T) { testReaderBrokerSuccess(t, false, true, false) })
 	t.Run("observation", func(t *testing.T) { testReaderBrokerSuccess(t, true, true, false) })
+	t.Run("first open", func(t *testing.T) { testReaderBrokerSuccess(t, false, true, true) })
 	t.Run("deferred selection", func(t *testing.T) { testReaderBrokerSuccess(t, true, true, true) })
 	t.Run("legacy UI", func(t *testing.T) { testReaderBrokerSuccess(t, true, false, false) })
 }
@@ -120,6 +121,9 @@ func testReaderBrokerSuccess(t *testing.T, requestReuse, progress, deferred bool
 	body := "{}"
 	if deferred {
 		body = `{"selectAfterForeground":true}`
+		if !reuse {
+			body = `{"selectAfterForeground":true,"firstOpen":true}`
+		}
 		if early := splitRequest(s, token, s.splitCapture.key, "POST", "/api/bridge/split-capture/reader/selected/split_reader", "{}"); early.Code != 409 {
 			t.Fatal("early selection acknowledged")
 		}
@@ -148,6 +152,9 @@ func testReaderBrokerSuccess(t *testing.T, requestReuse, progress, deferred bool
 		w = splitRequest(s, token, s.splitCapture.key, "POST", "/api/bridge/split-capture/reader/selected/split_reader", "{}")
 		if w.Code != 200 {
 			t.Fatal(w.Code, w.Body)
+		}
+		if !reuse && !strings.Contains(w.Body.String(), `"observeFirst":true`) {
+			t.Fatal("missing first-open acknowledgement", w.Body)
 		}
 		if replay := splitRequest(s, token, s.splitCapture.key, "POST", "/api/bridge/split-capture/reader/selected/split_reader", "{}"); replay.Code != 409 {
 			t.Fatal("selection replay accepted")

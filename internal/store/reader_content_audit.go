@@ -19,7 +19,7 @@ type ReaderContentAudit struct {
 }
 
 func (r ReaderContentAudit) validTiming() bool {
-	if r.Mode != "reuse" || r.Route != "bridge" || r.WaitMS < 0 || r.FirstVisibleMS < -1 || r.FirstVisibleMS > r.WaitMS ||
+	if !slices.Contains([]string{"reuse", "window", "tab"}, r.Mode) || r.Route != "bridge" || r.WaitMS < 0 || r.FirstVisibleMS < -1 || r.FirstVisibleMS > r.WaitMS ||
 		r.FirstReadyMS < -1 || r.FirstReadyMS > r.WaitMS || r.Retry != "none" {
 		return false
 	}
@@ -34,6 +34,8 @@ func (r ReaderContentAudit) validTiming() bool {
 		return r.State == "left"
 	case "deadline":
 		return r.State == "hidden" || r.State == "unverified" || r.State == "blank"
+	case "hidden":
+		return r.Mode != "reuse" && r.State == "hidden" && r.Reason == "hidden"
 	case "minimized":
 		return r.State == "hidden" && r.Reason == "minimized"
 	case "restricted", "other", "unverified":

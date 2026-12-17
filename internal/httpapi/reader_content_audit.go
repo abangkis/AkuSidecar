@@ -77,7 +77,9 @@ func projectReaderContent(entry *pendingSplitAction, result splitActionResult) *
 		FirstVisibleMS, FirstReadyMS *int
 		Stop                         string
 	}
-	if entry.readerObservationOnly && json.Unmarshal(c.Timing, &timing) == nil && timing.FirstVisibleMS != nil && timing.FirstReadyMS != nil {
+	measured := (entry.readerObservationOnly && r.Mode == "reuse") ||
+		(entry.readerFirstOpen && !entry.readerSelectionPending && (r.Mode == "tab" || r.Mode == "window"))
+	if measured && json.Unmarshal(c.Timing, &timing) == nil && timing.FirstVisibleMS != nil && timing.FirstReadyMS != nil {
 		r.FirstVisibleMS, r.FirstReadyMS, r.TimingStop = *timing.FirstVisibleMS, *timing.FirstReadyMS, timing.Stop
 	}
 	var v struct {
