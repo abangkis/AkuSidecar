@@ -20,7 +20,7 @@ func Admission(b Batch, source string, now time.Time) (Decision, error) {
 	}
 	b.End = now
 	b.Commands = append(settled, Command{Source: source, Claimed: now, Queued: now, End: now})
-	receipt, err := Project(b)
+	receipt, err := projectProfiles(b, protectedFloorMS)
 	if err != nil {
 		return Decision{}, err
 	}
@@ -31,6 +31,8 @@ func Admission(b Batch, source string, now time.Time) (Decision, error) {
 	if b.Reasoning >= receipt.TokenLimit-max(receipt.Protected, b.Shared) {
 		return deny("source_limit")
 	}
-	// Project returns the protected profile before the comparison profile.
-	return receipt.Profiles[0].Decisions[len(settled)], nil
+	// The synthetic command models the next claim, not a completed return.
+	d := receipt.Profiles[0].Decisions[len(settled)]
+	d.ReturnedMS, d.ReturnedKeys = 0, 0
+	return d, nil
 }

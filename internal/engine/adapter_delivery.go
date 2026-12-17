@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -14,38 +13,18 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/store"
 )
 
-type adapterGrant struct {
-	Version  int           `json:"version"`
-	ID       string        `json:"grantId"`
-	Source   domain.Source `json:"source"`
-	Deadline int64         `json:"deadlineMs"`
-	Browser  int64         `json:"browserMs"`
-	Keys     int           `json:"maxKeys"`
-}
-
-type adapterFrame struct {
-	Version int    `json:"version"`
-	ID      string `json:"grantId"`
-	Seq     int    `json:"seq"`
-	Browser *int64 `json:"browserMs"`
-	Stop    string `json:"stop"`
-}
+// Only the existing LinkedIn transport is enabled. Its two-command limit
+// is not a constraint on the shared contract.
+const pilotLastDelivery = 2
 
 func offerDelivery(payload map[string]any, session domain.Session) {
 	start, err := time.Parse(time.RFC3339Nano, session.CreatedAt)
 	if err != nil {
 		return
 	}
-	deadline := start.UnixMilli() + capturebudget.DeadlineMS
-	// Even an expired offer must pass the claim fence. Omitting it here
-	// would silently route a late command through the legacy planner.
-	payload["adapterGrant"] = adapterGrant{2, domain.NewID("grant"), domain.SourceLinkedIn, deadline, capturebudget.BrowserMS, capturebudget.MaxKeys}
-	payload["adapterDelivery"] = map[string]any{"seq": 1, "usedMs": 0, "usedKeys": 0, "final": false}
-}
-
-func decodeDelivery(value, target any) bool {
-	raw, err := json.Marshal(value)
-	return err == nil && json.Unmarshal(raw, target) == nil
+	// Even an expired offer must pass the claim fence.
+	payload["adapterGrant"] = capturebudget.Offer(domain.NewID("grant"), string(domain.SourceLinkedIn), start)
+	payload["adapterDelivery"] = capturebudget.Delivery{Seq: 1}
 }
 
 // Bind the receipt to the durable command. A legacy peer may decline only
@@ -54,29 +33,19 @@ func acceptDelivery(payload map[string]any, obs domain.Observation) error {
 	delete(obs.Coverage, "adapterGrant")
 	delete(obs.Coverage, "progressiveDelivery")
 	raw, present := obs.Coverage["adapterFrame"]
-	var transport struct {
-		Seq    int
-		UsedMs int64
-		Final  bool
-	}
-	decodeDelivery(payload["adapterDelivery"], &transport)
-	if !present && transport.Seq < 2 {
+	var transport capturebudget.Delivery
+	decoded := capturebudget.Decode(payload["adapterDelivery"], &transport)
+	if !present && (payload["adapterDelivery"] == nil || (decoded && transport.Seq == 1)) {
 		return nil
 	}
-	var grant adapterGrant
-	var frame adapterFrame
-	if !decodeDelivery(payload["adapterGrant"], &grant) || grant.Version != 2 || grant.ID == "" || grant.Source != domain.SourceLinkedIn || obs.Source != grant.Source ||
-		!decodeDelivery(raw, &frame) || frame.Version != 2 || frame.ID != grant.ID || frame.Seq != transport.Seq || frame.Seq < 1 || frame.Seq > 2 || frame.Browser == nil || *frame.Browser < transport.UsedMs {
+	var grant capturebudget.Grant
+	var frame capturebudget.Frame
+	if !decoded || obs.Source != domain.SourceLinkedIn || transport.Seq > pilotLastDelivery ||
+		!capturebudget.Decode(payload["adapterGrant"], &grant) || !capturebudget.Decode(raw, &frame) {
 		return errors.New("invalid adapter delivery binding")
 	}
-	switch frame.Stop {
-	case "progress":
-		if transport.Final {
-			return errors.New("progress after final delivery")
-		}
-	case "complete", "no_gain", "exhausted":
-	default:
-		return errors.New("invalid adapter delivery stop")
+	if err := grant.ValidateFrame(string(obs.Source), transport, frame); err != nil {
+		return err
 	}
 	obs.Coverage["adapterFrame"] = frame
 	obs.Coverage["adapterGrant"] = grant
@@ -84,9 +53,10 @@ func acceptDelivery(payload map[string]any, obs domain.Observation) error {
 }
 
 func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, first, merged domain.Observation, settings domain.Settings) (bool, error) {
-	var grant adapterGrant
-	var frame adapterFrame
-	if !decodeDelivery(first.Coverage["adapterGrant"], &grant) || !decodeDelivery(first.Coverage["adapterFrame"], &frame) || frame.Browser == nil || frame.Seq != 1 || grant.ID != frame.ID {
+	var grant capturebudget.Grant
+	var frame capturebudget.Frame
+	if !capturebudget.Decode(first.Coverage["adapterGrant"], &grant) || !capturebudget.Decode(first.Coverage["adapterFrame"], &frame) ||
+		grant.ValidateFrame(string(run.Source), capturebudget.Delivery{Seq: 1}, frame) != nil {
 		return false, errors.New("invalid stored adapter delivery")
 	}
 	used := acquisition.CandidateCount(mergeObservations([]domain.Observation{first}))
@@ -123,7 +93,7 @@ func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, first, me
 			}
 		}
 	}
-	payload["adapterDelivery"] = map[string]any{"seq": 2, "usedMs": *frame.Browser, "usedKeys": used, "final": true, "priorIdentities": prior}
+	payload["adapterDelivery"] = map[string]any{"seq": pilotLastDelivery, "usedMs": *frame.Browser, "usedKeys": used, "final": true, "priorIdentities": prior}
 	return e.queueProgressive(ctx, run, merged, settings, payload, receipt, eligible)
 }
 

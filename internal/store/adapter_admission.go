@@ -40,59 +40,40 @@ func admitAdapter(ctx context.Context, tx *sql.Tx, cmd *domain.BridgeCommand, so
 	if err != nil {
 		return "", err
 	}
-	decision, err := capturebudget.Admission(b, string(source), now)
+	req := capturebudget.ClaimRequest{Source: string(source)}
+	var grant capturebudget.Grant
+	var limits, transport map[string]any
+	if source == domain.SourceX {
+		req.TimeoutMS = int64(integerValue(cmd.Payload["captureTimeoutMs"]))
+		req.MinimumMS = minimumFollowUpMS(source, cmd.Payload)
+	} else {
+		limits, _ = cmd.Payload["adapterGrant"].(map[string]any)
+		transport, _ = cmd.Payload["adapterDelivery"].(map[string]any)
+		if limits == nil || transport == nil || source != domain.SourceLinkedIn || !capturebudget.Decode(limits, &grant) ||
+			!capturebudget.Decode(transport, &req.Delivery) {
+			return "", errors.New("invalid queued adapter envelope")
+		}
+		req.Grant = &grant
+		if req.Delivery.Seq > 1 {
+			req.MinimumMS = minimumFollowUpMS(source, cmd.Payload)
+		}
+	}
+	decision, err := b.Claim(req, now)
 	if err != nil {
 		return "", err
 	}
 	if decision.Reason != "fits" {
 		return decision.Reason, nil
 	}
-	if source == domain.SourceX {
-		if decision.GrantMS < minimumFollowUpMS(source, cmd.Payload) {
-			return "insufficient_capture_window", nil
-		}
-		limit := int64(integerValue(cmd.Payload["captureTimeoutMs"]))
-		if limit < minimumFollowUpMS(source, cmd.Payload) {
-			return "insufficient_capture_window", nil
-		}
-		cmd.Payload["captureTimeoutMs"] = min(decision.GrantMS, limit)
-		return "", persistAdmission(ctx, tx, cmd)
+	if req.Grant == nil {
+		cmd.Payload["captureTimeoutMs"] = decision.GrantMS
+	} else {
+		// Keep the wire limits cumulative and preserve the cursor and identities.
+		limits["browserMs"] = req.Delivery.UsedMS + decision.GrantMS
+		limits["maxKeys"] = req.Delivery.UsedKeys + decision.GrantKeys
+		transport["expiresAtMs"] = now.UnixMilli() + decision.GrantMS
+		transport["remainingKeys"] = decision.GrantKeys
 	}
-	grant, ok := cmd.Payload["adapterGrant"].(map[string]any)
-	transport, valid := cmd.Payload["adapterDelivery"].(map[string]any)
-	if !ok || !valid {
-		return "", errors.New("invalid queued adapter envelope")
-	}
-	used, _ := transport["usedMs"].(float64)
-	keys, _ := transport["usedKeys"].(float64)
-	ceiling, _ := grant["browserMs"].(float64)
-	slots, _ := grant["maxKeys"].(float64)
-	deadline, _ := grant["deadlineMs"].(float64)
-	if int64(deadline) <= now.UnixMilli() {
-		return "deadline", nil
-	}
-	// Do not let a lower adapter-reported duration refill the original grant.
-	var measured int64
-	for _, c := range b.Commands {
-		if c.Source == string(source) && !c.Claimed.IsZero() {
-			measured += c.End.Sub(c.Claimed).Milliseconds()
-		}
-	}
-	remaining := min(decision.GrantMS, int64(ceiling)-max(measured, int64(used)), int64(deadline)-now.UnixMilli())
-	available := min(decision.GrantKeys, int(slots-keys))
-	if remaining <= 0 {
-		return "browser_limit", nil
-	}
-	if integerValue(transport["seq"]) == 2 && remaining < minimumFollowUpMS(source, cmd.Payload) {
-		return "insufficient_capture_window", nil
-	}
-	if available <= 0 {
-		return "key_limit", nil
-	}
-	grant["browserMs"] = int64(used) + remaining
-	grant["maxKeys"] = int(keys) + available
-	transport["expiresAtMs"] = now.UnixMilli() + remaining
-	transport["remainingKeys"] = available
 	return "", persistAdmission(ctx, tx, cmd)
 }
 

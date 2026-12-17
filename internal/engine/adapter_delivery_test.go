@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/capturebudget"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/reasoning"
@@ -83,8 +84,8 @@ func sourceDeliveryFixture(t *testing.T, source domain.Source, enabled, fail boo
 }
 
 func frameFixture(command *domain.BridgeCommand, seq int, stop string, ids ...string) domain.Observation {
-	var grant adapterGrant
-	decodeDelivery(command.Payload["adapterGrant"], &grant)
+	var grant capturebudget.Grant
+	capturebudget.Decode(command.Payload["adapterGrant"], &grant)
 	blocks := []domain.Block{}
 	for _, id := range ids {
 		blocks = append(blocks, domain.Block{EvidenceKey: "linkedin:" + id, Author: "Author " + id, Text: "Material source update for " + id, Permalink: "https://www.linkedin.com/feed/update/urn:li:activity:" + id})

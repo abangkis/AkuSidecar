@@ -1,9 +1,10 @@
 # Sidecar capture budget shadow v1
 
-The [budget proposal](capture-budget.md) describes the offline comparison.
-The runtime observer covers newly admitted scheduled and Prepare batches.
-Direct visible sessions have no additional capture budget fields. No adapter
-protocol, settings, browser permissions or dispatch behavior change.
+See the [shared budget contract](capture-budget.md) for the live claim gates.
+This observer covers scheduled and Prepare batches with a starting budget.
+Direct visible sessions have no additional capture budget fields. The observer
+does not issue grants. A projected grant does not establish that an adapter
+received it.
 
 ## Observation boundary
 
@@ -43,6 +44,24 @@ browser time is the sum of claimed intervals, even when concurrent.
   Unknown provider usage stays unknown. Local-only and bypassed work follow
   the existing model usage rules. No provider reservation is made.
 
+## Offline comparison for A and B
+
+The 57 scheduler sessions created between 2026-12-16 01:00:00 UTC and
+2026-12-17 00:59:00 UTC had 57 shadow receipts. Thirteen crossed the source
+reserve threshold. Twelve exceeded the combined 100,000-token ceiling, with
+a peak of 166,143 tokens. These groups overlap.
+
+Reconstruct each prefix in claim order using the original timestamps and
+the protected profile's distinct key counts per command. Ignore unclaimed
+commands. For LinkedIn, start with the full queued ceiling, carry the first
+narrowed grant into the next delivery and compare incremental milliseconds
+and slots with the persisted grant less prior use. All 78 claims matched
+(57 initial and 21 follow-ups). The 17 X follow-ups retained their stored
+timeout when used as an upper bound. The original uncapped X request was
+unavailable. The replay isolated browser capacity with full token headroom
+and synthetic keys. It cannot establish historical in-flight AI usage,
+eligibility of rejected commands, or a change in live performance.
+
 ## Readback after activation
 
 Use a read-only connection. Check both triggers separately. Compare coverage
@@ -65,6 +84,32 @@ SELECT json_extract(s.coverage_json,'$.trigger') AS origin,
 FROM sessions s, json_each(s.coverage_json,'$.captureBudgetShadow.profiles') p,
      json_each(p.value,'$.decisions') d
 GROUP BY origin,floor_ms,source,reason;
+```
+
+Count total token overruns once per receipt. A source reserve breach alone
+does not establish a total overrun. A missing receipt or unknown counter must
+remain separate. The query groups by trigger and reports the measured peak.
+
+```sql
+WITH budget AS (
+  SELECT json_extract(coverage_json,'$.trigger') AS origin,
+         json_extract(coverage_json,'$.captureBudgetShadow') AS receipt
+  FROM sessions
+  WHERE completed_at IS NOT NULL
+    AND json_type(coverage_json,'$.captureBudgetStart')='object'
+), usage AS (
+  SELECT origin, json_extract(receipt,'$.intelligence') AS state,
+         json_extract(receipt,'$.tokenLimit') AS ceiling,
+         json_extract(receipt,'$.reasoningTokens') +
+         json_extract(receipt,'$.sharedTokens') AS total
+  FROM budget
+)
+SELECT origin, count(*) AS terminal,
+       count(*) FILTER (WHERE state IS NULL OR state='unknown') AS unmeasured,
+       count(*) FILTER (WHERE state='source_limit') AS source_pressure,
+       count(*) FILTER (WHERE state!='unknown' AND total>ceiling) AS over_limit,
+       max(total) FILTER (WHERE state!='unknown') AS peak_tokens
+FROM usage GROUP BY origin;
 ```
 
 Compare the same sessions across profiles. Check real failures and protected

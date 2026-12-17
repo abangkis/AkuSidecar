@@ -69,7 +69,13 @@ type Decision struct {
 	ReturnedKeys int    `json:"returnedKeys"`
 }
 
+const protectedFloorMS int64 = 12000
+
 func Project(b Batch) (Receipt, error) {
+	return projectProfiles(b, protectedFloorMS, 10000)
+}
+
+func projectProfiles(b Batch, floors ...int64) (Receipt, error) {
 	if len(b.Sources) == 0 || b.Start.IsZero() || b.End.Before(b.Start) || b.Reasoning < 0 || b.Shared < 0 {
 		return Receipt{}, errors.New("invalid shadow batch")
 	}
@@ -135,7 +141,7 @@ func Project(b Batch) (Receipt, error) {
 		}
 		measured[i] = d
 	}
-	for _, floor := range []int64{12000, 10000} {
+	for _, floor := range floors {
 		out.Profiles = append(out.Profiles, allocate(b, commands, measured, limit, floor))
 	}
 	return out, nil

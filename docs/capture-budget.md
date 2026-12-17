@@ -1,10 +1,77 @@
-# Capture budget and adapter contract proposal
+# Capture budget and adapter contract
 
-This is the offline design for scheduled feed collection. See the separate
-[Sidecar shadow observer](capture-budget-shadow.md) for the measurement implementation.
-The LinkedIn Bridge pilot enforces claim admission and incremental evaluation.
-Prepared X Bridge follow-ups also use incremental evaluation and admission.
-The terminal shadow receipt still compares both allocation profiles.
+## A and B — shared host contract and allocation
+
+Sidecar owns the batch objective, eligible sources, deadline, resource limits,
+permissions, pacing, cancellation, browser leases and AI spending. The adapter
+owns source extraction, navigation and its progress signal. The migration goal
+is to let each adapter choose how often to continue. The current Bridge pilot
+still caps deliveries at two. A sequence number orders results and carries no
+authority to spend more.
+
+| Path | Claim policy in this change | Continuation owner today |
+| --- | --- | --- |
+| Prepared LinkedIn Bridge with v2 enabled | Cumulative grant, deadline and slots, checked at every claim | Adapter reports progress, Sidecar permits one follow-up |
+| Prepared X Bridge with progressive evaluation | Existing timeout capped only on the follow-up | Local or model planner in Sidecar |
+| Instagram, Facebook, other legacy paths | Existing behavior, no new grant | Existing source policy |
+
+Visible sessions, targeted actions, Daily workers and recapture do not opt in
+through this change. The same Go contract can be tested for all four sources.
+Only the LinkedIn pilot negotiates frames. No Bridge update, settings change,
+new database table or increased round limit is required.
+
+### A — fields on an admitted command and observation
+
+[Grant, Delivery and Frame](../internal/capturebudget/contract.go) define the
+common budget fields. This example shows the first claim with three sources.
+The first two objects are command fields and the last sits in observation coverage.
+
+```json
+{
+  "adapterGrant": {"version":2,"grantId":"g","source":"linkedin","deadlineMs":1700000095000,"browserMs":21000,"maxKeys":8},
+  "adapterDelivery": {"seq":1,"usedMs":0,"usedKeys":0,"final":false,"expiresAtMs":1700000021000,"remainingKeys":8},
+  "adapterFrame": {"version":2,"grantId":"g","seq":1,"browserMs":7000,"stop":"progress"}
+}
+```
+
+Deadlines and expiry are Unix milliseconds. Browser durations are cumulative
+milliseconds within the grant. The queue supplies sequence, prior use and finality.
+The host adds per-command expiry and remaining slots at claim. Identity overlap
+and navigation fields remain in the transport. The source must match the run.
+Reject a different grant, sequence gap, regressing counter or progress on a
+final command. The first missing frame permits legacy fallback. Once negotiated,
+a missing frame fails. Terminal frames are `complete`, `no_gain` and
+`exhausted`. Command failures use existing failure handling. Keep accepted
+evidence when a continuation is denied. Recheck ownership before every claim.
+
+### B — allocation and return
+
+[Batch.Claim](../internal/capturebudget/claim.go) runs on a transaction-local
+snapshot after the pacing and single-claim checks. A planning estimate reserves
+nothing. The live calculation uses the protected profile only. The
+[shadow observer](capture-budget-shadow.md) compares both profiles after completion.
+
+1. Charge completed browser intervals including failures. Count distinct keys
+   once per source. An open claim blocks dispatch. Queue time reduces elapsed
+   time only. A peer awaiting its first grant keeps its minimum.
+2. Clip the next allowance to the shared remainder, batch deadline and the
+   existing offer. For a cumulative offer, subtract the larger of measured and
+   reported duration and subtract prior discovery slots. Reject a window below
+   the transport minimum. Preserve the original timeout for X as an upper bound.
+3. Persist the narrowed limits with the claim. When it ends, the ledger records
+   actual use. Replaying the ledger releases unused capacity without a second
+   credit. Overruns remain charged. A live offer has no realized return yet.
+
+For example, with three sources, the first can receive 21 s and eight slots
+while each peer keeps 12 s and two slots. If the first uses 7 s and one slot,
+the next source can receive 26 s and nine slots before tighter limits apply.
+The first source cannot reclaim more than the remainder of its own grant.
+
+AI admission uses measured source and shared costs and the existing daily and
+automatic headroom. Unknown usage blocks a budgeted claim. In-flight AI calls
+have no reservation here. Compare the sum of source and shared usage to the
+effective limit separately from the source reserve check. Hard provider
+reservations and adaptive allocation remain outside A and B.
 
 ## Prepared X follow-ups and pacing
 
@@ -159,7 +226,7 @@ asserting a merge. Existing daily, automatic and manual reserve checks always
 take precedence. Reserve once per operation ID, reconcile with measured usage once,
 and hold unknown costs pending reconciliation. Never reset a quota on retry.
 
-## Proposed protocol
+## Target protocol for later migration and offline replay
 
 Sidecar binds a grant to one session, run, source, adapter capability, browser
 lease and document. Browser ownership, permission, pacing, cancellation, access
@@ -241,7 +308,7 @@ items, reranking, time saved or additional discoveries. The 12 s option exposes
 fewer keys over seven days. The 10 s option fits more batches and exposes fewer
 keys over 48 hours. Compare both in shadow mode before choosing a default.
 
-Next validate admission, settlement, revocation, cancellation, idempotence across
-restarts and daily limits in Sidecar. Record predicted versus actual command cost,
-per-source starvation, time to first useful result and final latency. Keep the
-existing implementation authoritative until a separately approved rollout.
+For the next migration, verify replay and cancellation across more than two
+deliveries before enabling any additional source. Compare cost, starvation,
+time to first useful result and final latency on matched batches. Keep the
+current transport and deployment unchanged until separately approved.
