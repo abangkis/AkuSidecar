@@ -1,5 +1,7 @@
 # Instagram video recovery
 
+See the [Timeline video playback investigation](video-playback-investigation.md) for cross-platform findings and open checks.
+
 Inline playback stores a source-owned MP4 URL, not a local video copy. Instagram
 CDN URLs can expire after capture. A poster with a native-post link remains the
 fallback when playback or capture cannot recover the video.
@@ -15,7 +17,13 @@ The queue holds at most 64 post/URL requests and processes one job at a time.
 It deduplicates the failed URL, drops requests whose Timeline evidence has been
 removed or refreshed, and allows a newly refreshed URL to have its own attempt.
 The queue is scoped to the current UI page; reloading it clears pending requests.
-Recovery does not automatically play the refreshed video or close user windows.
+After Play, the UI can resume a recovered Instagram video automatically within
+two minutes when the same request is current, the document is visible and the
+matching control is in view. The replacement URL must differ from the failed
+URL and pass the expiry check. After two minutes, the refresh can continue.
+The card asks the reader to select Play when ready. A failed refresh offers
+Retry subject to limits and retains the native link. Recovery does not close
+user windows.
 
 ## Headless capture retry and diagnostics
 

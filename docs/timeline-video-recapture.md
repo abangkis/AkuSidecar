@@ -1,5 +1,7 @@
 # Timeline video recapture
 
+See the [Timeline video playback investigation](video-playback-investigation.md) for cross-platform findings and open checks.
+
 Capture can establish that a post contains a video while retaining only its
 poster or blob-stream metadata. This is `unresolved_video`, distinct from
 `missing_media` (no captured media) and `playback_error` (a saved inline URL failed).
