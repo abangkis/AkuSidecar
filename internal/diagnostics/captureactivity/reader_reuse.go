@@ -36,7 +36,10 @@ func BridgeReaderReuse(logger *log.Logger, action string, raw json.RawMessage) [
 		switch s.Phase {
 		case "marker_create_started", "marker_created", "marker_remove_started", "marker_removed",
 			"post_select_started", "post_select_returned", "window_normal_returned", "window_focus_returned",
-			"foreground_request_started", "foreground_request_returned", "post_activated_event", "reader_focused_event":
+			"foreground_request_started", "foreground_request_returned", "post_activated_event", "reader_focused_event",
+			"focus_window_yes_document_yes", "focus_window_yes_document_no", "focus_window_no_document_yes", "focus_window_no_document_no",
+			"focus_window_unknown_document_yes", "focus_window_unknown_document_no", "document_visible", "document_hidden",
+			"frame_tick", "frame_pending", "frame_unknown", "reuse_probe_failed":
 		default:
 			return nil
 		}

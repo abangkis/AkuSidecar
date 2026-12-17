@@ -114,6 +114,7 @@ type pendingSplitAction struct {
 	readerNavigatePost                  func(context.Context) error
 	readerForegroundVerified            bool
 	readerReuseRequested                bool
+	readerSelectionPending              bool
 	readerObservationOnly               bool
 	readerManualForegroundRequired      bool
 	readerManualForegroundReplyConsumed bool
@@ -444,7 +445,7 @@ func (s *Server) HandleReaderBroker(ctx context.Context, req readerbroker.Reques
 			entry.releaseProfile()
 			entry.readerObservationOnly = true
 		}
-		if entry.foregroundReady != nil {
+		if entry.foregroundReady != nil && !entry.readerSelectionPending {
 			close(entry.foregroundReady)
 		}
 		t.mu.Unlock()
@@ -931,11 +932,12 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 	if strings.HasPrefix(p, "/api/bridge/split-capture/reader/") && r.Method == http.MethodPost {
 		parts := strings.Split(strings.TrimPrefix(p, "/api/bridge/split-capture/reader/"), "/")
 		relayStarted := time.Now()
-		if len(parts) != 2 || (parts[0] != "prepare" && parts[0] != "foreground") {
+		if len(parts) != 2 || (parts[0] != "prepare" && parts[0] != "foreground" && parts[0] != "selected") {
 			return notFound("reader intent")
 		}
 		var request struct {
-			ObserveReuse bool `json:"observeReuse"`
+			ObserveReuse          bool `json:"observeReuse"`
+			SelectAfterForeground bool `json:"selectAfterForeground"`
 		}
 		if parts[0] == "foreground" && r.ContentLength != 0 {
 			r.Body = http.MaxBytesReader(w, r.Body, 1024)
@@ -955,6 +957,20 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 			t.mu.Unlock()
 			return notFound("active reader intent")
 		}
+		if parts[0] == "selected" {
+			// The marker is gone and the same post is active. Release the profile
+			// only now, before the read-only content observation starts.
+			if entry.completed || !entry.readerSelectionPending || !entry.readerForegroundVerified || entry.foregroundReady == nil {
+				t.mu.Unlock()
+				return apiError{Status: 409, Code: "reader_selection_invalid", Message: "Reader selection was not pending."}
+			}
+			entry.readerSelectionPending = false
+			entry.releaseProfile()
+			entry.readerObservationOnly = true
+			close(entry.foregroundReady)
+			t.mu.Unlock()
+			return writeJSON(w, 200, map[string]bool{"foreground": true, "observeReuse": true})
+		}
 		if parts[0] == "foreground" {
 			if entry.brokerReady != nil {
 				select {
@@ -971,7 +987,9 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 					t.mu.Unlock()
 					return apiError{Status: 409, Code: "reader_intent_consumed", Message: "Reader intent was already requested."}
 				default:
-					entry.readerReuseRequested = request.ObserveReuse && entry.foregroundReady != nil && !entry.directReader
+					progress := entry.foregroundReady != nil && !entry.directReader
+					entry.readerSelectionPending = request.SelectAfterForeground && progress
+					entry.readerReuseRequested = request.ObserveReuse && !request.SelectAfterForeground && progress
 					close(entry.brokerReady)
 				}
 				t.mu.Unlock()
@@ -983,12 +1001,16 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 					t.mu.Lock()
 					manualForegroundRequired := entry.readerManualForegroundRequired
 					observing := entry.readerObservationOnly
+					pending := entry.readerSelectionPending
 					t.mu.Unlock()
 					if manualForegroundRequired {
 						return writeJSON(w, 200, map[string]any{
 							"foreground": false, "manualRequired": true,
 							"message": nativeReaderManualForegroundMessage,
 						})
+					}
+					if pending {
+						return writeJSON(w, 200, map[string]bool{"foreground": true, "selectionPending": true})
 					}
 					if observing {
 						return writeJSON(w, 200, map[string]bool{"foreground": true, "observeReuse": true})
@@ -1420,7 +1442,9 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 					t.untrackedSourceOutcome = true
 				}
 				if entry.action.Type == "open_native_post" {
-					if result.OK && !entry.readerForegroundVerified {
+					if result.OK && entry.readerSelectionPending {
+						result = splitActionResult{OK: false, Message: "Native reader post selection was not confirmed."}
+					} else if result.OK && !entry.readerForegroundVerified {
 						// Deliver a terminal failure to the waiting UI, rather than
 						// rejecting this POST and leaving it waiting for a timeout.
 						result = splitActionResult{OK: false, Message: "Native reader foreground was not verified. Reload AkuBridge to load the current runtime, then retry Open native post."}

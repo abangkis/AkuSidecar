@@ -64,12 +64,13 @@ func TestReaderBrokerForegroundReturnsManualRequiredAfterNavigationFallback(t *t
 }
 
 func TestReaderBrokerMatchesClickAndVerifiesHelperBeforeCaptureSuccess(t *testing.T) {
-	t.Run("ordinary", func(t *testing.T) { testReaderBrokerSuccess(t, false, true) })
-	t.Run("observation", func(t *testing.T) { testReaderBrokerSuccess(t, true, true) })
-	t.Run("legacy UI", func(t *testing.T) { testReaderBrokerSuccess(t, true, false) })
+	t.Run("ordinary", func(t *testing.T) { testReaderBrokerSuccess(t, false, true, false) })
+	t.Run("observation", func(t *testing.T) { testReaderBrokerSuccess(t, true, true, false) })
+	t.Run("deferred selection", func(t *testing.T) { testReaderBrokerSuccess(t, true, true, true) })
+	t.Run("legacy UI", func(t *testing.T) { testReaderBrokerSuccess(t, true, false, false) })
 }
 
-func testReaderBrokerSuccess(t *testing.T, requestReuse, progress bool) {
+func testReaderBrokerSuccess(t *testing.T, requestReuse, progress, deferred bool) {
 	reuse := requestReuse && progress
 	s, token := splitTestServer(t)
 	req := readerbroker.Request{RequestID: "broker_" + strings.Repeat("a", 32), Source: "x", URL: "https://x.com/a/status/1"}
@@ -117,7 +118,12 @@ func testReaderBrokerSuccess(t *testing.T, requestReuse, progress bool) {
 		t.Fatal("profile released before foreground")
 	}
 	body := "{}"
-	if requestReuse {
+	if deferred {
+		body = `{"selectAfterForeground":true}`
+		if early := splitRequest(s, token, s.splitCapture.key, "POST", "/api/bridge/split-capture/reader/selected/split_reader", "{}"); early.Code != 409 {
+			t.Fatal("early selection acknowledged")
+		}
+	} else if requestReuse {
 		body = `{"observeReuse":true}`
 	}
 	w = splitRequest(s, token, s.splitCapture.key, "POST", "/api/bridge/split-capture/reader/foreground/split_reader", body)
@@ -129,6 +135,23 @@ func testReaderBrokerSuccess(t *testing.T, requestReuse, progress bool) {
 	}
 	if verified != 1 || !entry.readerForegroundVerified {
 		t.Fatal("server verification missing")
+	}
+	if deferred {
+		if !strings.Contains(w.Body.String(), `"selectionPending":true`) || manager.Snapshot().ActiveLeases != 1 || releases != 0 {
+			t.Fatal("profile released before selection", w.Body)
+		}
+		select {
+		case <-entry.foregroundReady:
+			t.Fatal("UI released before selection")
+		default:
+		}
+		w = splitRequest(s, token, s.splitCapture.key, "POST", "/api/bridge/split-capture/reader/selected/split_reader", "{}")
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+		if replay := splitRequest(s, token, s.splitCapture.key, "POST", "/api/bridge/split-capture/reader/selected/split_reader", "{}"); replay.Code != 409 {
+			t.Fatal("selection replay accepted")
+		}
 	}
 	if strings.Contains(w.Body.String(), `"observeReuse":true`) != reuse || entry.readerObservationOnly != reuse {
 		t.Fatal(w.Body)
