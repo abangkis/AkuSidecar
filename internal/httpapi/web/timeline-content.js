@@ -244,7 +244,7 @@ export function createTimelineContent({
         expansionKey: entry.id ? `${entry.id}|post` : null,
       }));
     }
-    const quote = buildQuotedPost(evidence.quotedPost, source, entry.id ? `${entry.id}|quote` : null);
+    const quote = buildQuotedPost(evidence.quotedPost, source, entry.id ? `${entry.id}|quote` : null, entry);
     if (quote) content.append(quote);
     if (content.children.length) card.append(content);
     const attachments = buildAttachments(evidence.attachments, source);
@@ -254,7 +254,9 @@ export function createTimelineContent({
     if (media) card.append(media);
     const recaptureReason = mediaRecaptureReasonForEntry(entry);
     const missingMedia = primaryMediaMissing(evidence, source);
-    if (recaptureReason === "unresolved_video" || missingMedia) {
+    const videos = evidence.media?.filter(m => ["video", "video_poster"].includes(m.kind)) ?? [];
+    const perAsset = videos.some(m => m.videoConflict || m.videoIdentity?.recoveryVersion === 1 && safeMediaUrl(m.posterUrl || m.url));
+    if (!perAsset && videos.length < 2 && (recaptureReason === "unresolved_video" || missingMedia)) {
       const unavailable = document.createElement("div");
       unavailable.className = "source-layout-media-unavailable";
       const message = document.createElement("span");
@@ -324,9 +326,9 @@ export function createTimelineContent({
     return fallback;
   }
 
-  function buildQuotedPost(value, source, expansionKey = null) {
+  function buildQuotedPost(value, source, expansionKey = null, entry = null) {
     const text = typeof value?.text === "string" ? value.text : "";
-    const media = buildMedia(value?.media, source, value?.contentKind, safeSourceUrl(value?.permalink, source));
+    const media = buildMedia(value?.media, source, value?.contentKind, safeSourceUrl(value?.permalink, source), entry, "quote");
     if (!text.trim() && !media) return null;
     const quote = document.createElement("section");
     quote.className = "source-quote-card";

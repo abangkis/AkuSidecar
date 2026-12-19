@@ -233,7 +233,7 @@ export function createTimelineActions({
     return "missing_media";
   }
 
-  function buildMediaRecaptureButton(entry, reason = mediaRecaptureReasonForEntry(entry)) {
+  function buildMediaRecaptureButton(entry, reason = mediaRecaptureReasonForEntry(entry), target) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "recapture-button";
@@ -242,11 +242,12 @@ export function createTimelineActions({
       && recovery?.reason === "playback_error" && recovery.outcome === "unavailable";
     button.textContent = retryVideo ? "Retry" : reason === "unresolved_video" ? "Recapture video" : "Recapture";
     button.disabled = Boolean(state.session) || state.mediaRecaptureActive || !collectionModeState(state.bootstrap?.collectionRuntime,state.bootstrap?.bridge?.compatible).canCollect;
-    button.addEventListener("click", () => recaptureMedia(entry, button, "background", reason));
+    button.addEventListener("click", () => recaptureMedia(entry, button, "background", reason, target));
     return button;
   }
 
-  function buildForegroundRecaptureOffer(entry) {
+  function buildForegroundRecaptureOffer(entry, target) {
+    const key = target ? entry.id + ":" + target.assetRef : entry.id;
     const offer = document.createElement("div");
     offer.className = "foreground-recapture-offer";
     offer.setAttribute("aria-label", "Foreground media capture option");
@@ -263,22 +264,24 @@ export function createTimelineActions({
       entry,
       accept,
       "foreground",
-      state.foregroundRecaptureOffers.get(entry.id) || "missing_media",
+      state.foregroundRecaptureOffers.get(key) || "missing_media", target,
     ));
     const dismiss = document.createElement("button");
     dismiss.type = "button";
     dismiss.className = "foreground-recapture-dismiss";
     dismiss.textContent = "Not now";
     dismiss.addEventListener("click", () => {
-      state.foregroundRecaptureOffers.delete(entry.id);
-      offer.replaceWith(buildMediaRecaptureButton(entry));
+      state.foregroundRecaptureOffers.delete(key);
+      if (target?.candidateRef) offer.remove();
+      else offer.replaceWith(buildMediaRecaptureButton(entry, target ? "unresolved_video" : undefined, target));
     });
     actions.append(accept, dismiss);
     offer.append(copy, actions);
     return offer;
   }
 
-  async function recaptureMedia(entry, button, captureMode, reason = "missing_media") {
+  async function recaptureMedia(entry, button, captureMode, reason = "missing_media", target, dispatched) {
+    const key = target ? entry.id + ":" + target.assetRef : entry.id;
     if(captureMode==='foreground' && state.bootstrap?.collectionRuntime?.effective==='headless') return;
     if (state.session || state.mediaRecaptureActive || !collectionModeState(state.bootstrap?.collectionRuntime,state.bootstrap?.bridge?.compatible).canCollect) return;
     state.mediaRecaptureActive = true;
@@ -300,18 +303,26 @@ export function createTimelineActions({
         method: "POST",
         // The original missing-media request used body: { captureMode }.
         // A typed reason now reuses the same bounded recapture transport.
-        body: { captureMode, reason },
+        body: target ? { captureMode, reason, ...target } : { captureMode, reason },
       });
+      dispatched?.();
       const transport=mediaRecaptureTransport(recapture);
       const completed = transport==='sidecar' ? await waitForMediaRecapture(recapture.id,api) : await dispatchMediaRecapture(recapture.id);
+      const result = completed?.assetResult ?? completed?.payload?.assetResult;
+      if (target && (result?.assetRef !== target.assetRef || result.reason === "stale_target"
+        || result.generation !== target.generation + (completed?.outcome === "recovered" ? 1 : 0))) {
+        await refreshTimeline({ preserveScroll: true });
+        showNotice("Video changed. Select the current video to try again.");
+        return false;
+      }
       const bridgeCollector = transport === 'bridge' || recapture?.payload?.captureCollector?.backend === 'bridge';
       if (captureMode === "background" && completed?.outcome !== "recovered" && bridgeCollector) {
         if (instagramPlayback) clearNotice();
-        state.foregroundRecaptureOffers.set(entry.id, reason);
+        state.foregroundRecaptureOffers.set(key, reason);
         await refreshTimeline();
         return;
       }
-      state.foregroundRecaptureOffers.delete(entry.id);
+      state.foregroundRecaptureOffers.delete(key);
       await refreshTimeline(instagramPlayback ? { preserveScroll: true } : undefined);
       const notice = $("#provider-notice");
       notice.className = "notice notice-complete";
@@ -326,6 +337,7 @@ export function createTimelineActions({
           : "Media recaptured from the native post."
         : transport==='sidecar' ? "Media is still unavailable after recapture." : "Media is still unavailable after the foreground capture.");
     } catch (error) {
+      if (target && error.status === 409) await refreshTimeline({ preserveScroll: true });
       showError(error);
       if (button) {
         button.disabled = false;

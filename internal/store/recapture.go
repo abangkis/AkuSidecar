@@ -40,16 +40,16 @@ func (s *Store) CreateMediaRecaptureForReason(ctx context.Context, timelineID st
 // CreateOwnedMediaRecapture persists the runtime stamp in the same write that
 // admits the job. Legacy callers retain their original unstamped payload.
 func (s *Store) CreateOwnedMediaRecapture(ctx context.Context, timelineID string, mode domain.MediaRecaptureMode, reason domain.MediaRecaptureReason, runtime map[string]any, collector ...string) (domain.MediaRecapture, error) {
-	return s.createOwnedMediaRecapture(ctx, timelineID, mode, reason, runtime, nil, collector...)
+	return s.CreateTargetedMediaRecapture(ctx, timelineID, mode, reason, runtime, nil, nil, collector...)
 }
 
 // CreateOwnedMediaRecaptureWithAdmission creates a durable, unclaimable job
 // whose runtime stamp will be bound only after asynchronous Browser admission.
 func (s *Store) CreateOwnedMediaRecaptureWithAdmission(ctx context.Context, timelineID string, mode domain.MediaRecaptureMode, reason domain.MediaRecaptureReason, collector string, admission domain.MediaRecaptureCaptureAdmission) (domain.MediaRecapture, error) {
-	return s.createOwnedMediaRecapture(ctx, timelineID, mode, reason, nil, &admission, collector)
+	return s.CreateTargetedMediaRecapture(ctx, timelineID, mode, reason, nil, &admission, nil, collector)
 }
 
-func (s *Store) createOwnedMediaRecapture(ctx context.Context, timelineID string, mode domain.MediaRecaptureMode, reason domain.MediaRecaptureReason, runtime map[string]any, admission *domain.MediaRecaptureCaptureAdmission, collector ...string) (domain.MediaRecapture, error) {
+func (s *Store) CreateTargetedMediaRecapture(ctx context.Context, timelineID string, mode domain.MediaRecaptureMode, reason domain.MediaRecaptureReason, runtime map[string]any, admission *domain.MediaRecaptureCaptureAdmission, target *domain.VideoTarget, collector ...string) (domain.MediaRecapture, error) {
 	if mode != domain.MediaRecaptureBackground && mode != domain.MediaRecaptureForeground {
 		return domain.MediaRecapture{}, errors.New("media recapture mode must be background or foreground")
 	}
@@ -71,6 +71,15 @@ func (s *Store) createOwnedMediaRecapture(ctx context.Context, timelineID string
 	if targetURL == "" {
 		targetURL = strings.TrimSpace(item.SourceURL)
 	}
+	if target != nil {
+		slot, valid := storedVideoSlot(timelineID, source, block, *target)
+		if !valid || !domain.SupportsPlaybackErrorRecapture(source) ||
+			(reason != domain.MediaRecapturePlaybackError && reason != domain.MediaRecaptureUnresolvedVideo) ||
+			(reason == domain.MediaRecapturePlaybackError) != (target.CandidateRef != "") {
+			return domain.MediaRecapture{}, errors.New("invalid or stale video target")
+		}
+		targetURL = slot.owner.Permalink
+	}
 	canonicalTargetURL, ok := domain.CanonicalSourceURL(source, targetURL)
 	if !ok {
 		return domain.MediaRecapture{}, errors.New("this item has no recapturable native post URL")
@@ -84,30 +93,39 @@ func (s *Store) createOwnedMediaRecapture(ctx context.Context, timelineID string
 			return domain.MediaRecapture{}, err
 		}
 	}
+	if foregroundAuthorized {
+		previous, exists := payloadVideoTarget(priorPayload)
+		if (target != nil) != exists || target != nil && *target != previous {
+			return domain.MediaRecapture{}, errors.New("foreground recovery requires the same video target")
+		}
+	}
 	failedPlaybackURL := ""
-	switch reason {
-	case domain.MediaRecaptureUnresolvedVideo:
-		if !domain.SupportsPlaybackErrorRecapture(source) || !unresolvedVideo(block, source) {
-			return domain.MediaRecapture{}, errors.New("this item does not have unresolved captured video")
-		}
-	case domain.MediaRecaptureMissingMedia:
-		if !primaryMediaMissing(block, source) {
-			return domain.MediaRecapture{}, errors.New("this item does not have unavailable captured media")
-		}
-	case domain.MediaRecapturePlaybackError:
-		if !domain.SupportsPlaybackErrorRecapture(source) {
-			return domain.MediaRecapture{}, errors.New("this source does not support playback-error recapture")
-		}
-		if _, ok := singlePlaybackTarget(source, block); !ok {
-			return domain.MediaRecapture{}, errors.New("playback recovery requires an unambiguous video target")
-		}
-		if foregroundAuthorized {
-			failedPlaybackURL = stringValue(priorPayload, "failedPlaybackUrl")
-		} else {
-			failedPlaybackURL = inlinePlaybackURL(block, source, "")
-		}
-		if failedPlaybackURL == "" {
-			return domain.MediaRecapture{}, errors.New("this item does not have a recapturable inline playback URL")
+	if target == nil {
+		switch reason {
+		case domain.MediaRecaptureUnresolvedVideo:
+			if !domain.SupportsPlaybackErrorRecapture(source) || videoCount(block) > 1 || !unresolvedVideo(block, source) {
+				return domain.MediaRecapture{}, errors.New("this item does not have unresolved captured video")
+			}
+		case domain.MediaRecaptureMissingMedia:
+			if !primaryMediaMissing(block, source) {
+				return domain.MediaRecapture{}, errors.New("this item does not have unavailable captured media")
+			}
+		case domain.MediaRecapturePlaybackError:
+			if !domain.SupportsPlaybackErrorRecapture(source) {
+				return domain.MediaRecapture{}, errors.New("this source does not support playback-error recapture")
+			}
+
+			if foregroundAuthorized {
+				failedPlaybackURL = stringValue(priorPayload, "failedPlaybackUrl")
+			} else {
+				failedPlaybackURL = inlinePlaybackURL(block, source, "")
+			}
+			if failedPlaybackURL == "" {
+				return domain.MediaRecapture{}, errors.New("this item does not have a recapturable inline playback URL")
+			}
+			if _, ok := singlePlaybackTarget(source, block); !ok {
+				return domain.MediaRecapture{}, errors.New("playback recovery requires an unambiguous video target")
+			}
 		}
 	}
 	settings, err := s.GetSettings(ctx)
@@ -156,6 +174,9 @@ func (s *Store) createOwnedMediaRecapture(ctx context.Context, timelineID string
 		"browserAdapter":       "aku-bridge",
 		"acquisitionRound":     1,
 		"maxAcquisitionRounds": 1,
+	}
+	if target != nil {
+		job.Payload["videoTarget"] = *target
 	}
 	if failedPlaybackURL != "" {
 		job.Payload["failedPlaybackUrl"] = failedPlaybackURL
@@ -611,6 +632,9 @@ func (s *Store) completeMediaRecapture(ctx context.Context, id string, observati
 			delete(b.MediaRecovery, "photoParentResolution")
 		}
 	}
+	if _, targeted := job.Payload["videoTarget"]; targeted {
+		return completeVideoTarget(ctx, tx, job, observation)
+	}
 	block, ok := recapturedBlock(observation, job)
 	if job.Source == domain.SourceInstagram && mediaRecaptureReason(job.Payload) == domain.MediaRecapturePlaybackError {
 		original, loadErr := timelineEvidenceFrom(ctx, tx, job.TimelineID, job.EvidenceKey)
@@ -859,6 +883,8 @@ func timelineEvidenceFrom(ctx context.Context, queryer evidenceQueryer, timeline
 		return domain.Block{}, err
 	}
 	defer rows.Close()
+	var saved domain.Block
+	found := false
 	for rows.Next() {
 		var raw string
 		if err := rows.Scan(&raw); err != nil {
@@ -869,10 +895,20 @@ func timelineEvidenceFrom(ctx context.Context, queryer evidenceQueryer, timeline
 		for _, snapshot := range observation.Snapshots {
 			for _, block := range snapshot.Blocks {
 				if block.EvidenceKey == evidenceKey {
-					return block, nil
+					if !found {
+						saved, found = block, true
+					} else {
+						saved = enrichTimelineQuotePlayback(observation.Source, saved, block)
+					}
 				}
 			}
 		}
+	}
+	if err := rows.Err(); err != nil {
+		return domain.Block{}, err
+	}
+	if found {
+		return saved, nil
 	}
 	return domain.Block{}, errors.New("timeline evidence is unavailable")
 }

@@ -16,6 +16,7 @@ func instagramRecoveryFixture(t *testing.T) recaptureEngineFixture {
 	f := newRecaptureEngineFixture(t, domain.SourceInstagram)
 	block := f.observation.Snapshots[0].Blocks[0]
 	block.Permalink = "https://www.instagram.com/reel/Fixture123/"
+	block.PlatformID = "instagram:reel:Fixture123"
 	block.Media = []map[string]any{{"kind": "video", "playbackMode": "inline", "playbackUrl": "https://instagram.example.fbcdn.net/o1/v/video.mp4"}}
 	raw, err := json.Marshal(block)
 	if err != nil {

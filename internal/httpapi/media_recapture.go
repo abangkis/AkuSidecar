@@ -24,13 +24,18 @@ func (s *Server) mediaRecaptureStatus(w http.ResponseWriter, r *http.Request, p 
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"recapture": map[string]any{"id": job.ID, "status": job.Status, "outcome": job.Outcome, "error": job.Error}})
+	status := map[string]any{"id": job.ID, "status": job.Status, "outcome": job.Outcome, "error": job.Error}
+	if result, ok := job.Payload["assetResult"]; ok {
+		status["assetResult"] = result
+	}
+	return writeJSON(w, http.StatusOK, map[string]any{"recapture": status})
 }
 
 func (s *Server) queueMediaRecapture(w http.ResponseWriter, r *http.Request, p string) error {
 	ctx := r.Context()
 	id := path.Base(strings.TrimSuffix(p, "/recapture"))
 	var body struct {
+		*domain.VideoTarget
 		CaptureMode domain.MediaRecaptureMode   `json:"captureMode"`
 		Reason      domain.MediaRecaptureReason `json:"reason"`
 	}
@@ -46,7 +51,7 @@ func (s *Server) queueMediaRecapture(w http.ResponseWriter, r *http.Request, p s
 	if !body.Reason.Valid() {
 		return badRequest("reason must be missing_media, playback_error, or unresolved_video")
 	}
-	recapture, err := s.engine.QueueMediaRecaptureForReason(ctx, id, body.CaptureMode, body.Reason)
+	recapture, err := s.engine.QueueTargetedMediaRecapture(ctx, id, body.CaptureMode, body.Reason, body.VideoTarget)
 	if errors.Is(err, engine.ErrFacebookRecaptureUnavailable) {
 		return apiError{Status: http.StatusConflict, Code: "facebook_browser_recapture_required", Message: "Facebook Recapture currently requires Browser mode. Select Browser in Settings, then retry."}
 	}

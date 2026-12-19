@@ -1159,6 +1159,13 @@ type MediaRecaptureCaptureAdmission struct {
 	Phase  string `json:"phase"`
 }
 
+// VideoTarget refers to stored evidence. Clients cannot supply a replacement URL.
+type VideoTarget struct {
+	AssetRef     string `json:"assetRef"`
+	Generation   int64  `json:"generation"`
+	CandidateRef string `json:"candidateRef,omitempty"`
+}
+
 type MediaRecapture struct {
 	ID          string         `json:"id"`
 	TimelineID  string         `json:"timelineId"`

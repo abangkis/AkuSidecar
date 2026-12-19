@@ -589,9 +589,12 @@ const {
 const {
   buildMedia, buildTimelineMediaCarousel, buildImageMediaControl, buildVideoMedia, buildVideoPosterControl, activateInlineVideo, queueInlinePlaybackRecovery, playbackRecoveryReady, drainPlaybackRecovery, pauseOtherInlineVideos, observeInlineVideoVisibility, stopObservingInlineVideoVisibility, stopObservingInlineVideoVisibilityWithin, openMedia, moveMedia, renderMedia, mediaZoomMetrics, applyMediaZoom, syncMediaPanAffordance, mediaPanStartedOnScrollbar, beginMediaPan, moveMediaPan, endMediaPan, syncMediaZoomPresetControl, snapMediaZoom, adjustMediaZoom
 } = createTimelineMedia({
+  buildMediaRecaptureButton: (...args) => buildMediaRecaptureButton(...args),
+  buildForegroundRecaptureOffer: (...args) => buildForegroundRecaptureOffer(...args),
   $: (...args) => $(...args),
   configureNativePostLink: (...args) => configureNativePostLink(...args),
   getPlaybackRecovery: () => playbackRecovery,
+  refreshTimeline: (...args) => refreshTimeline(...args),
   recordUIActivity: (...args) => recordUIActivity(...args),
   safeMediaUrl,
   safePlaybackUrl,
@@ -1790,10 +1793,18 @@ const playbackRecovery = createPlaybackRecoveryQueue({
       ?? state.timelineAds?.find(item => item.id === request.id && !item.id.startsWith("ad:"));
     if ((entry?.source || entry?.item?.source) !== request.source
       || !safeSourceUrl(entry.item?.sourceUrl || entry.evidence?.permalink, request.source)) return null;
+    if (request.target) {
+      const { assetRef, generation, candidateRef } = request.target;
+      return [...(entry.evidence?.media ?? []), ...(entry.evidence?.quotedPost?.media ?? [])].some(media => {
+        const id = media.videoIdentity;
+        return id?.recoveryVersion === 1 && id.assetRef === assetRef && id.generation === generation
+          && id.candidateRef === candidateRef && media.playbackMode === "inline" && media.playbackUrl === request.playbackUrl;
+      }) ? entry : null;
+    }
     return entry.evidence?.media?.some((media) => media.playbackMode === "inline"
       && safePlaybackUrl(media.playbackUrl, request.source) === request.playbackUrl) ? entry : null;
   },
-  recover: (entry) => recaptureMedia(entry, null, "background", "playback_error"),
+  recover: (entry, target, dispatched) => recaptureMedia(entry, null, "background", "playback_error", target, dispatched),
 });
 
 // Frontend feature: timeline-media.js#drainPlaybackRecovery
@@ -2163,6 +2174,7 @@ async function api(path, options = {}) {
   const payload = response.status === 204 ? null : await response.json();
   if (!response.ok) {
     const error = new Error(payload?.message || `HTTP ${response.status}`);
+    error.status = response.status;
     error.code = payload?.error || `http_${response.status}`;
     error.details = payload?.details;
     throw error;

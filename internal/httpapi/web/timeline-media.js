@@ -2,13 +2,13 @@ import { boundedTimelineMedia, mediaViewerCanPan, mediaViewerPanPosition, moveTi
 import { collectionModeState } from "./collection-mode.js";
 import { reserveMediaDimensions } from "./timeline-media-layout.js";
 import { attachTimelineHls } from "./timeline-hls-player.js";
-import { timelineHlsPlayback } from "./timeline-hls-policies.js";
+import { resolveVideo } from "./video-playback-resolver.js";
 import { createTimelineVideoQuality } from "./timeline-video-quality.js";
 import { createInstagramRecoveryStatus, instagramResumeMs } from "./instagram-recovery-status.js";
 import { instagramExpiryHint, observeInstagramPlayback } from "./instagram-playback-diagnostics.js";
 
 export function createTimelineMedia({
-  $, configureNativePostLink, getPlaybackRecovery, recordUIActivity, safeMediaUrl, safePlaybackUrl, safeSourceUrl, showNotice, sourceDescriptor, sourceLabel, state
+  $, buildMediaRecaptureButton, buildForegroundRecaptureOffer, configureNativePostLink, getPlaybackRecovery, refreshTimeline, recordUIActivity, safeMediaUrl, safePlaybackUrl, safeSourceUrl, showNotice, sourceDescriptor, sourceLabel, state
 }) {
   let inlineVideoVisibilityObserver = null;
   const hlsPlaybackSessions = new WeakMap();
@@ -16,24 +16,33 @@ export function createTimelineMedia({
   // control only; queued callbacks retain neither the old DOM nor the entry.
   const instagramPosters = new WeakMap();
   let playSequence = 0;
+  const selectedAssets = new Map();
   const instagramStatus = createInstagramRecoveryStatus();
 
-  function phaseHandler(key, url) {
+  function phaseHandler(key, url, deadline) {
     return (phase, retryAfter) => {
       if (phase === "removed") instagramStatus.clear(key);
-      else instagramStatus.set(key, url, phase, retryAfter);
+      else instagramStatus.set(key, url, phase, retryAfter, Math.max(0, deadline - performance.now()));
     };
   }
 
-  function resumeAfterRefresh(sequence, index) {
-    const deadline = performance.now() + instagramResumeMs;
+  function resumeAfterRefresh(sequence, index, target, deadline) {
     return (id, failedUrl) => {
-      const key = id + ":" + index;
-      const manual = sequence !== playSequence || performance.now() >= deadline || document.hidden;
+      const key = id + ":" + (target?.assetRef ?? index);
+      const manual = sequence !== playSequence || performance.now() >= deadline || document.hidden
+        || state?.bootstrap?.settings?.autoplay === "never";
       // Clear the timer even if the refreshed card has left the Timeline.
       instagramStatus.clear(key);
       // A completed job does not guarantee that the Timeline reload succeeded.
-      const current = state?.timelineItems?.find(item => item.id === id)?.evidence?.media?.[index];
+      const media = state?.timelineItems?.find(item => item.id === id)?.evidence?.media;
+      const current = target ? media?.find(m => m.videoIdentity?.assetRef === target.assetRef) : media?.[index];
+      if (target && current?.videoIdentity?.generation !== target.generation + 1) {
+        showNotice("The updated video is unavailable. Select the current video to try again.");
+        return false;
+      }
+      if (target && current?.playbackUrl && current.playbackUrl !== failedUrl && !instagramExpiryHint(current.playbackUrl)) {
+        instagramStatus.set(key, current.playbackUrl, "ready");
+      }
       if (current && safePlaybackUrl(current.playbackUrl, "instagram") === failedUrl) {
         instagramStatus.set(key, failedUrl, "failed");
         showNotice("The new video link is unavailable. Retry or open the native post.");
@@ -41,9 +50,9 @@ export function createTimelineMedia({
       }
       for (const control of document.querySelectorAll("button.is-video-poster")) {
         const next = instagramPosters.get(control);
-        if (next?.entry.id !== id || next.index !== index) continue;
+        if (next?.entry.id !== id || (target ? next.target?.assetRef !== target.assetRef : next.index !== index)) continue;
         const recovery = next.entry.evidence?.mediaRecovery;
-        if (recovery?.reason !== "playback_error" || recovery.outcome !== "recovered"
+        if ((target ? next.target.generation !== target.generation + 1 : recovery?.reason !== "playback_error" || recovery.outcome !== "recovered")
           || next.playbackUrl === failedUrl || instagramExpiryHint(next.playbackUrl)) {
           instagramStatus.set(key, next.playbackUrl, "failed");
           return;
@@ -60,19 +69,17 @@ export function createTimelineMedia({
     };
   }
 
-  function buildMedia(values, source, contentKind = "", nativePostUrl = "", entry = null) {
-    const media = boundedTimelineMedia((Array.isArray(values) ? values : [])
-      .map((value, mediaIndex) => ({
-        ...value, mediaIndex,
-        displayUrl: safeMediaUrl(value.posterUrl || value.url),
-        inlinePlaybackUrl: value.playbackMode === "inline"
-          ? safePlaybackUrl(value.playbackUrl, source)
-          : null,
-        hlsPlaylist: timelineHlsPlayback(value, source),
-      }))
-      .filter((value) => value.displayUrl), undefined, source);
+  function buildMedia(values, source, contentKind = "", nativePostUrl = "", entry = null, role = "primary") {
+    const raw = Array.isArray(values) ? values : [];
+    const isVideo = m => m.kind === "video" || m.kind === "video_poster";
+    const ambiguous = role === "quote" || raw.filter(isVideo).length > 1;
+    const media = boundedTimelineMedia(raw.map((value, mediaIndex) => ({
+      ...value, mediaIndex, role, ambiguous,
+      displayUrl: safeMediaUrl(value.posterUrl || value.url),
+      ...resolveVideo(value, raw, source, safePlaybackUrl),
+    })).filter(value => value.displayUrl), undefined, source);
     if (!media.length) return null;
-    const isVideoMedia = (value) => value.kind === "video" || (contentKind === "video" && media.length === 1);
+    const isVideoMedia = value => isVideo(value) || (contentKind === "video" && media.length === 1);
     const imageMedia = media.filter((value) => !isVideoMedia(value));
     if (shouldUseTimelineCarousel(media)) {
       return buildTimelineMediaCarousel({
@@ -131,17 +138,25 @@ export function createTimelineMedia({
     navigation.append(dots, status);
     carousel.append(stage, navigation);
 
-    const carouselKey = entry?.id ? String(entry.id) : null;
+    const carouselKey = entry?.id ? String(entry.id) + (media[0].role === "quote" ? "|quote" : "") : null;
+    const selected = carouselKey && selectedAssets.get(carouselKey);
+    const selectedIndex = selected ? media.findIndex(m => m.target?.assetRef === selected) : -1;
     let currentIndex = normalizeTimelineCarouselIndex(
-      carouselKey ? state.timelineCarouselIndexes.get(carouselKey) : 0,
+      selectedIndex >= 0 ? selectedIndex : carouselKey ? state.timelineCarouselIndexes.get(carouselKey) : 0,
       media.length,
     );
     let suppressOpenUntil = 0;
 
     function show(index) {
+      if (currentIndex !== index) playSequence++;
       currentIndex = normalizeTimelineCarouselIndex(index, media.length);
       if (carouselKey) state.timelineCarouselIndexes.set(carouselKey, currentIndex);
       const value = media[currentIndex];
+      if (carouselKey) {
+        selectedAssets.delete(carouselKey);
+        if (value.target) selectedAssets.set(carouselKey, value.target.assetRef);
+        if (selectedAssets.size > 128) selectedAssets.delete(selectedAssets.keys().next().value);
+      }
       stopObservingInlineVideoVisibilityWithin(viewport);
       viewport.replaceChildren(isVideoMedia(value)
         ? buildVideoMedia(value, source, nativePostUrl, entry)
@@ -232,13 +247,16 @@ export function createTimelineMedia({
     shell.className = "source-layout-video-shell";
     const hlsPlaylist = value.inlinePlaybackUrl ? null : value.hlsPlaylist;
     const index = value.mediaIndex ?? 0;
-    const key = source === "instagram" && entry?.id && value.inlinePlaybackUrl ? entry.id + ":" + index : null;
+    const target = value.target;
+    const allowRecovery = Boolean(target || !value.ambiguous && !value.videoIdentity && !value.videoConflict);
+    const stale = value.stale && allowRecovery;
+    const key = source === "instagram" && entry?.id && value.inlinePlaybackUrl ? entry.id + ":" + (target?.assetRef ?? index) : null;
     const phase = key && instagramStatus.phaseFor(key, value.inlinePlaybackUrl);
-    const canPlayInline = Boolean(value.inlinePlaybackUrl || hlsPlaylist) && (!phase || phase === "ready");
+    const canPlayInline = Boolean(value.inlinePlaybackUrl || hlsPlaylist) && (!value.stale || stale) && (!phase || phase === "ready");
     const details = {
       width: value.width, height: value.height, playbackUrl: value.inlinePlaybackUrl,
       hlsPlaylist, posterUrl: value.displayUrl, alt: value.alt, source, nativePostUrl, entry,
-      index,
+      index, target, allowRecovery, alternative: value.alternative, videoRecovery: value.videoRecovery,
     };
     const control = buildVideoPosterControl({
       width: value.width,
@@ -247,9 +265,17 @@ export function createTimelineMedia({
       alt: value.alt,
       source,
       nativePostUrl,
-      playInline: canPlayInline ? () => activateInlineVideo(shell, details) : null,
+      stale, playInline: canPlayInline ? () => activateInlineVideo(shell, details) : null,
     });
     shell.append(control);
+    if (target && entry?.id && !entry.id.startsWith("ad:") && nativePostUrl && buildMediaRecaptureButton) {
+      if (state.foregroundRecaptureOffers?.has(entry.id + ":" + target.assetRef)
+        && state.bootstrap?.collectionRuntime?.effective !== "headless") {
+        shell.append(buildForegroundRecaptureOffer(entry, target));
+      } else if (!target.candidateRef) {
+        shell.append(buildMediaRecaptureButton(entry, "unresolved_video", target));
+      }
+    }
     if (key) {
       instagramPosters.set(control, { ...details, shell });
       instagramStatus.bind(shell, key, value.inlinePlaybackUrl, () => activateInlineVideo(shell, details, false, true));
@@ -257,7 +283,7 @@ export function createTimelineMedia({
     return shell;
   }
 
-  function buildVideoPosterControl({ posterUrl, alt, source, nativePostUrl, width, height, playInline = null }) {
+  function buildVideoPosterControl({ posterUrl, alt, source, nativePostUrl, width, height, stale = false, playInline = null }) {
     const canPlayInline = typeof playInline === "function";
     const control = document.createElement(canPlayInline || !nativePostUrl ? "button" : "a");
     if (control.tagName === "BUTTON") control.type = "button";
@@ -275,15 +301,15 @@ export function createTimelineMedia({
     cue.setAttribute("aria-hidden", "true");
     cue.textContent = "▶";
     control.append(cue);
-    if (!canPlayInline) {
+    if (!canPlayInline || stale) {
       const label = document.createElement("span");
       label.className = "source-layout-video-label";
-      label.textContent = nativePostUrl ? (source === "instagram" ? "Open native post" : "Play on native post") : "Video preview";
+      label.textContent = stale ? "Refresh and play" : nativePostUrl ? (source === "instagram" ? "Open native post" : "Play on native post") : "Video preview";
       control.append(label);
     }
 
     if (canPlayInline) {
-      control.setAttribute("aria-label", `Play ${sourceLabel(source)} video in AkuBrowser`);
+      control.setAttribute("aria-label", `${stale ? "Refresh and play" : "Play"} ${sourceLabel(source)} video in AkuBrowser`);
       control.addEventListener("click", playInline);
     } else if (nativePostUrl) {
       control.addEventListener("click", () => { playSequence++; });
@@ -296,11 +322,24 @@ export function createTimelineMedia({
     return control;
   }
 
-  function activateInlineVideo(shell, { playbackUrl, hlsPlaylist, posterUrl, alt, source, nativePostUrl, width, height, entry = null, index = 0 }, automatic = false, retry = false) {
+  function activateInlineVideo(shell, { playbackUrl, hlsPlaylist, posterUrl, alt, source, nativePostUrl, width, height, entry = null, index = 0, target, videoRecovery, allowRecovery = true, alternative, deadline = performance.now() + instagramResumeMs, previousCodecError = false }, automatic = false, retry = false) {
     if (!shell || shell.querySelector("video.source-layout-inline-video")) return;
+    if (target && state?.timelineItems) {
+      const current = state.timelineItems.find(item => item.id === entry?.id)
+        ?? state.timelineAds?.find(item => item.id === entry?.id);
+      const matches = [...(current?.evidence?.media ?? []), ...(current?.evidence?.quotedPost?.media ?? [])]
+        .some(({ videoIdentity: id }) => id?.assetRef === target.assetRef
+          && id.generation === target.generation && id.candidateRef === target.candidateRef);
+      if (!matches) {
+        playSequence++;
+        showNotice("Video changed. Select the current video to try again.");
+        if (!automatic) void refreshTimeline?.({ preserveScroll: true });
+        return;
+      }
+    }
     const control = shell.querySelector(".source-layout-media-item");
     if (!control) return;
-    const key = source === "instagram" && entry?.id ? entry.id + ":" + index : null;
+    const key = source === "instagram" && entry?.id ? entry.id + ":" + (target?.assetRef ?? index) : null;
     if (key) instagramStatus.clear(key);
     const sequence = ++playSequence;
     const video = document.createElement("video");
@@ -312,7 +351,7 @@ export function createTimelineMedia({
     video.poster = posterUrl;
     const expired = source === "instagram" && !hlsPlaylist && instagramExpiryHint(playbackUrl);
     const reportRejection = source === "instagram"
-      ? observeInstagramPlayback(video, entry?.evidence?.mediaRecovery, {
+      ? observeInstagramPlayback(video, videoRecovery ?? (target ? null : entry?.evidence?.mediaRecovery), {
         expired, automatic,
         onVerified: () => {
           if (shell.querySelector("video.source-layout-inline-video") === video) {
@@ -322,6 +361,7 @@ export function createTimelineMedia({
       }) : null;
     video.setAttribute("aria-label", `${sourceLabel(source)} video`);
     video.addEventListener("play", () => {
+      cancelled = false;
       pauseOtherInlineVideos(video);
       recordUIActivity(false);
     });
@@ -330,9 +370,12 @@ export function createTimelineMedia({
     });
 
     let fallbackUsed = false;
+    let cancelled = false;
+    video.addEventListener("pause", () => { if (!video.error && !fallbackUsed) cancelled = true; });
     let qualityControl;
-    const useNativeFallback = () => {
-      if (fallbackUsed) return;
+    const useNativeFallback = (failure) => {
+      if (fallbackUsed || cancelled || sequence !== playSequence || video.error?.code === 1) return;
+      const codecError = video.error?.code === 4 || video.error?.code === 3 || failure?.name === "NotSupportedError";
       fallbackUsed = true;
       qualityControl?.dispose();
       if (!video.isConnected) return;
@@ -347,13 +390,18 @@ export function createTimelineMedia({
         source,
         nativePostUrl,
       }));
+      if (alternative && !automatic) {
+        activateInlineVideo(shell, { ...alternative, posterUrl, alt, source, nativePostUrl, width, height,
+          entry, index, deadline, previousCodecError: codecError, allowRecovery });
+        return;
+      }
       if (automatic) {
         instagramStatus.set(key, playbackUrl, "failed");
         showNotice("The updated video could not play. Open the native post to watch it.");
-      } else if (!hlsPlaylist) {
-        queueInlinePlaybackRecovery(entry, source, playbackUrl,
-          key ? resumeAfterRefresh(sequence, index) : undefined,
-          key ? phaseHandler(key, playbackUrl) : undefined, retry);
+      } else if (allowRecovery && (!hlsPlaylist || target) && !(previousCodecError && codecError)) {
+        queueInlinePlaybackRecovery(entry, source, playbackUrl || hlsPlaylist?.url,
+          key ? resumeAfterRefresh(sequence, index, target, deadline) : undefined,
+          key ? phaseHandler(key, playbackUrl, deadline) : undefined, retry, target);
       }
     };
     video.addEventListener("error", useNativeFallback, { once: true });
@@ -385,6 +433,9 @@ export function createTimelineMedia({
           if (error?.name !== "AbortError") useNativeFallback();
         });
       } catch {
+        // A synchronous HLS capability or policy failure cannot be fixed
+        // by capturing a new URL.
+        allowRecovery = false;
         useNativeFallback();
         return;
       }
@@ -395,22 +446,24 @@ export function createTimelineMedia({
     if (playback?.catch) {
       playback.catch(error => {
         reportRejection?.(error);
-        if (video.error) useNativeFallback();
-        else if (automatic && video.isConnected && sequence === playSequence) {
+        if (error?.name === "AbortError") { cancelled = true; return; }
+        if (error?.name === "NotAllowedError") cancelled = true;
+        if (error?.name !== "NotAllowedError" && (video.error || error?.name === "NotSupportedError")) useNativeFallback(error);
+        else if (video.isConnected && sequence === playSequence) {
           showNotice("Select Play in the video controls to start playback.");
         }
       });
     }
   }
 
-  function queueInlinePlaybackRecovery(entry, source, playbackUrl, onRecovered, onPhase, retry = false) {
+  function queueInlinePlaybackRecovery(entry, source, playbackUrl, onRecovered, onPhase, retry = false, target) {
     const descriptor = sourceDescriptor(source);
     if (
       descriptor?.playbackRecoveryCapability !== "native_post_recapture" ||
       !entry?.id || !safeSourceUrl(entry.item?.sourceUrl || entry.evidence?.permalink, source) ||
-      !safePlaybackUrl(playbackUrl, source)
+      (!target && !safePlaybackUrl(playbackUrl, source))
     ) return;
-    const queued = getPlaybackRecovery().enqueue({ id: entry.id, source, playbackUrl, onRecovered, onPhase, retry });
+    const queued = getPlaybackRecovery().enqueue({ id: entry.id, source, playbackUrl, onRecovered, onPhase, retry, target });
     if (source === "instagram" && !queued) {
       showNotice("Video refresh is pending or limited. Try again later or open the native post.");
     } else if (queued && !playbackRecoveryReady()) {

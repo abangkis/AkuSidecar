@@ -83,6 +83,68 @@ func (f httpMediaRecaptureFixture) noMutation(t *testing.T) {
 	}
 }
 
+func TestHTTPMediaRecaptureVideoQuote(t *testing.T) {
+	ctx := context.Background()
+	f := newHTTPMediaRecaptureFixture(t)
+	block := f.block
+	quoteURL := "https://x.com/quote/status/123456789"
+	poster := "https://pbs.twimg.com/ext_tw_video_thumb/12345/pu/img/poster.jpg"
+	block.RelationshipType = "quote"
+	block.ParentPermalink = quoteURL
+	block.Media = []map[string]any{{"kind": "video", "posterUrl": poster, "playbackMode": "inline", "playbackUrl": "https://video.twimg.com/ext_tw_video/12345/pu/vid/primary.mp4"}}
+	block.QuotedPost = map[string]any{"permalink": quoteURL, "platformId": "x:status:123456789", "media": []map[string]any{{"kind": "video_poster", "posterUrl": poster}}}
+	f.setBlock(t, block)
+	read := func() domain.Block {
+		item, err := f.s.store.TimelineItem(ctx, "http-media-item")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *item.Evidence
+	}
+	quote := func(b domain.Block) map[string]any { return b.QuotedPost["media"].([]map[string]any)[0] }
+	id := quote(read())["videoIdentity"].(map[string]any)
+	post := func(fields map[string]any) int {
+		w := f.serve(f.request("POST", "/api/timeline/http-media-item/recapture", f.body(t, fields), false), true)
+		return w.Code
+	}
+	fields := map[string]any{"captureMode": "background", "reason": "unresolved_video", "assetRef": id["assetRef"], "generation": 2}
+	if code := post(fields); code != 409 {
+		t.Fatalf("stale target returned %d", code)
+	}
+	fields["generation"] = 1
+	fields["playbackUrl"] = "https://example.invalid/foreign.mp4"
+	if code := post(fields); code != 400 {
+		t.Fatalf("client URL returned %d", code)
+	}
+	delete(fields, "playbackUrl")
+	f.noMutation(t)
+	payload := f.json(t, f.serve(f.request("POST", "/api/timeline/http-media-item/recapture", f.body(t, fields), false), true), 202)
+	var job domain.MediaRecapture
+	if err := json.Unmarshal(payload["recapture"], &job); err != nil || job.TargetURL != quoteURL {
+		t.Fatal("incorrect quote owner", job.TargetURL, err)
+	}
+	if _, err := f.s.store.ClaimMediaRecaptureForCollector(ctx, job.ID, "fixture", "bridge"); err != nil {
+		t.Fatal(err)
+	}
+	stream := "https://video.twimg.com/ext_tw_video/12345/pu/vid/quote.mp4"
+	candidate := domain.Block{Permalink: quoteURL, Media: []map[string]any{{"kind": "video", "posterUrl": poster, "playbackMode": "inline", "playbackUrl": stream}}}
+	obs := domain.Observation{Source: domain.SourceX, Snapshots: []domain.Snapshot{{Blocks: []domain.Block{block, candidate}}}}
+	if _, err := f.s.store.CompleteMediaRecapture(ctx, job.ID, obs); err != nil {
+		t.Fatal(err)
+	}
+	after := read()
+	if quote(after)["playbackUrl"] != stream || after.Media[0]["playbackUrl"] != block.Media[0]["playbackUrl"] {
+		t.Fatal("quote crossed primary ownership")
+	}
+	status := f.json(t, f.serve(f.request("GET", "/api/media-recaptures/"+job.ID, "", false), true), 200)
+	var response struct {
+		AssetResult domain.VideoTarget `json:"assetResult"`
+	}
+	if err := json.Unmarshal(status["recapture"], &response); err != nil || response.AssetResult.AssetRef != id["assetRef"] || response.AssetResult.Generation != 2 {
+		t.Fatal("missing asset result", err)
+	}
+}
+
 func TestHTTPMediaRecaptureCharacterizationStatus(t *testing.T) {
 	f := newHTTPMediaRecaptureFixture(t)
 	job, err := f.s.store.CreateOwnedMediaRecapture(context.Background(), "http-media-item", domain.MediaRecaptureBackground, domain.MediaRecaptureMissingMedia, nil, "bridge")

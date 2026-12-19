@@ -119,7 +119,7 @@ function playbackFixture(t, rejectPlay = false) {
   Object.assign(globalThis.window, { innerHeight: 720, innerWidth: 1280 });
   function element(tag) {
     const el = Object.assign(new EventTarget(), {
-      tagName: tag.toUpperCase(), setAttribute() {},
+      tagName: tag.toUpperCase(), dataset: {}, setAttribute() {},
       append(child) { if (this.className === "source-layout-video-shell" && child.className !== "instagram-recovery") current = child; },
       querySelector(selector) { return shell.querySelector(selector); },
       getBoundingClientRect() { return { width: 300, height: 200, left: 0, top: 0, bottom: 200, right: 300 }; },
@@ -139,8 +139,9 @@ function playbackFixture(t, rejectPlay = false) {
   const shell = { querySelector: selector => selector.startsWith("video")
     ? current?.tagName === "VIDEO" ? current : null : current };
   const recovery = { enqueue: r => { queued.push(r); return true; }, drain: async () => {} };
+  const state = {};
   const ui = createTimelineMedia({
-    state: {}, recordUIActivity() {}, sourceLabel: s => s, safeSourceUrl: x => x, safePlaybackUrl: x => x,
+    state, recordUIActivity() {}, sourceLabel: s => s, safeSourceUrl: x => x, safePlaybackUrl: x => x,
     configureNativePostLink: (a, url) => { a.href = url; },
     sourceDescriptor: () => ({ playbackRecoveryCapability: "native_post_recapture" }),
     getPlaybackRecovery: () => recovery, showNotice: s => notices.push(s),
@@ -158,7 +159,7 @@ function playbackFixture(t, rejectPlay = false) {
     ui.buildVideoMedia({ inlinePlaybackUrl: url, mediaIndex: index }, "instagram", nativePostUrl, updated);
     return current;
   }
-  return { plays, assignments, queued, notices, entry, play, expired, fresh, render, nativePostUrl,
+  return { ui, state, shell, element, plays, assignments, queued, notices, entry, play, expired, fresh, render, nativePostUrl,
     get current() { return current; } };
 }
 
@@ -230,6 +231,71 @@ test("automatic playback respects visibility, current media, replacement and new
   f.render();
   onRecovered(id, playbackUrl);
   assert.equal(f.plays.length, 1);
+});
+
+for (const elapsed of [119000, 121000]) {
+  test("one click measures the resume deadline from Play at " + elapsed + "ms", t => {
+    let now = 0;
+    t.mock.method(performance, "now", () => now);
+    const f = playbackFixture(t);
+    f.play(f.fresh);
+    now = 30000;
+    f.plays[0].error = { code: 2 };
+    f.plays[0].dispatchEvent(new Event("error"));
+    now = elapsed;
+    f.render({ url: f.fresh + "&new=1" });
+    f.queued[0].onRecovered("ig", f.fresh);
+    assert.equal(f.plays.length, elapsed < 120000 ? 2 : 1);
+  });
+}
+
+test("decoder failures try only one alternative, then retain the native link", t => {
+  const f = playbackFixture(t);
+  f.ui.buildVideoMedia({ inlinePlaybackUrl: f.fresh, alternative: { playbackUrl: f.fresh + "&alternate" } },
+    "instagram", f.nativePostUrl, f.entry);
+  f.current.dispatchEvent(new Event("click"));
+  for (let i = 0; i < 2; i++) {
+    f.plays[i].error = { code: 4 };
+    f.plays[i].dispatchEvent(new Event("error"));
+  }
+  assert.deepEqual(f.assignments, [f.fresh, f.fresh + "&alternate"]);
+  assert.equal(f.current.href, f.nativePostUrl);
+  assert.deepEqual(f.queued, []);
+});
+
+test("a paused or superseded player cannot trigger recovery on a late error", t => {
+  const f = playbackFixture(t);
+  f.play(f.fresh);
+  f.plays[0].dispatchEvent(new Event("pause"));
+  f.plays[0].error = { code: 2 };
+  f.plays[0].dispatchEvent(new Event("error"));
+  f.play(f.fresh);
+  f.play(f.fresh + "&second=1");
+  f.plays[1].error = { code: 3 };
+  f.plays[1].dispatchEvent(new Event("error"));
+  assert.deepEqual(f.queued, []);
+});
+
+test("targeted resume follows B across reorder, rejects A and respects autoplay Never", t => {
+  const f = playbackFixture(t);
+  const target = { assetRef: "B", generation: 1, candidateRef: "old" };
+  const updated = { ...target, generation: 2, candidateRef: "new" };
+  f.ui.buildVideoMedia({ inlinePlaybackUrl: f.expired, stale: true, target, mediaIndex: 1 }, "instagram", f.nativePostUrl, f.entry);
+  assert.deepEqual(f.assignments, []);
+  f.current.dispatchEvent(new Event("click"));
+  assert.deepEqual(f.queued[0].target, target);
+  const resume = () => f.queued[0].onRecovered("ig", f.expired);
+  f.state.timelineItems = [{ id: "ig", evidence: { media: [{ videoIdentity: updated, playbackUrl: f.fresh }] } }];
+  f.ui.buildVideoMedia({ inlinePlaybackUrl: f.fresh, target: { ...updated, assetRef: "A" }, mediaIndex: 1 }, "instagram", f.nativePostUrl, f.entry);
+  resume();
+  assert.deepEqual(f.assignments, []);
+  f.ui.buildVideoMedia({ inlinePlaybackUrl: f.fresh, target: updated, mediaIndex: 0 }, "instagram", f.nativePostUrl, f.entry);
+  f.state.bootstrap = { settings: { autoplay: "never" } };
+  resume();
+  assert.deepEqual(f.assignments, []);
+  f.state.bootstrap = {};
+  resume();
+  assert.deepEqual(f.assignments, [f.fresh]);
 });
 
 test("autoplay rejection leaves the video controls available without retrying", async t => {

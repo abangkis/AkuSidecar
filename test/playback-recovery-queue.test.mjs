@@ -79,6 +79,26 @@ function uiFixture() {
 }
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
+test("targeted dispatch sends only references and drops stale queued generations", async () => {
+  for (const stale of [false, true]) {
+    const f = uiFixture();
+    const target = { assetRef: "B", generation: 2, candidateRef: "B2" };
+    f.entry.evidence.media[0].videoIdentity = { ...target, recoveryVersion: 1 };
+    f.context.queueInlinePlaybackRecovery(f.entry, "instagram", request("ig").playbackUrl, undefined, undefined, false, target);
+    if (stale) f.entry.evidence.media[0].videoIdentity.generation++;
+    f.state.session = null;
+    f.state.bootstrap.collectionRuntime.activeLeases = 0;
+    f.context.syncRunButtons();
+    await settle();
+    assert.equal(f.requests.length, stale ? 0 : 1);
+    if (stale) continue;
+    assert.deepEqual({ ...f.requests[0].options.body }, { captureMode: "background", reason: "playback_error", ...target });
+    f.waits[0]({ outcome: "recovered", assetResult: { assetRef: "B", generation: 3, outcome: "recovered" } });
+    await settle();
+    assert.ok(f.notices.some(s => s.includes("link updated")));
+  }
+});
+
 test("actual UI queues playback_error during a batch and sends one recapture when idle", async () => {
   const f = uiFixture();
   const resumed = [];

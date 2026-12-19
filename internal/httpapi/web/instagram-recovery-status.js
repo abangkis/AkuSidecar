@@ -26,7 +26,7 @@ export function createInstagramRecoveryStatus() {
       refreshing: "Refreshing video…",
       ready: "Ready to play",
       failed: "Video refresh failed.",
-      limited: "Refresh limit reached. Try again later.",
+      limited: record.retrySeconds ? `Refresh limit reached. Retry in ${record.retrySeconds}s.` : "Refresh limit reached. Try again later.",
     }[phase];
     if (record.manual && (phase === "waiting" || phase === "refreshing")) {
       label.textContent = "Refresh still pending. Autoplay timed out. Select Play when ready.";
@@ -40,7 +40,7 @@ export function createInstagramRecoveryStatus() {
     }
   }
 
-  function set(key, url, phase, retryAfter) {
+  function set(key, url, phase, retryAfter, resumeMs = instagramResumeMs) {
     if (!key) return;
     let record = records.get(key);
     if (phase === "waiting" || !record) {
@@ -52,11 +52,12 @@ export function createInstagramRecoveryStatus() {
         record.timer = setTimeout(() => {
           record.manual = true;
           redraw(key);
-        }, instagramResumeMs);
+        }, resumeMs);
       }
     }
     if (phase !== "waiting" && phase !== "refreshing") clearTimeout(record.timer);
     if (phase === "limited") {
+      record.retrySeconds = Math.ceil(retryAfter / 1000);
       record.timer = setTimeout(() => {
         record.phase = "failed";
         redraw(key);

@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { boundedTimelineMedia, shouldUseTimelineCarousel } from "../internal/httpapi/web/timeline-media-carousel.js";
 import { reserveMediaDimensions } from "../internal/httpapi/web/timeline-media-layout.js";
-import { timelineHlsPlayback } from "../internal/httpapi/web/timeline-hls-policies.js";
+import { resolveVideo } from "../internal/httpapi/web/video-playback-resolver.js";
 import { primaryMediaMissing, videoPlaybackMissing } from "../internal/httpapi/web/video-recapture-policy.js";
 
 class Element {
@@ -37,7 +37,7 @@ function renderer() {
     state: { expandedTimelineText: new Set(), foregroundRecaptureOffers: new Map() },
     buildEngagement: () => null, primaryMediaMissing, videoPlaybackMissing,
     collectionModeState: () => ({ canCollect: true }),
-    boundedTimelineMedia, shouldUseTimelineCarousel, reserveMediaDimensions, timelineHlsPlayback,
+    boundedTimelineMedia, shouldUseTimelineCarousel, reserveMediaDimensions, resolveVideo,
     safePlaybackUrl: () => null, openMedia() {},
     configureNativePostLink: (link, href) => { link.href = href; },
   });

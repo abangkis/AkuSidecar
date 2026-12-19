@@ -18,6 +18,10 @@ func (e *Engine) QueueMediaRecapture(ctx context.Context, timelineID string, mod
 }
 
 func (e *Engine) QueueMediaRecaptureForReason(ctx context.Context, timelineID string, mode domain.MediaRecaptureMode, reason domain.MediaRecaptureReason) (domain.MediaRecapture, error) {
+	return e.QueueTargetedMediaRecapture(ctx, timelineID, mode, reason, nil)
+}
+
+func (e *Engine) QueueTargetedMediaRecapture(ctx context.Context, timelineID string, mode domain.MediaRecaptureMode, reason domain.MediaRecaptureReason, target *domain.VideoTarget) (domain.MediaRecapture, error) {
 	if e.developmentSources != nil {
 		return domain.MediaRecapture{}, errors.New("development session media recapture unavailable")
 	}
@@ -58,11 +62,11 @@ func (e *Engine) QueueMediaRecaptureForReason(ctx context.Context, timelineID st
 		}
 	}
 	if hybridFacebook {
-		job, err := e.store.CreateOwnedMediaRecaptureWithAdmission(ctx, timelineID, mode, reason, collection.BackendBridge, domain.MediaRecaptureCaptureAdmission{
+		job, err := e.store.CreateTargetedMediaRecapture(ctx, timelineID, mode, reason, nil, &domain.MediaRecaptureCaptureAdmission{
 			Policy: domain.MediaRecaptureAdmissionHybridHeadlessV1,
 			Driver: "browser",
 			Phase:  "waiting",
-		})
+		}, target, collection.BackendBridge)
 		if err != nil {
 			return domain.MediaRecapture{}, err
 		}
@@ -85,7 +89,7 @@ func (e *Engine) QueueMediaRecaptureForReason(ctx context.Context, timelineID st
 	if (mode == domain.MediaRecaptureForeground || hybridFacebook) && driver == "browser" {
 		collector = collection.BackendBridge
 	}
-	job, err := e.store.CreateOwnedMediaRecapture(ctx, timelineID, mode, reason, stamp, collector)
+	job, err := e.store.CreateTargetedMediaRecapture(ctx, timelineID, mode, reason, stamp, nil, target, collector)
 	if err != nil {
 		lease.Release()
 		return domain.MediaRecapture{}, err

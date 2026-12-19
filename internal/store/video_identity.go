@@ -3,6 +3,7 @@ package store
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"maps"
 	"regexp"
 	"strings"
@@ -93,8 +94,14 @@ func projectVideoMedia(item domain.TimelineItem, role string, b domain.Block, ow
 	for i, raw := range b.Media {
 		m := maps.Clone(raw)
 		media[i] = m
+		delete(m, "videoGeneration")
 		delete(m, "videoBinding")
 		delete(m, "videoIdentity")
+		if owner == "" && videoEntry(m) && (role == "quote" || (item.Source == domain.SourceInstagram && raw["videoBinding"] != nil)) {
+			delete(m, "playbackUrl")
+			delete(m, "playbackMode")
+			m["videoConflict"] = true
+		}
 		if !videoEntry(m) || owner == "" || item.ID == "" {
 			continue
 		}
@@ -106,6 +113,9 @@ func projectVideoMedia(item domain.TimelineItem, role string, b domain.Block, ow
 		if item.Source == domain.SourceX {
 			asset = timelineQuoteVideoAsset(m)
 			if asset != "" && stringValue(m, "playbackUrl") != "" && !timelineQuotePlaybackValid(m, asset) {
+				delete(m, "playbackUrl")
+				delete(m, "playbackMode")
+				m["videoConflict"] = true
 				continue
 			}
 		}
@@ -116,7 +126,23 @@ func projectVideoMedia(item domain.TimelineItem, role string, b domain.Block, ow
 			}
 			asset, strength = "single", "single"
 		}
-		m["videoIdentity"] = map[string]any{"version": 1, "assetRef": videoRef(item.ID, item.Source, role, scope, asset), "role": role, "strength": strength}
+		ref := videoRef(item.ID, item.Source, role, scope, asset)
+		identity := map[string]any{"version": 1, "assetRef": ref, "role": role, "strength": strength}
+		if domain.SupportsPlaybackErrorRecapture(item.Source) {
+			identity["recoveryVersion"] = 1
+			identity["generation"] = videoGeneration(raw)
+			if stream := videoStream(item.Source, m); stream != "" {
+				identity["candidateRef"] = videoRef(ref, item.Source, "candidate", role+fmt.Sprint(identity["generation"]), stream)
+				if expiredVideo(item.Source, stream) {
+					identity["rejection"] = "expired"
+				}
+			} else if stringValue(m, "playbackUrl") != "" {
+				identity["rejection"] = "invalid_stream"
+				delete(m, "playbackUrl")
+				delete(m, "playbackMode")
+			}
+		}
+		m["videoIdentity"] = identity
 	}
 	return media
 }
