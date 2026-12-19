@@ -40,6 +40,7 @@ type Delivery struct {
 	UsedMS   int64 `json:"usedMs"`
 	UsedKeys int   `json:"usedKeys"`
 	Final    bool  `json:"final"`
+	Stream   bool  `json:"stream,omitempty"`
 }
 
 type Frame struct {
@@ -48,6 +49,7 @@ type Frame struct {
 	Seq     int    `json:"seq"`
 	Browser *int64 `json:"browserMs"`
 	Stop    string `json:"stop"`
+	Stream  bool   `json:"stream,omitempty"`
 }
 
 func (g Grant) validFor(source string) bool {
@@ -58,7 +60,7 @@ func (g Grant) validFor(source string) bool {
 // at settlement. A frame never authorizes another command by itself.
 func (g Grant) ValidateFrame(source string, d Delivery, f Frame) error {
 	if !g.validFor(source) || f.Version != Version || f.ID != g.ID || d.Seq < 1 || f.Seq != d.Seq ||
-		d.UsedMS < 0 || d.UsedKeys < 0 || f.Browser == nil || *f.Browser < d.UsedMS {
+		(d.Seq > 1 && d.Stream != f.Stream) || d.UsedMS < 0 || d.UsedKeys < 0 || f.Browser == nil || *f.Browser < d.UsedMS {
 		return errors.New("invalid adapter delivery binding")
 	}
 	switch f.Stop {

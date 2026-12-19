@@ -82,20 +82,36 @@ func (s *Store) queueFollowUp(ctx context.Context, runID string, payload map[str
 	if err := requireSourceCaptureAllowed(ctx, tx, source); err != nil {
 		return domain.BridgeCommand{}, err
 	}
+	reusePrefix := false
 	if progressive && source == domain.SourceX {
 		route, routeErr := CaptureCollector(payload)
 		if routeErr != nil || route != "bridge" || integerValue(payload["acquisitionRound"]) != 2 || payload["adapterGrant"] != nil {
 			return domain.BridgeCommand{}, errors.New("invalid progressive X follow-up")
 		}
-	} else if progressive && payload["adapterGrant"] == nil {
-		return domain.BridgeCommand{}, errors.New("missing adapter grant")
+	} else if progressive {
+		delivery, _ := payload["adapterDelivery"].(map[string]any)
+		seq := integerValue(delivery["seq"])
+		if payload["adapterGrant"] == nil || seq < 2 || seq != integerValue(payload["acquisitionRound"]) {
+			return domain.BridgeCommand{}, errors.New("invalid adapter follow-up")
+		}
+		// Serialize the new command with the accepted prefix. Replaying a
+		// previous sequence cannot enqueue a command or reset the checkpoint.
+		var accepted int
+		var ready bool
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*), EXISTS(SELECT 1 FROM progressive_evaluations WHERE run_id=? AND result_json IS NOT NULL) FROM observations WHERE run_id=?`, runID, runID).Scan(&accepted, &ready); err != nil {
+			return domain.BridgeCommand{}, err
+		}
+		reusePrefix = accepted > 1
+		if seq != accepted+1 || (reusePrefix && (!ready || evaluatePrefix || delivery["stream"] != true)) {
+			return domain.BridgeCommand{}, errors.New("invalid adapter sequence or prefix")
+		}
 	}
 	updated, err := tx.ExecContext(ctx, `UPDATE runs SET status='waiting_for_bridge',stage='follow_up_capture' WHERE id=? AND status='reasoning'`, runID)
 	if err == nil {
 		if n, countErr := updated.RowsAffected(); countErr != nil || n != 1 {
 			return domain.BridgeCommand{}, errors.New("run no longer eligible for follow-up")
 		}
-		if progressive {
+		if progressive && !reusePrefix {
 			// NULL means interrupted or pending. An intentionally empty prefix is
 			// complete at queue time, even if the process stops before the next claim.
 			var result any

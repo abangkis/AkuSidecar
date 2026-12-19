@@ -136,20 +136,7 @@ func (e *Engine) evaluateDelivery(ctx context.Context, run domain.Run, merged do
 		}
 	}
 	result.Items = items
-	delta := merged
-	delta.Snapshots = nil
-	for _, snapshot := range merged.Snapshots {
-		blocks := snapshot.Blocks
-		snapshot.Blocks = nil
-		for _, block := range blocks {
-			if !seen[block.EvidenceKey] {
-				snapshot.Blocks = append(snapshot.Blocks, block)
-			}
-		}
-		if len(snapshot.Blocks) > 0 {
-			delta.Snapshots = append(delta.Snapshots, snapshot)
-		}
-	}
+	delta := deliveryDelta(merged, seen)
 	if len(delta.Snapshots) > 0 {
 		extra, err := e.analyzeCandidates(ctx, run, delta, settings)
 		if err != nil {
@@ -167,4 +154,26 @@ func (e *Engine) evaluateDelivery(ctx context.Context, run domain.Run, merged do
 	merged.Coverage["progressiveDelivery"] = map[string]any{"initialKeys": len(seen), "additionalKeys": len(result.CandidateAssessments) - len(seen)}
 	bindReasoningSourceURLs(merged, &result)
 	return result, validateReasoning(merged, result)
+}
+
+// Keep the first occurrence of each reconciled key in provider input, just
+// like the prompt builder. Preserve all snapshots for final URL binding.
+func deliveryDelta(merged domain.Observation, assessed map[string]bool) domain.Observation {
+	seen := map[string]bool{}
+	delta := merged
+	delta.Snapshots = nil
+	for _, snapshot := range merged.Snapshots {
+		blocks := snapshot.Blocks
+		snapshot.Blocks = nil
+		for _, block := range blocks {
+			if !assessed[block.EvidenceKey] && !seen[block.EvidenceKey] {
+				seen[block.EvidenceKey] = true
+				snapshot.Blocks = append(snapshot.Blocks, block)
+			}
+		}
+		if len(snapshot.Blocks) > 0 {
+			delta.Snapshots = append(delta.Snapshots, snapshot)
+		}
+	}
+	return delta
 }

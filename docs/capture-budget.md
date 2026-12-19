@@ -73,6 +73,36 @@ have no reservation here. Compare the sum of source and shared usage to the
 effective limit separately from the source reserve check. Hard provider
 reservations and adaptive allocation remain outside A and B.
 
+## C — adapter-controlled progressive delivery
+
+The Sidecar receiver supports a sequence of deliveries under one grant.
+The current LinkedIn Bridge still uses its two-command compatibility path.
+The new path is exercised with a local adapter fixture. No production adapter
+changes mode here. Migrating LinkedIn belongs to stage D.
+
+An adapter opts in with `stream: true` on the first v2 frame. Sidecar pins that
+choice in each subsequent `adapterDelivery` and requires matching frames.
+A legacy first frame with no flag retains a final second command. The
+sequence is one-based. On stream follow-ups, `acquisitionRound` mirrors the
+sequence for diagnostics and `maxAcquisitionRounds` is omitted.
+Each continuation requires a fresh command claim under the same grant.
+The next cursor comes from the latest observation. Charge all discoveries
+across the run, including those removed later by continuity filtering.
+Stop on a terminal frame, no additional discovery, missing continuation,
+insufficient budget, expired deadline or refusal by an existing guard.
+
+Only the first eligible prefix is evaluated while capture continues.
+An empty first prefix has an explicit empty checkpoint. Later commands
+reuse that checkpoint. Sidecar evaluates the combined outstanding keys once
+at the end, after reconciliation, ad separation and continuity filtering.
+Repeated keys do not generate new assessments. A failed follow-up preserves
+accepted evidence. Cancellation invalidates the checkpoint and subsequent
+results. A replayed command is rejected without adding another observation.
+A pending or interrupted prefix cannot authorize a further continuation.
+
+Run `go test ./internal/engine -run TestProgressiveStream` for four deliveries,
+overlap, sequence gaps, replay, cancellation, partial failure and exhaustion.
+
 ## Prepared X follow-ups and pacing
 
 For a budgeted prepared X feed run, either local or model planning can request

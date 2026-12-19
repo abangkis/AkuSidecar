@@ -161,7 +161,7 @@ func (s *Store) Observations(ctx context.Context, runID string) ([]domain.Observ
 }
 
 func observationsFrom(ctx context.Context, queryer evidenceQueryer, runID string) ([]domain.Observation, error) {
-	rows, err := queryer.QueryContext(ctx, `SELECT observation_json FROM observations WHERE run_id=? ORDER BY created_at`, runID)
+	rows, err := queryer.QueryContext(ctx, `SELECT observation_json FROM observations WHERE run_id=? ORDER BY created_at,rowid`, runID)
 	if err != nil {
 		return nil, err
 	}

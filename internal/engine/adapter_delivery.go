@@ -13,10 +13,6 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/store"
 )
 
-// Only the existing LinkedIn transport is enabled. Its two-command limit
-// is not a constraint on the shared contract.
-const pilotLastDelivery = 2
-
 func offerDelivery(payload map[string]any, session domain.Session) {
 	start, err := time.Parse(time.RFC3339Nano, session.CreatedAt)
 	if err != nil {
@@ -40,7 +36,7 @@ func acceptDelivery(payload map[string]any, obs domain.Observation) error {
 	}
 	var grant capturebudget.Grant
 	var frame capturebudget.Frame
-	if !decoded || obs.Source != domain.SourceLinkedIn || transport.Seq > pilotLastDelivery ||
+	if !decoded || obs.Source != domain.SourceLinkedIn || (!transport.Stream && transport.Seq > 2) ||
 		!capturebudget.Decode(payload["adapterGrant"], &grant) || !capturebudget.Decode(raw, &frame) {
 		return errors.New("invalid adapter delivery binding")
 	}
@@ -52,28 +48,73 @@ func acceptDelivery(payload map[string]any, obs domain.Observation) error {
 	return nil
 }
 
-func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, first, merged domain.Observation, settings domain.Settings) (bool, error) {
-	var grant capturebudget.Grant
-	var frame capturebudget.Frame
-	if !capturebudget.Decode(first.Coverage["adapterGrant"], &grant) || !capturebudget.Decode(first.Coverage["adapterFrame"], &frame) ||
-		grant.ValidateFrame(string(run.Source), capturebudget.Delivery{Seq: 1}, frame) != nil {
-		return false, errors.New("invalid stored adapter delivery")
+// Validate the durable chain before following its latest frontier. Only the
+// first frame may opt in. A terminal frame cannot have a successor.
+func deliveryHead(source domain.Source, observations []domain.Observation) (capturebudget.Grant, capturebudget.Frame, error) {
+	var g capturebudget.Grant
+	var f capturebudget.Frame
+	for i, o := range observations {
+		var next capturebudget.Grant
+		var frame capturebudget.Frame
+		d := capturebudget.Delivery{Seq: i + 1}
+		if i > 0 {
+			d.UsedMS = *f.Browser
+			d.Stream = f.Stream
+			d.Final = !f.Stream
+		}
+		if o.Source != source || !capturebudget.Decode(o.Coverage["adapterGrant"], &next) ||
+			!capturebudget.Decode(o.Coverage["adapterFrame"], &frame) ||
+			next.ValidateFrame(string(source), d, frame) != nil ||
+			(i > 0 && (f.Stop != "progress" || g.ID != next.ID || next.Deadline != g.Deadline || next.Browser > g.Browser || next.Keys > g.Keys)) {
+			return g, f, errors.New("invalid stored adapter delivery")
+		}
+		g, f = next, frame
 	}
-	used := acquisition.CandidateCount(mergeObservations([]domain.Observation{first}))
-	cursor := acquisition.ContinuationFrom(first)
-	proceed := frame.Stop == "progress" && cursor != nil && used < grant.Keys && *frame.Browser < grant.Browser && time.Now().UnixMilli() < grant.Deadline
+	return g, f, nil
+}
+
+func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, observations []domain.Observation, merged domain.Observation, settings domain.Settings) (bool, error) {
+	grant, frame, err := deliveryHead(run.Source, observations)
+	if err != nil {
+		return false, err
+	}
+	// Compatibility deliveries keep the original two-command receipt.
+	if len(observations) > 1 && !frame.Stream {
+		return false, nil
+	}
+	discovered := mergeObservations(observations)
+	used := acquisition.CandidateCount(discovered)
+	cursor := acquisition.ContinuationFrom(observations[len(observations)-1])
 	eligible := acquisition.CandidateCount(merged)
-	receipt := map[string]any{"mode": "adapter_v2", "initialEligibleKeys": eligible, "decision": "finish", "reason": frame.Stop, "followUpQueued": proceed, "followUpNewCandidates": 0}
+	receipt := map[string]any{"mode": "adapter_v2", "initialEligibleKeys": eligible, "followUpNewCandidates": 0}
+	if len(observations) > 1 {
+		previous, ok := merged.Coverage["acquisitionPlanning"].(map[string]any)
+		if !ok {
+			return false, errors.New("missing adapter planning receipt")
+		}
+		receipt = cloneCoverageMap(previous)
+	}
+	reason := frame.Stop
+	if reason == "progress" {
+		switch {
+		case frame.Stream && used == 0:
+			reason = "no_gain"
+		case frame.Stream && len(observations) > 1 && used <= acquisition.CandidateCount(mergeObservations(observations[:len(observations)-1])):
+			reason = "no_gain"
+		case cursor == nil || used >= grant.Keys || *frame.Browser >= grant.Browser || time.Now().UnixMilli() >= grant.Deadline:
+			reason = "continuation_unavailable"
+		}
+	}
+	proceed := reason == "progress"
+	receipt["decision"], receipt["reason"], receipt["followUpQueued"] = "finish", reason, proceed
 	if proceed {
 		receipt["decision"] = "request_follow_up"
-	} else if frame.Stop == "progress" {
-		receipt["reason"] = "continuation_unavailable"
 	}
 	merged.Coverage["acquisitionPlanning"] = receipt
 	if !proceed {
 		return false, e.store.SetRunCoverageField(ctx, run.ID, "acquisitionPlanning", receipt)
 	}
-	payload, err := e.ownedCapturePayload(run, run.SessionID, settings, 2, cursor, "adapter_progress")
+	payload, err := e.ownedCapturePayload(run, run.SessionID, settings, frame.Seq+1, cursor, "adapter_progress")
 	if err != nil {
 		return false, err
 	}
@@ -81,7 +122,7 @@ func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, first, me
 	// Reobserving a prior native post to establish overlap costs no new slot.
 	prior := []string{}
 	seen := map[string]bool{}
-	for _, snapshot := range first.Snapshots {
+	for _, snapshot := range discovered.Snapshots {
 		for _, block := range snapshot.Blocks {
 			key := block.PlatformID
 			if key == "" {
@@ -93,8 +134,13 @@ func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, first, me
 			}
 		}
 	}
-	payload["adapterDelivery"] = map[string]any{"seq": pilotLastDelivery, "usedMs": *frame.Browser, "usedKeys": used, "final": true, "priorIdentities": prior}
-	return e.queueProgressive(ctx, run, merged, settings, payload, receipt, eligible)
+	transport := map[string]any{"seq": frame.Seq + 1, "usedMs": *frame.Browser, "usedKeys": used, "final": !frame.Stream, "priorIdentities": prior}
+	if frame.Stream {
+		transport["stream"] = true
+		delete(payload, "maxAcquisitionRounds")
+	}
+	payload["adapterDelivery"] = transport
+	return e.queueProgressive(ctx, run, merged, settings, payload, receipt, frame.Seq == 1 && eligible > 0)
 }
 
 func (e *Engine) queuePlannedFollowUp(ctx context.Context, session domain.Session, run domain.Run, merged domain.Observation, settings domain.Settings, payload, receipt map[string]any) (bool, error) {
@@ -110,7 +156,7 @@ func (e *Engine) queuePlannedFollowUp(ctx context.Context, session domain.Sessio
 	} else {
 		eligible := acquisition.CandidateCount(merged)
 		receipt["initialEligibleKeys"] = eligible
-		return e.queueProgressive(ctx, run, merged, settings, payload, receipt, eligible)
+		return e.queueProgressive(ctx, run, merged, settings, payload, receipt, eligible > 0)
 	}
 	receipt["followUpQueued"] = true
 	merged.Coverage["acquisitionPlanning"] = receipt
@@ -123,7 +169,7 @@ func (e *Engine) queuePlannedFollowUp(ctx context.Context, session domain.Sessio
 	return true, nil
 }
 
-func (e *Engine) queueProgressive(ctx context.Context, run domain.Run, merged domain.Observation, settings domain.Settings, payload, receipt map[string]any, eligible int) (bool, error) {
+func (e *Engine) queueProgressive(ctx context.Context, run domain.Run, merged domain.Observation, settings domain.Settings, payload, receipt map[string]any, evaluatePrefix bool) (bool, error) {
 	window, err := e.store.FollowUpWindow(ctx, run.ID, run.Source, e.capturePacingPolicy(), payload)
 	if err != nil {
 		return false, err
@@ -139,15 +185,15 @@ func (e *Engine) queueProgressive(ctx context.Context, run domain.Run, merged do
 	if err = e.store.SetRunCoverageField(ctx, run.ID, "acquisitionPlanning", receipt); err != nil || window.Stop != "" {
 		return false, err
 	}
-	if _, err = e.store.QueueAdapterFollowUp(ctx, run.ID, payload, eligible > 0); err != nil {
+	if _, err = e.store.QueueAdapterFollowUp(ctx, run.ID, payload, evaluatePrefix); err != nil {
 		return false, err
 	}
-	if eligible == 0 {
+	if !evaluatePrefix {
 		return true, nil
 	}
 	// The browser can claim immediately. Keep the existing run worker until
 	// the prefix is durable. A concurrent terminal callback queues one rerun.
-	result, err := e.analyzeCandidates(ctx, run, merged, settings)
+	result, err := e.analyzeCandidates(ctx, run, deliveryDelta(merged, nil), settings)
 	if err == nil {
 		err = e.store.SaveProgressiveEvaluation(ctx, run.ID, result)
 	}
