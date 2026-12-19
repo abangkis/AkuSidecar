@@ -295,7 +295,7 @@ func TestProgressiveDeliveryPrefixStoredBeforeBrowserReturns(t *testing.T) {
 func TestProgressiveDeliveryUnchangedPrefix(t *testing.T) {
 	const old = "7000000000000000001"
 	const fresh = "7000000000000000002"
-	for _, mode := range []string{"fresh", "repeat", "failure", "terminal", "quota"} {
+	for _, mode := range []string{"fresh", "stream", "repeat", "failure", "terminal", "quota"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
 			e, p, previous, seed := deliveryFixture(t, true, false)
@@ -321,7 +321,11 @@ func TestProgressiveDeliveryUnchangedPrefix(t *testing.T) {
 			if mode == "terminal" {
 				stop = "no_gain"
 			}
-			if _, err = e.AcceptObservation(ctx, cmd.ID, runID, frameFixture(cmd, 1, stop, old)); err != nil {
+			frame := frameFixture
+			if mode == "stream" {
+				frame = streamFrame
+			}
+			if _, err = e.AcceptObservation(ctx, cmd.ID, runID, frame(cmd, 1, stop, old)); err != nil {
 				t.Fatal(err)
 			}
 			if !e.WaitForIdle(3*time.Second) || len(p.calls) != 0 {
@@ -351,11 +355,26 @@ func TestProgressiveDeliveryUnchangedPrefix(t *testing.T) {
 				} else if mode == "failure" {
 					_, err = e.FailCommand(ctx, next.ID, runID, domain.Failure{Code: "bridge_failure", Stage: "capture"})
 				} else {
-					ids := []string{old}
-					if mode == "fresh" {
-						ids = append(ids, fresh)
+					o := frame(next, 2, "complete", old)
+					if mode == "fresh" || mode == "stream" {
+						stop := "complete"
+						if mode == "stream" {
+							stop = "progress"
+						}
+						o = frame(next, 2, stop, fresh, old, "7000000000000000003")
+						discloseAd(&o.Snapshots[0].Blocks[2], "linkedin", "Promoted")
 					}
-					_, err = e.AcceptObservation(ctx, next.ID, runID, frameFixture(next, 2, "complete", ids...))
+					_, err = e.AcceptObservation(ctx, next.ID, runID, o)
+					if err == nil && mode == "stream" {
+						if !e.WaitForIdle(3 * time.Second) {
+							t.Fatal("second observation did not settle")
+						}
+						last, claimErr := e.ClaimCommand(ctx, runID, "bridge-test")
+						if claimErr != nil || last == nil {
+							t.Fatal("missing third claim", claimErr)
+						}
+						_, err = e.AcceptObservation(ctx, last.ID, runID, frame(last, 3, "no_gain", fresh, old))
+					}
 				}
 				if err != nil {
 					t.Fatal(err)
@@ -369,7 +388,11 @@ func TestProgressiveDeliveryUnchangedPrefix(t *testing.T) {
 			if mode == "quota" && run.Coverage["adapterAdmissionStop"] != "source_limit" {
 				t.Fatal(run.Coverage["adapterAdmissionStop"])
 			}
-			if mode == "fresh" {
+			if mode == "fresh" || mode == "stream" {
+				ads, adsErr := e.Ads(ctx)
+				if adsErr != nil || len(ads) != 1 || len(done.Items) != 1 {
+					t.Fatalf("organic=%d ads=%d err=%v", len(done.Items), len(ads), adsErr)
+				}
 				if len(p.calls) != 1 {
 					t.Fatal("expected one call")
 				}

@@ -4,21 +4,20 @@
 
 Sidecar owns the batch objective, eligible sources, deadline, resource limits,
 permissions, pacing, cancellation, browser leases and AI spending. The adapter
-owns source extraction, navigation and its progress signal. The migration goal
-is to let each adapter choose how often to continue. The current Bridge pilot
-still caps deliveries at two. A sequence number orders results and carries no
+owns source extraction, navigation and its progress signal. LinkedIn now decides
+whether another delivery is useful under the remaining grant. A sequence number orders results and carries no
 authority to spend more.
 
 | Path | Claim policy in this change | Continuation owner today |
 | --- | --- | --- |
-| Prepared LinkedIn Bridge with v2 enabled | Cumulative grant, deadline and slots, checked at every claim | Adapter reports progress, Sidecar permits one follow-up |
+| Prepared LinkedIn Bridge with v2 enabled | Cumulative grant, deadline and slots, checked at every claim | LinkedIn reports progress at each productive frontier, Sidecar rechecks admission |
 | Prepared X Bridge with progressive evaluation | Existing timeout capped only on the follow-up | Local or model planner in Sidecar |
 | Instagram, Facebook, other legacy paths | Existing behavior, no new grant | Existing source policy |
 
 Visible sessions, targeted actions, Daily workers and recapture do not opt in
 through this change. The same Go contract can be tested for all four sources.
-Only the LinkedIn pilot negotiates frames. No Bridge update, settings change,
-new database table or increased round limit is required.
+Only LinkedIn negotiates frames. The stream requires the paired Sidecar and
+Bridge v176 candidate. No settings change or database migration is required.
 
 ### A — fields on an admitted command and observation
 
@@ -30,7 +29,7 @@ The first two objects are command fields and the last sits in observation covera
 {
   "adapterGrant": {"version":2,"grantId":"g","source":"linkedin","deadlineMs":1700000095000,"browserMs":21000,"maxKeys":8},
   "adapterDelivery": {"seq":1,"usedMs":0,"usedKeys":0,"final":false,"expiresAtMs":1700000021000,"remainingKeys":8},
-  "adapterFrame": {"version":2,"grantId":"g","seq":1,"browserMs":7000,"stop":"progress"}
+  "adapterFrame": {"version":2,"grantId":"g","seq":1,"browserMs":7000,"stop":"progress","stream":true}
 }
 ```
 
@@ -76,9 +75,7 @@ reservations and adaptive allocation remain outside A and B.
 ## C — adapter-controlled progressive delivery
 
 The Sidecar receiver supports a sequence of deliveries under one grant.
-The current LinkedIn Bridge still uses its two-command compatibility path.
-The new path is exercised with a local adapter fixture. No production adapter
-changes mode here. Migrating LinkedIn belongs to stage D.
+The two-command pilot remains the compatibility path for an unflagged frame.
 
 An adapter opts in with `stream: true` on the first v2 frame. Sidecar pins that
 choice in each subsequent `adapterDelivery` and requires matching frames.
@@ -136,7 +133,19 @@ This estimates possible overlap under the old workload. It does not measure
 batch speedup. Compare claim times, progressiveDelivery counts, evaluation
 usage and final item counts on matched runs after activation.
 
-## LinkedIn Bridge pilot
+## D — LinkedIn Bridge stream
+
+On a claimed initial delivery with a live allocation, Bridge v176 opts in.
+Each nonterminal command can advance again only after scrolling, discovering
+new evidence at the last snapshot and saving a usable anchor. The adapter
+checks the remaining slots and time again before sending progress. A repeat
+without gain ends discovery. The sequence orders checkpoints and does not
+extend the grant. The legacy round setting remains an initial opt-in gate.
+
+Only the preceding command supplies anchor positions. Earlier identity
+signatures remain private to the document to recognize overlap across gaps.
+Each checkpoint binds the next sequence. Skips, replays and an unverified
+first snapshot cannot authorize new evidence.
 
 `capture.linkedInProgressiveV2` is enabled in the development config and
 defaults to false when absent. It applies to prepared updates (scheduler and
@@ -183,8 +192,8 @@ type and stop reason without post content. Check `coverage.linkedInContinuation`
 on success and `details.linkedInContinuation` for anchor failures. Existing
 tab ownership and navigation checks still apply.
 
-The compatibility transport carries one observation per command and at most
-two deliveries. The envelope `adapterDelivery` provides the expected sequence,
+The transport carries one observation per command. Only the unflagged
+compatibility path is limited to two deliveries. The envelope `adapterDelivery` provides the expected sequence,
 previous cumulative browser time, used keys and final flag. The adapter sends
 `coverage.adapterFrame` with version, grantId, seq, cumulative browserMs and stop.
 The validated observation supplies evidence and the existing frontier supplies
