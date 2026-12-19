@@ -49,7 +49,7 @@ func admitAdapter(ctx context.Context, tx *sql.Tx, cmd *domain.BridgeCommand, so
 	} else {
 		limits, _ = cmd.Payload["adapterGrant"].(map[string]any)
 		transport, _ = cmd.Payload["adapterDelivery"].(map[string]any)
-		if limits == nil || transport == nil || (source != domain.SourceLinkedIn && source != domain.SourceX) || !capturebudget.Decode(limits, &grant) ||
+		if limits == nil || transport == nil || !domain.SupportsAdapterDelivery(source) || !capturebudget.Decode(limits, &grant) ||
 			!capturebudget.Decode(transport, &req.Delivery) {
 			return "", errors.New("invalid queued adapter envelope")
 		}

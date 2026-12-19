@@ -24,7 +24,7 @@ func offerDelivery(payload map[string]any, session domain.Session, source domain
 }
 
 // Bind the receipt to the durable command. Only the LinkedIn pilot can
-// decline an offer. An X stream must not fall back to a fresh planner grant.
+// decline an offer. A stream must not fall back to a fresh planner grant.
 func acceptDelivery(payload map[string]any, obs domain.Observation) error {
 	delete(obs.Coverage, "adapterGrant")
 	delete(obs.Coverage, "progressiveDelivery")
@@ -37,12 +37,12 @@ func acceptDelivery(payload map[string]any, obs domain.Observation) error {
 	}
 	var grant capturebudget.Grant
 	var frame capturebudget.Frame
-	if !decoded || (obs.Source != domain.SourceLinkedIn && obs.Source != domain.SourceX) || (!transport.Stream && transport.Seq > 2) ||
+	if !decoded || !domain.SupportsAdapterDelivery(obs.Source) || (!transport.Stream && transport.Seq > 2) ||
 		!capturebudget.Decode(payload["adapterGrant"], &grant) || !capturebudget.Decode(raw, &frame) {
 		return errors.New("invalid adapter delivery binding")
 	}
-	if obs.Source == domain.SourceX && !frame.Stream {
-		return errors.New("X requires a streaming adapter frame")
+	if obs.Source != domain.SourceLinkedIn && !frame.Stream {
+		return errors.New("expected a streaming adapter frame")
 	}
 	if err := grant.ValidateFrame(string(obs.Source), transport, frame); err != nil {
 		return err

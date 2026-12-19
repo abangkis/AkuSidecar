@@ -4,7 +4,7 @@
 
 Sidecar owns the batch objective, eligible sources, deadline, resource limits,
 permissions, pacing, cancellation, browser leases and AI spending. The adapter
-owns source extraction, navigation and its progress signal. LinkedIn and X decide
+owns source extraction, navigation and its progress signal. LinkedIn, X and Instagram decide
 whether another delivery is useful under the remaining grant. A sequence number orders results and carries no
 authority to spend more.
 
@@ -13,11 +13,13 @@ authority to spend more.
 | Prepared LinkedIn Bridge with v2 enabled | Cumulative grant, deadline and slots, checked at every claim | LinkedIn reports progress at each productive frontier, Sidecar rechecks admission |
 | Prepared X Bridge with v2 enabled | Cumulative grant, deadline and slots at every claim | X requires a complete, productive frontier and verified overlap on return |
 | Prepared X Bridge with v2 disabled | Existing timeout capped only on the follow-up | Local or model planner in Sidecar |
-| Instagram, Facebook, other legacy paths | Existing behavior, no new grant | Existing source policy |
+| Prepared Instagram Bridge with v2 enabled | Cumulative browser time, slots and deadline | Instagram checks for an unseen mounted post before requesting progress |
+| Instagram with v2 disabled, Facebook, other legacy paths | Existing behavior, no new grant | Existing source policy |
 
 Visible sessions, targeted actions, Daily workers and recapture do not opt in
 through this change. The same Go contract can be tested for all four sources.
-The X stream requires the paired Sidecar and Bridge v177 candidate. No settings change or database migration is required.
+The paired Sidecar and Bridge v178 candidate includes Instagram DOM v9.
+No database migration is required.
 
 ### A — fields on an admitted command and observation
 
@@ -99,6 +101,49 @@ A pending or interrupted prefix cannot authorize a further continuation.
 
 Run `go test ./internal/engine -run TestProgressiveStream` for four deliveries,
 overlap, sequence gaps, replay, cancellation, partial failure and exhaustion.
+
+## F — Prepared Instagram capture and Facebook contract fixtures
+
+The development configuration enables `capture.instagramProgressiveV2`.
+The default is false when absent. With the legacy round setting above one,
+prepared Bridge feeds receive a grant at the first claim. A missing stream
+frame fails validation. The AI acquisition planner is bypassed for this path.
+Candidate evaluation, continuity, ad separation and the separate vision
+queue retain their roles. Drain active work before disabling the flag for
+new sessions. This restores the previous planning path.
+
+Before restoring the feed, Instagram checks the viewport for another mounted,
+identified post below it. A native shortcode seen in an earlier snapshot or
+delivery is not new. Progress requires a complete DOM capture, movement,
+a new final-viewport candidate, a native anchor and an unseen next post.
+The next claim must fit the continuation and scroll settles plus one second.
+An inaccessible anchor ends the continuation without admitting unrelated
+evidence. Bootstrap JSON is terminal, limited to the initial allocation and
+cannot replace a DOM continuation. Late hydration can hide an unseen post
+at decision time. Check missed relevant posts in live comparisons.
+
+### Planning evidence and limits
+
+The local development ledger contained 109 Instagram runs with a batch
+budget receipt from 2026-12-17 01:51 through 2026-12-19 10:07 UTC
+(108 completed, one failed). The 33 acquisition planning calls used
+686,562 input plus output tokens and 177.168 aggregate invocation seconds.
+All 13 stops had no movement. All 20 requests had a complete capture and
+a productive final viewport. Those continuations consumed 85.535 browser
+seconds. One added a candidate, which was not selected.
+
+Replaying the recorded observations with the protected profile and measured
+claim durations reproduced all 13 stops. For the other 20, the decision
+depended on the unseen-post check. Historical observations do not retain
+offscreen DOM identities. These totals are historical costs, not measured
+savings. Compare actual v178 grants, stops, additional selections, time and
+tokens with v177. Reconsider model planning if deterministic stops miss
+valuable posts and the model can recover them within budget.
+
+Facebook remains outside live delivery. The offline contract fixture
+checks an initial allocation, cumulative time, overlap, replay rejection,
+terminal no-gain and key exhaustion. A separate engine test rejects live
+Facebook frames. No Facebook browser or account is required.
 
 ## E — Prepared X stream and pacing
 
@@ -200,7 +245,7 @@ charges settled claim intervals including failures and distinct observed
 keys per source. Queued work spends elapsed time only. Active browser claims
 prevent dispatch. The allowance cannot exceed 45 seconds and 12 keys across
 the measured batch, the original grant remainder or the remaining 95-second
-batch window. Other adapters do not yet enforce their own grants.
+batch window. These bounds apply to negotiated streams.
 
 Admission checks recorded model usage against the smaller of the starting
 daily allowance, automatic allowance and 100k token ceiling, protecting up

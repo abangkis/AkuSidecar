@@ -18,11 +18,14 @@ type FollowUpWindow struct {
 // or the configured settle sequence plus one second for dispatch and extraction.
 // LinkedIn v2 owns its adaptive recovery and can return a partial frame.
 func minimumFollowUpMS(source domain.Source, payload map[string]any) int64 {
-	if source != domain.SourceX {
+	if source != domain.SourceX && source != domain.SourceInstagram {
 		return 1000
 	}
 	cursor, _ := payload["continuation"].(map[string]any)
 	settles := integerValue(cursor["settleMs"]) + integerValue(payload["scrolls"])*integerValue(payload["scrollSettleMs"])
+	if source == domain.SourceInstagram {
+		return 1000 + int64(settles)
+	}
 	return max(int64(5000), 1000+int64(settles))
 }
 

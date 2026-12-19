@@ -39,6 +39,45 @@ func TestAdapterContractAcrossSources(t *testing.T) {
 	}
 }
 
+// Exercise the prospective Facebook wire contract without a browser,
+// source registration or an enabled capture route.
+func TestFacebookAdapterStreamFixture(t *testing.T) {
+	b := sample()
+	b.Sources = []string{"facebook", "peer"}
+	g := Offer("fb", "facebook", b.Start)
+	first, err := b.Claim(ClaimRequest{Source: g.Source, Grant: &g, Delivery: Delivery{Seq: 1}}, b.Start)
+	if err != nil || first.Reason != "fits" {
+		t.Fatal(first, err)
+	}
+	g.Browser, g.Keys = first.GrantMS, first.GrantKeys
+	var frame Frame
+	if err := json.Unmarshal([]byte(`{"version":2,"grantId":"fb","seq":1,"stream":true,"browserMs":3000,"stop":"progress"}`), &frame); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.ValidateFrame(g.Source, Delivery{Seq: 1}, frame); err != nil {
+		t.Fatal(err)
+	}
+	b.Commands = []Command{b.cmd(g.Source, 0, 3, "post-a", "post-a")}
+	next := Delivery{Seq: 2, Stream: true, UsedMS: *frame.Browser, UsedKeys: 1}
+	req := ClaimRequest{Source: g.Source, Grant: &g, Delivery: next}
+	second, err := b.Claim(req, b.Start.Add(5*time.Second))
+	if err != nil || second.Reason != "fits" || second.GrantKeys != g.Keys-1 || second.GrantMS != g.Browser-3000 {
+		t.Fatal(second, err)
+	}
+	if g.ValidateFrame(g.Source, next, frame) == nil {
+		t.Fatal("replay accepted")
+	}
+	frame.Seq, frame.Stop = 2, "no_gain"
+	*frame.Browser = 4500
+	if err := g.ValidateFrame(g.Source, next, frame); err != nil {
+		t.Fatal(err)
+	}
+	req.Delivery.UsedKeys = g.Keys
+	if d, err := b.Claim(req, b.Start.Add(6*time.Second)); err != nil || d.Reason != "key_limit" {
+		t.Fatal(d, err)
+	}
+}
+
 func TestAdapterClaimSettlement(t *testing.T) {
 	b := sample()
 	b.Commands = []Command{b.cmd("li", 0, 7, "a", "a"), b.cmd("x", 8, 12, "a")}

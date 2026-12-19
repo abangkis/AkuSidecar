@@ -18,9 +18,15 @@ import (
 
 type deliveryProbe struct {
 	reasoning.Deterministic
+	plans   int
 	calls   chan []string
 	release chan struct{}
 	fail    bool
+}
+
+func (p *deliveryProbe) Plan(ctx context.Context, run domain.Run, obs domain.Observation, k []domain.ReasonedItem) (reasoning.AcquisitionPlan, domain.ReasoningTelemetry, error) {
+	p.plans++
+	return p.Deterministic.Plan(ctx, run, obs, k)
 }
 
 func (p *deliveryProbe) Analyze(ctx context.Context, run domain.Run, obs domain.Observation, k []domain.ReasonedItem) (domain.ReasoningResult, domain.ReasoningTelemetry, error) {
@@ -64,7 +70,10 @@ func sourceDeliveryFixture(t *testing.T, source domain.Source, enabled, fail boo
 	if _, err = state.CompleteOnboarding(ctx, settings.ActiveSources); err != nil {
 		t.Fatal(err)
 	}
-	e := New(state, p, config.Config{Capture: config.CaptureConfig{MaxAcquisitionRounds: 2, LinkedInProgressiveV2: enabled, XProgressiveV2: enabled, Behavior: behavior}}, log.New(io.Discard, "", 0))
+	e := New(state, p, config.Config{Capture: config.CaptureConfig{
+		MaxAcquisitionRounds: 2, LinkedInProgressiveV2: enabled, XProgressiveV2: enabled,
+		InstagramProgressiveV2: enabled, Behavior: behavior,
+	}}, log.New(io.Discard, "", 0))
 	t.Cleanup(func() {
 		e.Shutdown()
 		if !e.WaitForIdle(3 * time.Second) {

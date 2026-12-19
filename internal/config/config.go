@@ -405,18 +405,19 @@ func (p ProviderConfig) Validate(name string) error {
 }
 
 type CaptureConfig struct {
-	InstagramMode         string                `json:"instagramMode,omitempty"`
-	InstagramTrial        bool                  `json:"instagramTrial,omitempty"`
-	XMode                 string                `json:"xMode,omitempty"`
-	XReaderProfile        string                `json:"xReaderProfile,omitempty"`
-	XReaderSource         string                `json:"xReaderSource,omitempty"`
-	Behavior              CaptureBehaviorConfig `json:"behavior,omitempty"`
-	Profile               string                `json:"profile"`
-	Visibility            string                `json:"visibility"`
-	OpenMissingSource     bool                  `json:"openMissingSource"`
-	LinkedInProgressiveV2 bool                  `json:"linkedInProgressiveV2,omitempty"`
-	XProgressiveV2        bool                  `json:"xProgressiveV2,omitempty"`
-	MaxAcquisitionRounds  int                   `json:"maxAcquisitionRounds"`
+	InstagramMode          string                `json:"instagramMode,omitempty"`
+	InstagramTrial         bool                  `json:"instagramTrial,omitempty"`
+	XMode                  string                `json:"xMode,omitempty"`
+	XReaderProfile         string                `json:"xReaderProfile,omitempty"`
+	XReaderSource          string                `json:"xReaderSource,omitempty"`
+	Behavior               CaptureBehaviorConfig `json:"behavior,omitempty"`
+	Profile                string                `json:"profile"`
+	Visibility             string                `json:"visibility"`
+	OpenMissingSource      bool                  `json:"openMissingSource"`
+	LinkedInProgressiveV2  bool                  `json:"linkedInProgressiveV2,omitempty"`
+	XProgressiveV2         bool                  `json:"xProgressiveV2,omitempty"`
+	InstagramProgressiveV2 bool                  `json:"instagramProgressiveV2,omitempty"`
+	MaxAcquisitionRounds   int                   `json:"maxAcquisitionRounds"`
 }
 
 type PreferenceConfig struct {

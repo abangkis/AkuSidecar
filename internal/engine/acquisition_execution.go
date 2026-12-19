@@ -13,7 +13,7 @@ import (
 )
 
 func hasAdapterDelivery(run domain.Run, observations []domain.Observation) bool {
-	return (run.Source == domain.SourceLinkedIn || run.Source == domain.SourceX) &&
+	return domain.SupportsAdapterDelivery(run.Source) &&
 		len(observations) > 0 && observations[0].Coverage["adapterFrame"] != nil
 }
 

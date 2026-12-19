@@ -163,6 +163,7 @@
     "maxAcquisitionRounds": 2,
     "linkedInProgressiveV2": true,
     "xProgressiveV2": true,
+    "instagramProgressiveV2": true,
     "behavior": {
       "enabled": true,
       "minCaptureIntervalMs": 8000,
