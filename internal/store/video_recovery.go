@@ -191,8 +191,17 @@ func completeVideoTarget(ctx context.Context, tx *sql.Tx, job domain.MediaRecapt
 	target, _ := payloadVideoTarget(job.Payload)
 	slot, valid := storedVideoSlot(job.TimelineID, job.Source, b, target)
 	stream, reason := "", "stale_target"
+	var routeInfo map[string]any
 	if valid {
-		stream, reason = replacementStream(job, target, slot, observation)
+		var rejection string
+		if job.Source == domain.SourceInstagram {
+			routeInfo, rejection = inspectInstagramRoutes(slot, observation)
+		}
+		if rejection != "" {
+			reason = rejection
+		} else {
+			stream, reason = replacementStream(job, target, slot, observation)
+		}
 	}
 	now := domain.Now()
 	job.Outcome = "unavailable"
@@ -219,7 +228,11 @@ func completeVideoTarget(ctx context.Context, tx *sql.Tx, job domain.MediaRecapt
 			return domain.MediaRecapture{}, err
 		}
 	}
-	job.Payload["assetResult"] = map[string]any{"assetRef": target.AssetRef, "generation": target.Generation, "outcome": job.Outcome, "reason": reason}
+	resultInfo := map[string]any{"assetRef": target.AssetRef, "generation": target.Generation, "outcome": job.Outcome, "reason": reason}
+	if routeInfo != nil {
+		resultInfo["instagramRoute"] = routeInfo
+	}
+	job.Payload["assetResult"] = resultInfo
 	payload, err := json.Marshal(job.Payload)
 	if err != nil {
 		return domain.MediaRecapture{}, err

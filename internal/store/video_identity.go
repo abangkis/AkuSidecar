@@ -128,6 +128,9 @@ func projectVideoMedia(item domain.TimelineItem, role string, b domain.Block, ow
 		}
 		ref := videoRef(item.ID, item.Source, role, scope, asset)
 		identity := map[string]any{"version": 1, "assetRef": ref, "role": role, "strength": strength}
+		if item.Source == domain.SourceInstagram {
+			identity["routeSource"] = instagramRouteSource(b)
+		}
 		if domain.SupportsPlaybackErrorRecapture(item.Source) {
 			identity["recoveryVersion"] = 1
 			identity["generation"] = videoGeneration(raw)

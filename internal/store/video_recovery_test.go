@@ -7,11 +7,9 @@ import (
 	"testing"
 )
 
-func TestVideoTargetRecovery(t *testing.T) {
+func seedRouteVideo(t *testing.T, b domain.Block) (*Store, domain.Observation, func(string, ...any), func() domain.Block, func(int) domain.VideoTarget) {
+	t.Helper()
 	ctx := context.Background()
-	b := igAssetBlock("p", "45", "46")
-	b.Text = "original"
-	b.Media[0]["playbackUrl"] = "https://s.fbcdn.net/A.mp4"
 	s := openTestStore(t)
 	settings, err := s.GetSettings(ctx)
 	if err != nil {
@@ -49,6 +47,101 @@ func TestVideoTargetRecovery(t *testing.T) {
 		identity := read().Media[i]["videoIdentity"].(map[string]any)
 		return domain.VideoTarget{AssetRef: identity["assetRef"].(string), Generation: identity["generation"].(int64), CandidateRef: stringValue(identity, "candidateRef")}
 	}
+
+	return s, obs, exec, read, targetFor
+}
+
+func TestVideoInstagramRouteProof(t *testing.T) {
+	for _, pair := range [][2]string{{"p", "reel"}, {"reel", "p"}} {
+		for _, tc := range []struct{ name, want string }{
+			{"bound", "replacement"}, {"poster", "replacement"}, {"legacy", "alias_unproven"}, {"missing", "alias_unproven"},
+			{"account", "owner_conflict"}, {"parent", "owner_conflict"}, {"child", "asset_mismatch"}, {"platform", "route_conflict"},
+			{"mixed", "owner_conflict"}, {"case", "target_mismatch"}, {"foreign", "target_mismatch"}, {"tv", "target_mismatch"},
+		} {
+			t.Run(pair[0]+"_to_"+pair[1]+"/"+tc.name, func(t *testing.T) {
+				ctx := context.Background()
+				b := igAssetBlock(pair[0], "45")
+				b.Presentation = map[string]any{"permalinkSource": "native_post_anchor"}
+				next := igAssetBlock(pair[1], "45")
+				next.Presentation = map[string]any{"permalinkSource": "instagram_structured_feed_json", "instagramRouteSource": "product_type"}
+				reason := domain.MediaRecapturePlaybackError
+				switch tc.name {
+				case "poster":
+					reason = domain.MediaRecaptureUnresolvedVideo
+					b.Media[0]["playbackMode"] = "native"
+					delete(b.Media[0], "playbackUrl")
+				case "legacy":
+					delete(b.Media[0], "videoBinding")
+				case "missing":
+					delete(next.Media[0], "videoBinding")
+				case "account":
+					next.Media[0]["videoBinding"] = "ig1:Ab_C:456:12345678901234567890:45"
+				case "parent":
+					next.Media[0]["videoBinding"] = "ig1:Ab_C:123:999:45"
+				case "child":
+					next.Media[0]["videoBinding"] = "ig1:Ab_C:123:12345678901234567890:46"
+				case "platform":
+					next.PlatformID = b.PlatformID
+				case "case":
+					next.Permalink = "https://www.instagram.com/" + pair[1] + "/ab_C/"
+				case "foreign":
+					next.Permalink = "https://example.org/" + pair[1] + "/Ab_C/"
+				case "tv":
+					next = igAssetBlock("tv", "45")
+				}
+				s, obs, _, read, targetFor := seedRouteVideo(t, b)
+				target := targetFor(0)
+				job, err := s.CreateTargetedMediaRecapture(ctx, "card", domain.MediaRecaptureBackground, reason, nil, nil, &target)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err = s.ClaimMediaRecapture(ctx, job.ID, "fixture"); err != nil {
+					t.Fatal(err)
+				}
+				next.Media[0]["playbackUrl"] = "https://s.fbcdn.net/replaced.mp4"
+				obs.Snapshots[0].Blocks = []domain.Block{next}
+				if tc.name == "mixed" {
+					conflict := igAssetBlock(pair[1], "45")
+					conflict.Media[0]["videoBinding"] = "ig1:Ab_C:999:12345678901234567890:45"
+					obs.Snapshots = append(obs.Snapshots, domain.Snapshot{Blocks: []domain.Block{conflict}})
+				}
+				if _, err = s.CompleteMediaRecapture(ctx, job.ID, obs); err != nil {
+					t.Fatal(err)
+				}
+				done, err := s.MediaRecapture(ctx, job.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				result := done.Payload["assetResult"].(map[string]any)
+				info := result["instagramRoute"].(map[string]any)
+				if result["reason"] != tc.want || info["savedRoute"] != pair[0] || info["savedSource"] != "dom_anchor" {
+					t.Fatalf("unexpected result %v", result)
+				}
+				after := read()
+				if after.Permalink != b.Permalink || after.PlatformID != b.PlatformID || targetFor(0).AssetRef != target.AssetRef {
+					t.Fatal("owner changed")
+				}
+				if tc.want == "replacement" {
+					if done.Outcome != "recovered" || targetFor(0).Generation != 2 || after.Media[0]["playbackUrl"] != next.Media[0]["playbackUrl"] || info["observedSource"] != "product_type" || info["observedRoute"] != pair[1] {
+						t.Fatal("replacement not verified")
+					}
+				} else {
+					var writes int
+					if err = s.db.QueryRow("SELECT count(*) FROM timeline_evidence_overrides").Scan(&writes); err != nil || writes != 0 || targetFor(0) != target || done.Outcome != "unavailable" {
+						t.Fatal("unsafe write", err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestVideoTargetRecovery(t *testing.T) {
+	ctx := context.Background()
+	b := igAssetBlock("p", "45", "46")
+	b.Text = "original"
+	b.Media[0]["playbackUrl"] = "https://s.fbcdn.net/A.mp4"
+	s, obs, exec, read, targetFor := seedRouteVideo(t, b)
 	a, target := targetFor(0), targetFor(1)
 	enqueue := func(v domain.VideoTarget) (domain.MediaRecapture, error) {
 		return s.CreateTargetedMediaRecapture(ctx, "card", domain.MediaRecaptureBackground, domain.MediaRecapturePlaybackError, nil, nil, &v)
