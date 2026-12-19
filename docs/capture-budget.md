@@ -1,5 +1,27 @@
 # Capture budget and adapter contract
 
+## Prepared batch AI deadline
+
+The synchronous planner, candidate evaluations (including progressive
+deliveries) and semantic resolver share a cutoff 5 seconds before the
+95-second batch target. Queueing and provider execution use the same
+remaining interval, measured from the persisted session creation time.
+Resuming a batch cannot renew the allowance. Earlier caller cancellation
+and provider timeouts still apply.
+
+The reserve leaves time for local composition and persistence. It is a
+target, since capture, cancellation cleanup and local writes can also take
+time. A provider must honor context cancellation. Visible updates, background
+work after finalization and the global provider timeout are unchanged.
+
+An expired evaluation with no usable result fails that source. If only the
+delta expires, keep the validated prefix and report deferred keys in
+`progressiveDelivery`. Never record assessments for skipped keys. An
+expired semantic resolver uses the local path before invocation or records
+a failed invocation if already running. Timeline composition keeps its
+original context. Look for `batch_ai_deadline` in the run failure, progressive
+receipt or semantic trigger reason. This cutoff does not reserve tokens.
+
 ## A and B — shared host contract and allocation
 
 Sidecar owns the batch objective, eligible sources, deadline, resource limits,

@@ -77,7 +77,7 @@ func (e *Engine) startNextLocked(ctx context.Context, sessionID string) (*domain
 				return nil, nil
 			}
 		}
-		return nil, e.finalizeSessionLocked(ctx, sessionID)
+		return nil, e.finalizeSessionLocked(ctx, session)
 	}
 	if e.dailySourceReady(run.Source) {
 		driver, ok := hybridDriverForRun(session, run.Source)

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
@@ -59,6 +60,10 @@ func providerFailureDetails(failure reasoning.ProviderFailure) map[string]any {
 func (e *Engine) failRunAfterProcessError(ctx context.Context, runID string, processErr error) error {
 	usageLimit := reasoning.IsUsageLimitError(processErr)
 	failure := domain.Failure{Code: "reasoning_failed", Stage: "reasoning", Message: boundedFailureMessage(processErr), Retryable: true}
+	if errors.Is(processErr, errBatchAITime) {
+		failure.Code = "batch_ai_deadline"
+		failure.Retryable = false
+	}
 	if providerFailure, ok := reasoning.ProviderFailureFrom(processErr); ok {
 		failure.Details = providerFailureDetails(providerFailure)
 		if !providerFailure.RetryTransient {

@@ -37,17 +37,23 @@ func (e *Engine) SetResolver(resolver Resolver) {
 }
 
 func (e *Engine) ProcessSession(ctx context.Context, sessionID string, settings domain.Settings) (domain.EventResolutionSummary, error) {
-	return e.processSession(ctx, sessionID, settings, false)
+	return e.ProcessSessionWithResolverDeadline(ctx, sessionID, settings, time.Time{})
+}
+
+// ProcessSessionWithResolverDeadline limits only model work. Local indexing
+// and error receipts still use the caller's original cancellation scope.
+func (e *Engine) ProcessSessionWithResolverDeadline(ctx context.Context, sessionID string, settings domain.Settings, deadline time.Time) (domain.EventResolutionSummary, error) {
+	return e.processSession(ctx, sessionID, settings, false, deadline)
 }
 
 // ProcessOnboardingSession establishes the local event index needed by later
 // checks without spending a model turn comparing a brand-new calibration
 // sample against itself. Exact native replay constraints still apply.
 func (e *Engine) ProcessOnboardingSession(ctx context.Context, sessionID string, settings domain.Settings) (domain.EventResolutionSummary, error) {
-	return e.processSession(ctx, sessionID, settings, true)
+	return e.processSession(ctx, sessionID, settings, true, time.Time{})
 }
 
-func (e *Engine) processSession(ctx context.Context, sessionID string, settings domain.Settings, onboardingFastPath bool) (domain.EventResolutionSummary, error) {
+func (e *Engine) processSession(ctx context.Context, sessionID string, settings domain.Settings, onboardingFastPath bool, deadline time.Time) (domain.EventResolutionSummary, error) {
 	if settings.SemanticEventMode == "show_all" {
 		return domain.EventResolutionSummary{SessionID: sessionID, Status: "bypassed", Provider: "disabled", TriggerReason: "engine_disabled", CreatedAt: domain.Now()}, nil
 	}
@@ -120,23 +126,42 @@ func (e *Engine) processSession(ctx context.Context, sessionID string, settings 
 		summary.TriggerReason = "exact_source_replays"
 	}
 	if e.resolver != nil && shouldResolve && len(resolverCandidates) > 0 {
-		summary.ResolverInvoked = true
-		model := e.modelForProfile(settings.ReasoningSemanticProfile)
-		summary.Provider, summary.Model, summary.Effort = e.resolver.Name(), model.Model, model.Effort
-		resolution, summary.Usage, summary.DurationMS, err = e.resolve(ctx, resolverCandidates, shortlist, settings.ReasoningSemanticProfile)
-		summary.CallerLatencyMS = summary.Usage.CallerLatencyMS
-		summary.QueueWaitMS = summary.Usage.QueueWaitMS
-		summary.ProviderExecutionMS = summary.Usage.ProviderExecutionMS
-		summary.ResponseTotalMS = summary.Usage.ResponseTotalMS
-		if summary.CallerLatencyMS == 0 {
-			summary.CallerLatencyMS = summary.DurationMS
+		resolveCtx := ctx
+		if !deadline.IsZero() {
+			var cancel context.CancelFunc
+			resolveCtx, cancel = context.WithDeadline(ctx, deadline)
+			defer cancel()
 		}
-		applyReceiptMetadata(&summary)
-		if err != nil {
-			summary.Status = "failed"
-			summary.Error = &domain.Failure{Code: "semantic_resolution_failed", Stage: "semantic_event_resolution", Message: err.Error(), Retryable: true}
-			_ = e.store.SaveEventResolutionSummary(context.Background(), summary)
+		if err := ctx.Err(); err != nil {
 			return summary, err
+		}
+		if resolveCtx.Err() != nil {
+			summary.TriggerReason = "batch_ai_deadline"
+		} else {
+			summary.ResolverInvoked = true
+			model := e.modelForProfile(settings.ReasoningSemanticProfile)
+			summary.Provider, summary.Model, summary.Effort = e.resolver.Name(), model.Model, model.Effort
+			resolution, summary.Usage, summary.DurationMS, err = e.resolve(resolveCtx, resolverCandidates, shortlist, settings.ReasoningSemanticProfile)
+			if errors.Is(resolveCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+				summary.TriggerReason = "batch_ai_deadline"
+				if err == nil {
+					err = context.DeadlineExceeded
+				}
+			}
+			summary.CallerLatencyMS = summary.Usage.CallerLatencyMS
+			summary.QueueWaitMS = summary.Usage.QueueWaitMS
+			summary.ProviderExecutionMS = summary.Usage.ProviderExecutionMS
+			summary.ResponseTotalMS = summary.Usage.ResponseTotalMS
+			if summary.CallerLatencyMS == 0 {
+				summary.CallerLatencyMS = summary.DurationMS
+			}
+			applyReceiptMetadata(&summary)
+			if err != nil {
+				summary.Status = "failed"
+				summary.Error = &domain.Failure{Code: "semantic_resolution_failed", Stage: "semantic_event_resolution", Message: err.Error(), Retryable: true}
+				_ = e.store.SaveEventResolutionSummary(context.Background(), summary)
+				return summary, err
+			}
 		}
 	}
 

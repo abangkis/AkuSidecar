@@ -10,7 +10,8 @@ import (
 
 // finalizeSessionLocked runs finalization after every run is terminal.
 // The caller holds e.schedule; capture-lease cleanup remains with startNextLocked.
-func (e *Engine) finalizeSessionLocked(ctx context.Context, sessionID string) error {
+func (e *Engine) finalizeSessionLocked(ctx context.Context, session domain.Session) error {
+	sessionID := session.ID
 	settings, settingsErr := e.store.GetSettings(ctx)
 	if settingsErr != nil {
 		return settingsErr
@@ -28,7 +29,7 @@ func (e *Engine) finalizeSessionLocked(ctx context.Context, sessionID string) er
 		if onboardingFastPath {
 			_, eventErr = e.events.ProcessOnboardingSession(ctx, sessionID, settings)
 		} else {
-			_, eventErr = e.events.ProcessSession(ctx, sessionID, settings)
+			_, eventErr = e.events.ProcessSessionWithResolverDeadline(ctx, sessionID, settings, e.batchAIDeadline(session))
 		}
 		if eventErr != nil {
 			operational.Problem(e.logger, "session_finalization", "semantic_resolution", "degraded", eventErr, sessionID)

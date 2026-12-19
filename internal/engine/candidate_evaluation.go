@@ -2,9 +2,11 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/reasoning"
 	"github.com/abangkis/AkuSidecar/internal/selection"
 )
 
@@ -67,9 +69,22 @@ func (e *Engine) analyzeCandidates(ctx context.Context, run domain.Run, merged d
 	if err != nil {
 		return domain.ReasoningResult{}, err
 	}
-	result, telemetry, err := e.analyzeWithProfile(ctx, run, merged, knowledge, settings.ReasoningEvaluationProfile)
+	session, err := e.store.GetSessionSummary(ctx, run.SessionID)
+	if err != nil {
+		return domain.ReasoningResult{}, err
+	}
+	aiCtx, cancel := e.batchAIContext(ctx, session)
+	defer cancel()
+	if cause := context.Cause(aiCtx); cause != nil {
+		return domain.ReasoningResult{}, cause
+	}
+	result, telemetry, err := e.analyzeWithProfile(aiCtx, run, merged, knowledge, settings.ReasoningEvaluationProfile)
+	cause := context.Cause(aiCtx)
 	_ = e.store.SaveTelemetry(context.Background(), telemetry)
 	_ = e.store.SaveRunStageTiming(context.Background(), runID, "evaluated", time.Duration(telemetry.DurationMS)*time.Millisecond)
+	if cause == errBatchAITime && !reasoning.IsUsageLimitError(err) {
+		return domain.ReasoningResult{}, errBatchAITime
+	}
 	if err != nil {
 		return domain.ReasoningResult{}, err
 	}
@@ -139,6 +154,21 @@ func (e *Engine) evaluateDelivery(ctx context.Context, run domain.Run, merged do
 	delta := deliveryDelta(merged, seen)
 	if len(delta.Snapshots) > 0 {
 		extra, err := e.analyzeCandidates(ctx, run, delta, settings)
+		if errors.Is(err, errBatchAITime) && ctx.Err() == nil && len(seen) > 0 {
+			// Validate only the saved prefix. Unassessed keys stay eligible
+			// for a later batch and must not acquire synthetic assessments.
+			deferred := make(map[string]bool)
+			for key := range eligible {
+				if !seen[key] {
+					deferred[key] = true
+				}
+			}
+			prefix := deliveryDelta(merged, deferred)
+			result.DeferredByBudget += len(deferred)
+			merged.Coverage["progressiveDelivery"] = map[string]any{"initialKeys": len(seen), "additionalKeys": 0, "deferredKeys": len(deferred), "reason": "batch_ai_deadline"}
+			bindReasoningSourceURLs(prefix, &result)
+			return result, validateReasoning(prefix, result)
+		}
 		if err != nil {
 			return result, err
 		}

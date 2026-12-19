@@ -69,8 +69,17 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 			if err := e.store.SetRunPipelineStage(ctx, runID, "acquisition_planning"); err != nil {
 				return false, err
 			}
-			plan, telemetry, planErr := e.planWithProfile(ctx, run, merged, nil, settings.ReasoningAcquisitionProfile)
+			aiCtx, cancel := e.batchAIContext(ctx, session)
+			defer cancel()
+			if cause := context.Cause(aiCtx); cause != nil {
+				return false, cause
+			}
+			plan, telemetry, planErr := e.planWithProfile(aiCtx, run, merged, nil, settings.ReasoningAcquisitionProfile)
+			expired := context.Cause(aiCtx) == errBatchAITime
 			_ = e.store.SaveTelemetry(context.Background(), telemetry)
+			if expired && !reasoning.IsUsageLimitError(planErr) {
+				return false, errBatchAITime
+			}
 			e.startPlanningShadow(ctx, run, merged, telemetry.Provider, plan, planErr)
 			var failureCode string
 			if planErr != nil {

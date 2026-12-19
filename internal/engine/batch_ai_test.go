@@ -1,0 +1,173 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/abangkis/AkuSidecar/internal/config"
+	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/eventengine"
+)
+
+func timedBatch(t *testing.T) (*Engine, *deliveryProbe, *deliveryClock, domain.Session, *domain.BridgeCommand) {
+	t.Helper()
+	clock := &deliveryClock{}
+	e, p, s, cmd := sourceDeliveryFixture(t, domain.SourceLinkedIn, true, false, config.CaptureBehaviorConfig{}, clock)
+	return e, p, clock, s, cmd
+}
+
+func TestBatchAIContext(t *testing.T) {
+	e, _, clock, s, _ := timedBatch(t)
+	clock.offset.Store(int64(60 * time.Second))
+	parent, stop := context.WithCancel(context.Background())
+	ctx, cancel := e.batchAIContext(parent, s)
+	defer cancel()
+	d, ok := ctx.Deadline()
+	if !ok || time.Until(d) > 30*time.Second || time.Until(d) < 27*time.Second {
+		t.Fatalf("remaining %v", time.Until(d))
+	}
+	stop()
+	if !errors.Is(context.Cause(ctx), context.Canceled) {
+		t.Fatal(context.Cause(ctx))
+	}
+	clock.offset.Store(int64(91 * time.Second))
+	expired, release := e.batchAIContext(context.Background(), s)
+	defer release()
+	if !errors.Is(context.Cause(expired), errBatchAITime) {
+		t.Fatal("restart renewed budget")
+	}
+	s.Delivery = domain.UpdateDeliveryVisible
+	if !e.batchAIDeadline(s).IsZero() {
+		t.Fatal("visible capture was limited")
+	}
+}
+
+func TestBatchAIDeltaTimeoutKeepsPrefix(t *testing.T) {
+	ctx := context.Background()
+	e, _, clock, s, cmd := timedBatch(t)
+	const first = "7000000000000000001"
+	f := sameLaunchFixtures()[0]
+	f.source, f.evidenceKey = domain.SourceLinkedIn, "linkedin:"+first
+	provider := semanticAcceptanceProvider{fixtures: map[string]semanticAcceptanceFixture{f.evidenceKey: f}}
+	e.provider = &candidateEvaluationProvider{analyze: func(ctx context.Context, r domain.Run, o domain.Observation, k []domain.ReasonedItem) (domain.ReasoningResult, domain.ReasoningTelemetry, error) {
+		result, telemetry, err := provider.Analyze(ctx, r, o, k)
+		// A missing usage counter would block the next browser claim.
+		telemetry.InputTokens, telemetry.OutputTokens = new(int64), new(int64)
+		return result, telemetry, err
+	}}
+	if _, err := e.AcceptObservation(ctx, cmd.ID, cmd.RunID, streamFrame(cmd, 1, "progress", first)); err != nil {
+		t.Fatal(err)
+	}
+	if !e.WaitForIdle(3 * time.Second) {
+		t.Fatal("prefix not saved")
+	}
+	next, err := e.ClaimCommand(ctx, cmd.RunID, "bridge-test")
+	if err != nil || next == nil {
+		t.Fatal("missing continuation", err)
+	}
+	clock.offset.Store(int64(91 * time.Second))
+	if _, err = e.AcceptObservation(ctx, next.ID, cmd.RunID, streamFrame(next, 2, "complete", first, "7000000000000000002")); err != nil {
+		t.Fatal(err)
+	}
+	done := waitSession(t, e, s.ID, func(s domain.Session) bool { return s.Status != "running" })
+	receipt, _ := done.Runs[0].Coverage["progressiveDelivery"].(map[string]any)
+	if done.Runs[0].Status != "completed" || len(done.Items) != 1 || done.Items[0].EvidenceKey != f.evidenceKey || receipt["deferredKeys"] != float64(1) || receipt["reason"] != "batch_ai_deadline" {
+		t.Fatalf("run=%s error=%v receipt=%v items=%d", done.Runs[0].Status, done.Runs[0].Error, receipt, len(done.Items))
+	}
+}
+
+func TestBatchAIQueueTimeoutReleasesWorker(t *testing.T) {
+	ctx := context.Background()
+	e, p, clock, s, cmd := timedBatch(t)
+	// The probe waits for an unavailable provider slot until ctx.Done().
+	clock.offset.Store(int64(89 * time.Second))
+	if _, err := e.AcceptObservation(ctx, cmd.ID, cmd.RunID, streamFrame(cmd, 1, "complete", "7000000000000000001")); err != nil {
+		t.Fatal(err)
+	}
+	if !e.WaitForIdle(3 * time.Second) {
+		t.Fatal("queue did not drain")
+	}
+	run, err := e.store.GetRun(ctx, s.Runs[0].ID)
+	if err != nil || len(p.calls) != 1 || run.Error == nil || run.Error.Code != "batch_ai_deadline" {
+		t.Fatalf("error=%v failure=%v calls=%d", err, run.Error, len(p.calls))
+	}
+	close(p.release)
+	next, err := e.StartPreparedUpdateNow(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	command, err := e.ClaimCommand(ctx, next.Runs[0].ID, "bridge-test")
+	if err != nil || command == nil {
+		t.Fatal("next batch blocked", err)
+	}
+	if _, err = e.AcceptObservation(ctx, command.ID, command.RunID, streamFrame(command, 1, "complete", "7000000000000000002")); err != nil {
+		t.Fatal(err)
+	}
+	done := waitSession(t, e, next.ID, func(s domain.Session) bool { return s.Status != "running" })
+	if done.Status != "completed" || len(p.calls) != 2 {
+		t.Fatal(done.Status, len(p.calls))
+	}
+}
+
+type slowBatchResolver struct{ semanticAcceptanceResolver }
+
+func (r *slowBatchResolver) Resolve(ctx context.Context, _ []domain.SemanticCandidate, _ []domain.SemanticEvent) (domain.SemanticResolution, domain.ModelUsage, time.Duration, error) {
+	start := time.Now()
+	select {
+	case <-ctx.Done():
+		return domain.SemanticResolution{}, domain.ModelUsage{}, time.Since(start), ctx.Err()
+	case <-time.After(3 * time.Second):
+		return domain.SemanticResolution{}, domain.ModelUsage{}, time.Since(start), errors.New("missing context deadline")
+	}
+}
+
+func TestBatchAISemanticTimeoutStillComposes(t *testing.T) {
+	for _, expired := range []bool{false, true} {
+		name := "slow"
+		if expired {
+			name = "already expired"
+		}
+		t.Run(name, func(t *testing.T) { checkSemanticDeadline(t, expired) })
+	}
+}
+
+func checkSemanticDeadline(t *testing.T, expired bool) {
+	ctx := context.Background()
+	e, _, clock, s, cmd := timedBatch(t)
+	e.events = eventengine.New(e.store, &slowBatchResolver{})
+	obs := streamFrame(cmd, 1, "complete", "7000000000000000001", "7000000000000000002")
+	fixtures := map[string]semanticAcceptanceFixture{}
+	for i, f := range sameLaunchFixtures() {
+		b := &obs.Snapshots[0].Blocks[i]
+		f.source, f.evidenceKey = obs.Source, b.EvidenceKey
+		b.Author, b.Text = f.author, f.text
+		fixtures[f.evidenceKey] = f
+	}
+	provider := semanticAcceptanceProvider{fixtures: fixtures}
+	e.provider = &candidateEvaluationProvider{analyze: func(ctx context.Context, r domain.Run, o domain.Observation, k []domain.ReasonedItem) (domain.ReasoningResult, domain.ReasoningTelemetry, error) {
+		if expired {
+			clock.offset.Store(int64(91 * time.Second))
+		}
+		return provider.Analyze(ctx, r, o, k)
+	}}
+	clock.offset.Store(int64(89 * time.Second))
+	if _, err := e.AcceptObservation(ctx, cmd.ID, cmd.RunID, obs); err != nil {
+		t.Fatal(err)
+	}
+	if !e.WaitForIdle(2500 * time.Millisecond) {
+		t.Fatal("resolver exceeded batch deadline")
+	}
+	summary, err := e.store.EventResolutionSummary(ctx, s.ID)
+	if err != nil || summary == nil || summary.DurationMS > 1500 || summary.TriggerReason != "batch_ai_deadline" || summary.ResolverInvoked == expired {
+		t.Fatalf("resolver=%+v err=%v", summary, err)
+	}
+	if expired && summary.Status != "completed" || !expired && summary.Status != "failed" {
+		t.Fatal(summary.Status)
+	}
+	done, err := e.store.GetSession(ctx, s.ID)
+	if err != nil || done.Status != "completed" || len(done.Items) == 0 {
+		t.Fatalf("status=%s items=%d err=%v", done.Status, len(done.Items), err)
+	}
+}
