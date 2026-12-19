@@ -148,6 +148,9 @@ func (s *Store) listItems(ctx context.Context, suffix string, args ...any) ([]do
 			return nil, err
 		}
 	}
+	for i := range items {
+		projectVideoIdentity(&items[i])
+	}
 	if err := s.attachSemanticEvents(ctx, items); err != nil {
 		return nil, err
 	}

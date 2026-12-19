@@ -98,6 +98,9 @@ func (s *Store) createOwnedMediaRecapture(ctx context.Context, timelineID string
 		if !domain.SupportsPlaybackErrorRecapture(source) {
 			return domain.MediaRecapture{}, errors.New("this source does not support playback-error recapture")
 		}
+		if _, ok := singlePlaybackTarget(source, block); !ok {
+			return domain.MediaRecapture{}, errors.New("playback recovery requires an unambiguous video target")
+		}
 		if foregroundAuthorized {
 			failedPlaybackURL = stringValue(priorPayload, "failedPlaybackUrl")
 		} else {
@@ -609,6 +612,13 @@ func (s *Store) completeMediaRecapture(ctx context.Context, id string, observati
 		}
 	}
 	block, ok := recapturedBlock(observation, job)
+	if job.Source == domain.SourceInstagram && mediaRecaptureReason(job.Payload) == domain.MediaRecapturePlaybackError {
+		original, loadErr := timelineEvidenceFrom(ctx, tx, job.TimelineID, job.EvidenceKey)
+		if loadErr != nil {
+			return domain.MediaRecapture{}, loadErr
+		}
+		block, ok = instagramVideoMatch(original, observation, job)
+	}
 	if _, mediaOnly := observation.Coverage["photoMediaRecapture"]; mediaOnly {
 		if !internalHeadless {
 			return domain.MediaRecapture{}, errors.New("photo media evidence requires the internal headless collector")
@@ -673,6 +683,9 @@ func (s *Store) completeMediaRecapture(ctx context.Context, id string, observati
 		original, loadErr := timelineEvidenceFrom(ctx, tx, job.TimelineID, job.EvidenceKey)
 		if loadErr != nil {
 			return domain.MediaRecapture{}, loadErr
+		}
+		if reason == domain.MediaRecapturePlaybackError && job.Source != domain.SourceInstagram && !samePlaybackTarget(job.Source, original, block) {
+			return domain.MediaRecapture{}, errors.New("playback recovery returned an unverified video target")
 		}
 		failedPlaybackURL := stringValue(job.Payload, "failedPlaybackUrl")
 		if inlinePlaybackURL(block, job.Source, failedPlaybackURL) != "" ||
