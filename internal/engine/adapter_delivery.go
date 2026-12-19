@@ -21,6 +21,8 @@ func offerDelivery(payload map[string]any, session domain.Session, source domain
 	// Even an expired offer must pass the claim fence.
 	payload["adapterGrant"] = capturebudget.Offer(domain.NewID("grant"), string(source), start)
 	payload["adapterDelivery"] = capturebudget.Delivery{Seq: 1}
+	// Strip the legacy builder's cap before the adapter negotiates a stream.
+	delete(payload, "maxAcquisitionRounds")
 }
 
 // Bind the receipt to the durable command. Only the LinkedIn pilot can
@@ -101,6 +103,8 @@ func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, observati
 	reason := frame.Stop
 	if reason == "progress" {
 		switch {
+		case !frame.Stream && !e.config.Capture.LegacyFollowUpAllowed():
+			reason = "legacy_round_limit"
 		case frame.Stream && used == 0:
 			reason = "no_gain"
 		case frame.Stream && len(observations) > 1 && used <= acquisition.CandidateCount(mergeObservations(observations[:len(observations)-1])):

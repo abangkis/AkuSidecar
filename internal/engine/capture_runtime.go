@@ -1150,7 +1150,7 @@ func (e *Engine) ownedCapturePayload(run domain.Run, leaseID string, settings do
 		(run.Source == domain.SourceX && e.config.Capture.XProgressiveV2) ||
 		(run.Source == domain.SourceInstagram && e.config.Capture.InstagramProgressiveV2)
 	if enabled && round == 1 && target == nil && session.Delivery == domain.UpdateDeliveryPrepared &&
-		collector == collection.BackendBridge && e.config.Capture.MaxAcquisitionRounds > 1 {
+		collector == collection.BackendBridge {
 		offerDelivery(payload, session, run.Source)
 	}
 	return payload, nil

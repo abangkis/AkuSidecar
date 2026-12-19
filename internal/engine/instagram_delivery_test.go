@@ -14,7 +14,7 @@ func TestInstagramProgressiveDelivery(t *testing.T) {
 	for _, mode := range []string{"stop", "fallback", "duplicate", "gain", "exhausted", "disabled"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
-			e, p, session, cmd := sourceDeliveryFixture(t, domain.SourceInstagram, mode != "disabled", false, config.CaptureBehaviorConfig{}, &deliveryClock{})
+			e, p, session, cmd := sourceDeliveryFixtureWithLimit(t, domain.SourceInstagram, mode != "disabled", false, config.CaptureBehaviorConfig{}, &deliveryClock{}, 1)
 			close(p.release)
 			if mode == "disabled" {
 				if cmd.Payload["adapterGrant"] != nil {
@@ -34,6 +34,7 @@ func TestInstagramProgressiveDelivery(t *testing.T) {
 						t.Fatal("expected continuation", err)
 					}
 					cmd = next
+					assertUncappedDelivery(t, cmd)
 				}
 				var grant capturebudget.Grant
 				var d capturebudget.Delivery

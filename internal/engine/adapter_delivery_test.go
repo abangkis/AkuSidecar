@@ -56,6 +56,11 @@ func deliveryFixture(t *testing.T, enabled, fail bool) (*Engine, *deliveryProbe,
 }
 func sourceDeliveryFixture(t *testing.T, source domain.Source, enabled, fail bool, behavior config.CaptureBehaviorConfig, clock store.Clock) (*Engine, *deliveryProbe, domain.Session, *domain.BridgeCommand) {
 	t.Helper()
+	return sourceDeliveryFixtureWithLimit(t, source, enabled, fail, behavior, clock, 2)
+}
+
+func sourceDeliveryFixtureWithLimit(t *testing.T, source domain.Source, enabled, fail bool, behavior config.CaptureBehaviorConfig, clock store.Clock, limit int) (*Engine, *deliveryProbe, domain.Session, *domain.BridgeCommand) {
+	t.Helper()
 	ctx := context.Background()
 	p := &deliveryProbe{calls: make(chan []string, 5), release: make(chan struct{}), fail: fail}
 	settings := domain.DefaultSettings("expanded", "quiet", "guarded_live", true)
@@ -71,7 +76,7 @@ func sourceDeliveryFixture(t *testing.T, source domain.Source, enabled, fail boo
 		t.Fatal(err)
 	}
 	e := New(state, p, config.Config{Capture: config.CaptureConfig{
-		MaxAcquisitionRounds: 2, LinkedInProgressiveV2: enabled, XProgressiveV2: enabled,
+		MaxAcquisitionRounds: limit, LinkedInProgressiveV2: enabled, XProgressiveV2: enabled,
 		InstagramProgressiveV2: enabled, Behavior: behavior,
 	}}, log.New(io.Discard, "", 0))
 	t.Cleanup(func() {
@@ -89,7 +94,19 @@ func sourceDeliveryFixture(t *testing.T, source domain.Source, enabled, fail boo
 	if err != nil || command == nil {
 		t.Fatalf("initial command: %v %+v", err, session.Runs)
 	}
+	if enabled {
+		assertUncappedDelivery(t, command)
+	} else if command.Payload["maxAcquisitionRounds"] != float64(2) {
+		t.Fatal("legacy wire contract changed")
+	}
 	return e, p, session, command
+}
+
+func assertUncappedDelivery(t *testing.T, cmd *domain.BridgeCommand) {
+	t.Helper()
+	if _, capped := cmd.Payload["maxAcquisitionRounds"]; capped || cmd.Payload["adapterGrant"] == nil {
+		t.Fatal("expected a grant without the legacy round limit")
+	}
 }
 
 func frameFixture(command *domain.BridgeCommand, seq int, stop string, ids ...string) domain.Observation {
@@ -139,6 +156,9 @@ func TestProgressiveDelivery(t *testing.T) {
 			next, err := e.ClaimCommand(ctx, cmd.RunID, "bridge-test")
 			if err != nil || next == nil {
 				t.Fatalf("no concurrent claim: %v", err)
+			}
+			if next.Payload["maxAcquisitionRounds"] != float64(2) {
+				t.Fatal("missing legacy cap on final pilot command")
 			}
 			if mode == "fallback" {
 				_, err = e.FailCommand(ctx, next.ID, cmd.RunID, domain.Failure{Code: "bridge_failure", Stage: "capture"})
@@ -245,6 +265,19 @@ func TestProgressiveDeliveryCancellation(t *testing.T) {
 	}
 	if next, err := e.ClaimCommand(ctx, cmd.RunID, "bridge-test"); err == nil && next != nil {
 		t.Fatal("cancelled command claimable")
+	}
+}
+
+func TestProgressiveDeliveryLegacySingleRound(t *testing.T) {
+	e, p, session, cmd := sourceDeliveryFixtureWithLimit(t, domain.SourceLinkedIn, true, false, config.CaptureBehaviorConfig{}, &deliveryClock{}, 1)
+	close(p.release)
+	obs := frameFixture(cmd, 1, "progress", "7000000000000000001")
+	if _, err := e.AcceptObservation(context.Background(), cmd.ID, cmd.RunID, obs); err != nil {
+		t.Fatal(err)
+	}
+	done := waitSession(t, e, session.ID, func(s domain.Session) bool { return s.Status != "running" })
+	if done.Runs[0].Status != "completed" || len(p.calls) != 1 {
+		t.Fatal(done.Runs)
 	}
 }
 

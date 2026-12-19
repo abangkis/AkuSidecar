@@ -417,7 +417,12 @@ type CaptureConfig struct {
 	LinkedInProgressiveV2  bool                  `json:"linkedInProgressiveV2,omitempty"`
 	XProgressiveV2         bool                  `json:"xProgressiveV2,omitempty"`
 	InstagramProgressiveV2 bool                  `json:"instagramProgressiveV2,omitempty"`
-	MaxAcquisitionRounds   int                   `json:"maxAcquisitionRounds"`
+	// Only legacy planning and the non-streaming LinkedIn pilot use this limit.
+	MaxAcquisitionRounds int `json:"maxAcquisitionRounds"`
+}
+
+func (c CaptureConfig) LegacyFollowUpAllowed() bool {
+	return c.MaxAcquisitionRounds == 2
 }
 
 type PreferenceConfig struct {

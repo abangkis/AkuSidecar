@@ -34,10 +34,13 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 	if err != nil {
 		return false, err
 	}
-	if allowPlanning && !dailyRoundOne && hasAdapterDelivery(run, observations) {
+	if !allowPlanning || dailyRoundOne {
+		return false, nil
+	}
+	if hasAdapterDelivery(run, observations) {
 		return e.continueDelivery(ctx, run, observations, merged, settings)
 	}
-	if allowPlanning && !dailyRoundOne && len(observations) == 1 && e.config.Capture.MaxAcquisitionRounds > 1 {
+	if len(observations) == 1 && e.config.Capture.LegacyFollowUpAllowed() {
 		decision := acquisition.DecideFirstRound(run.Source, observations[0], merged)
 		operational.Report(e.logger, "acquisition", "first_round", string(decision.Action), operational.Fields{
 			"run": operational.OpaqueID(runID), "source": run.Source, "mode": decision.Mode, "has_continuation": decision.Continuation != nil,

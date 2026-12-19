@@ -82,7 +82,7 @@ The two-command LinkedIn pilot remains the compatibility path for an unflagged f
 An adapter opts in with `stream: true` on the first v2 frame. Sidecar pins that
 choice in each subsequent `adapterDelivery` and requires matching frames.
 A legacy LinkedIn first frame with no flag retains a final second command. The
-sequence is one-based. On stream follow-ups, `acquisitionRound` mirrors the
+sequence is one-based. From the initial offer, `acquisitionRound` mirrors the
 sequence for diagnostics and `maxAcquisitionRounds` is omitted.
 Each continuation requires a fresh command claim under the same grant.
 The next cursor comes from the latest observation. Charge all discoveries
@@ -102,11 +102,25 @@ A pending or interrupted prefix cannot authorize a further continuation.
 Run `go test ./internal/engine -run TestProgressiveStream` for four deliveries,
 overlap, sequence gaps, replay, cancellation, partial failure and exhaustion.
 
+## G — Legacy round limits
+
+For prepared Bridge feeds, each source's progressive flag controls the
+initial grant. A negotiated stream can continue past sequence two even
+when `capture.maxAcquisitionRounds` is one. Remaining time, key budget,
+verified progress and adapter stop signals govern continuation.
+
+Keep the required setting for the legacy planner (including visible updates,
+disabled flags and LinkedIn declining the offer) and the non-streaming
+LinkedIn pilot. One suppresses their follow-up and two allows it. The
+legacy Bridge payload retains its fixed two-command format. Target and
+recapture commands keep their single-command limits. Daily capture still
+bypasses follow-up planning.
+
 ## F — Prepared Instagram capture and Facebook contract fixtures
 
 The development configuration enables `capture.instagramProgressiveV2`.
-The default is false when absent. With the legacy round setting above one,
-prepared Bridge feeds receive a grant at the first claim. A missing stream
+The default is false when absent. With the flag enabled, prepared Bridge
+feeds receive a grant at the first claim. A missing stream
 frame fails validation. The AI acquisition planner is bypassed for this path.
 Candidate evaluation, continuity, ad separation and the separate vision
 queue retain their roles. Drain active work before disabling the flag for
@@ -148,8 +162,8 @@ Facebook frames. No Facebook browser or account is required.
 ## E — Prepared X stream and pacing
 
 The development configuration enables `capture.xProgressiveV2`. The flag
-defaults to false. With the flag enabled and `maxAcquisitionRounds` above
-one, a prepared X Bridge feed uses the v2 grant from its first claim. X
+defaults to false. With the flag enabled, a prepared X Bridge feed uses
+the v2 grant from its first claim. X
 must return a stream frame on each claim. A missing frame cannot start a
 separate planner path. Drain outstanding work and disable the flag to use
 the previous local or model planner for new sessions.
@@ -224,7 +238,7 @@ Each nonterminal command can advance again only after scrolling, discovering
 new evidence at the last snapshot and saving a usable anchor. The adapter
 checks the remaining slots and time again before sending progress. A repeat
 without gain ends discovery. The sequence orders checkpoints and does not
-extend the grant. The legacy round setting remains an initial opt-in gate.
+extend the grant.
 
 Only the preceding command supplies anchor positions. Earlier identity
 signatures remain private to the document to recognize overlap across gaps.
@@ -233,7 +247,7 @@ first snapshot cannot authorize new evidence.
 
 `capture.linkedInProgressiveV2` is enabled in the development config and
 defaults to false when absent. It applies to prepared updates (scheduler and
-Prepare) using LinkedIn Bridge with `maxAcquisitionRounds` above one.
+Prepare) using LinkedIn Bridge.
 Existing target, calibration, permission and daily acquisition gates apply.
 Drain in-flight commands before replacing either component. Disable the flag
 for new sessions to roll back.

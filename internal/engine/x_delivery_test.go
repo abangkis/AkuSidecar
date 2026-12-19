@@ -184,7 +184,7 @@ func TestXProgressiveStream(t *testing.T) {
 			ctx := context.Background()
 			clock := &deliveryClock{}
 			pacing := config.CaptureBehaviorConfig{Enabled: true, MinCaptureIntervalMS: 8000}
-			e, p, session, cmd := sourceDeliveryFixture(t, domain.SourceX, true, false, pacing, clock)
+			e, p, session, cmd := sourceDeliveryFixtureWithLimit(t, domain.SourceX, true, false, pacing, clock, 1)
 			close(p.release)
 			run := cmd.RunID
 			var grantID string

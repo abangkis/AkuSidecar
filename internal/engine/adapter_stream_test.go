@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/capturebudget"
+	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -20,7 +21,7 @@ func TestProgressiveStream(t *testing.T) {
 	for _, mode := range []string{"complete", "partial", "cancel", "overlap", "exhausted", "budget"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
-			e, p, s, cmd := deliveryFixture(t, true, false)
+			e, p, s, cmd := sourceDeliveryFixtureWithLimit(t, domain.SourceLinkedIn, true, false, config.CaptureBehaviorConfig{}, &deliveryClock{}, 1)
 			close(p.release)
 			id := func(i int) string { return fmt.Sprintf("700000000000000000%d", i) }
 			run := cmd.RunID
@@ -36,6 +37,7 @@ func TestProgressiveStream(t *testing.T) {
 						t.Fatalf("claim %d: %v status=%s stage=%s", seq, err, r.Status, r.Stage)
 					}
 					cmd = next
+					assertUncappedDelivery(t, cmd)
 					var d capturebudget.Delivery
 					if !capturebudget.Decode(cmd.Payload["adapterDelivery"], &d) || d.Seq != seq || d.Final || !d.Stream || d.UsedKeys != seq-1 || d.UsedMS != int64(seq-1)*1000 {
 						t.Fatalf("delivery %d: %+v", seq, d)
