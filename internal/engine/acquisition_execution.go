@@ -13,7 +13,8 @@ import (
 )
 
 func hasAdapterDelivery(run domain.Run, observations []domain.Observation) bool {
-	return run.Source == domain.SourceLinkedIn && len(observations) > 0 && observations[0].Coverage["adapterFrame"] != nil
+	return (run.Source == domain.SourceLinkedIn || run.Source == domain.SourceX) &&
+		len(observations) > 0 && observations[0].Coverage["adapterFrame"] != nil
 }
 
 // A queued follow-up postpones selection. Initial evaluation may overlap it.

@@ -83,12 +83,15 @@ func (s *Store) queueFollowUp(ctx context.Context, runID string, payload map[str
 		return domain.BridgeCommand{}, err
 	}
 	reusePrefix := false
-	if progressive && source == domain.SourceX {
+	if progressive && source == domain.SourceX && payload["adapterGrant"] == nil {
 		route, routeErr := CaptureCollector(payload)
-		if routeErr != nil || route != "bridge" || integerValue(payload["acquisitionRound"]) != 2 || payload["adapterGrant"] != nil {
+		if routeErr != nil || route != "bridge" || integerValue(payload["acquisitionRound"]) != 2 || payload["adapterDelivery"] != nil {
 			return domain.BridgeCommand{}, errors.New("invalid progressive X follow-up")
 		}
 	} else if progressive {
+		if route, routeErr := CaptureCollector(payload); routeErr != nil || route != "bridge" {
+			return domain.BridgeCommand{}, errors.New("invalid adapter follow-up route")
+		}
 		delivery, _ := payload["adapterDelivery"].(map[string]any)
 		seq := integerValue(delivery["seq"])
 		if payload["adapterGrant"] == nil || seq < 2 || seq != integerValue(payload["acquisitionRound"]) {
@@ -229,7 +232,7 @@ func (s *Store) ClaimCommandWithDecision(ctx context.Context, runID, bridgeID, c
 		return nil, decision, err
 	}
 	var progressiveX bool
-	if captureSource == domain.SourceX && route == "bridge" && integerValue(command.Payload["acquisitionRound"]) == 2 {
+	if command.Payload["adapterGrant"] == nil && captureSource == domain.SourceX && route == "bridge" && integerValue(command.Payload["acquisitionRound"]) == 2 {
 		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM progressive_evaluations WHERE run_id=?)", runID).Scan(&progressiveX); err != nil {
 			return nil, batchbehavior.Decision{}, err
 		}

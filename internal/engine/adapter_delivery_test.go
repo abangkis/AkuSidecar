@@ -64,7 +64,7 @@ func sourceDeliveryFixture(t *testing.T, source domain.Source, enabled, fail boo
 	if _, err = state.CompleteOnboarding(ctx, settings.ActiveSources); err != nil {
 		t.Fatal(err)
 	}
-	e := New(state, p, config.Config{Capture: config.CaptureConfig{MaxAcquisitionRounds: 2, LinkedInProgressiveV2: enabled, Behavior: behavior}}, log.New(io.Discard, "", 0))
+	e := New(state, p, config.Config{Capture: config.CaptureConfig{MaxAcquisitionRounds: 2, LinkedInProgressiveV2: enabled, XProgressiveV2: enabled, Behavior: behavior}}, log.New(io.Discard, "", 0))
 	t.Cleanup(func() {
 		e.Shutdown()
 		if !e.WaitForIdle(3 * time.Second) {
@@ -191,7 +191,7 @@ func TestProgressiveDeliveryDisabled(t *testing.T) {
 
 func TestProgressiveDeliveryBinding(t *testing.T) {
 	payload := map[string]any{}
-	offerDelivery(payload, domain.Session{CreatedAt: domain.Now()})
+	offerDelivery(payload, domain.Session{CreatedAt: domain.Now()}, domain.SourceLinkedIn)
 	cmd := &domain.BridgeCommand{Payload: payload}
 	obs := frameFixture(cmd, 1, "complete", "one")
 	delete(obs.Coverage, "adapterFrame")

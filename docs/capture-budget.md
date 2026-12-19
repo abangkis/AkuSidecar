@@ -4,20 +4,20 @@
 
 Sidecar owns the batch objective, eligible sources, deadline, resource limits,
 permissions, pacing, cancellation, browser leases and AI spending. The adapter
-owns source extraction, navigation and its progress signal. LinkedIn now decides
+owns source extraction, navigation and its progress signal. LinkedIn and X decide
 whether another delivery is useful under the remaining grant. A sequence number orders results and carries no
 authority to spend more.
 
 | Path | Claim policy in this change | Continuation owner today |
 | --- | --- | --- |
 | Prepared LinkedIn Bridge with v2 enabled | Cumulative grant, deadline and slots, checked at every claim | LinkedIn reports progress at each productive frontier, Sidecar rechecks admission |
-| Prepared X Bridge with progressive evaluation | Existing timeout capped only on the follow-up | Local or model planner in Sidecar |
+| Prepared X Bridge with v2 enabled | Cumulative grant, deadline and slots at every claim | X requires a complete, productive frontier and verified overlap on return |
+| Prepared X Bridge with v2 disabled | Existing timeout capped only on the follow-up | Local or model planner in Sidecar |
 | Instagram, Facebook, other legacy paths | Existing behavior, no new grant | Existing source policy |
 
 Visible sessions, targeted actions, Daily workers and recapture do not opt in
 through this change. The same Go contract can be tested for all four sources.
-Only LinkedIn negotiates frames. The stream requires the paired Sidecar and
-Bridge v176 candidate. No settings change or database migration is required.
+The X stream requires the paired Sidecar and Bridge v177 candidate. No settings change or database migration is required.
 
 ### A — fields on an admitted command and observation
 
@@ -56,7 +56,7 @@ nothing. The live calculation uses the protected profile only. The
 2. Clip the next allowance to the shared remainder, batch deadline and the
    existing offer. For a cumulative offer, subtract the larger of measured and
    reported duration and subtract prior discovery slots. Reject a window below
-   the transport minimum. Preserve the original timeout for X as an upper bound.
+   the transport minimum. Preserve the original timeout for legacy X as an upper bound.
 3. Persist the narrowed limits with the claim. When it ends, the ledger records
    actual use. Replaying the ledger releases unused capacity without a second
    credit. Overruns remain charged. A live offer has no realized return yet.
@@ -75,11 +75,11 @@ reservations and adaptive allocation remain outside A and B.
 ## C — adapter-controlled progressive delivery
 
 The Sidecar receiver supports a sequence of deliveries under one grant.
-The two-command pilot remains the compatibility path for an unflagged frame.
+The two-command LinkedIn pilot remains the compatibility path for an unflagged frame.
 
 An adapter opts in with `stream: true` on the first v2 frame. Sidecar pins that
 choice in each subsequent `adapterDelivery` and requires matching frames.
-A legacy first frame with no flag retains a final second command. The
+A legacy LinkedIn first frame with no flag retains a final second command. The
 sequence is one-based. On stream follow-ups, `acquisitionRound` mirrors the
 sequence for diagnostics and `maxAcquisitionRounds` is omitted.
 Each continuation requires a fresh command claim under the same grant.
@@ -100,16 +100,30 @@ A pending or interrupted prefix cannot authorize a further continuation.
 Run `go test ./internal/engine -run TestProgressiveStream` for four deliveries,
 overlap, sequence gaps, replay, cancellation, partial failure and exhaustion.
 
-## Prepared X follow-ups and pacing
+## E — Prepared X stream and pacing
 
-For a budgeted prepared X feed run, either local or model planning can request
-a continuation. Sidecar queues it with a durable pending evaluation, then
+The development configuration enables `capture.xProgressiveV2`. The flag
+defaults to false. With the flag enabled and `maxAcquisitionRounds` above
+one, a prepared X Bridge feed uses the v2 grant from its first claim. X
+must return a stream frame on each claim. A missing frame cannot start a
+separate planner path. Drain outstanding work and disable the flag to use
+the previous local or model planner for new sessions.
+
+X asks to continue only after a complete capture with successful scrolling,
+a new candidate in the final viewport, a native anchor and remaining budget.
+The next capture checks overlap before admitting evidence. Repeated native
+IDs cost no additional slots. Separate status IDs with identical text remain
+distinct. A depleted allowance stops scrolling. The host can still decline a
+request at queue or claim time. The sequence is independent of the legacy
+round cap once a stream starts.
+
+Sidecar queues a continuation with a durable pending evaluation, then
 evaluates eligible first-round evidence while the browser waits. Final
 selection still waits for both paths. A failed capture keeps the first result.
 Duplicate evidence is not evaluated again. A nonempty eligible delta can add
 one AI call. A failed or interrupted prefix fails closed until explicit retry.
 Visible, targeted, daily and non-Bridge X capture paths retain their previous
-behavior. The X wire format does not use LinkedIn v2 frames.
+behavior.
 
 Before queuing progressive X or LinkedIn follow-ups, Sidecar projects the
 earliest claim from the source pacing policy, including deterministic jitter
@@ -121,10 +135,35 @@ Insufficient time ends planning with insufficient_capture_window.
 The X minimum is the larger of five seconds and the configured continuation
 and scroll settles plus one second. Two baseline captures took about 4.3 s.
 LinkedIn keeps its adaptive recovery with a one-second minimum. At claim
-the protected budget is recalculated. X receives a reduced captureTimeoutMs
-when necessary. This is a soft browser bound. X does not enforce a per-key
-frame limit, and concurrent AI usage may still be outstanding at claim.
+the protected budget is recalculated. Legacy X receives a reduced captureTimeoutMs
+when necessary. The stream uses expiresAtMs and remainingKeys. Browser work
+already in progress and concurrent AI usage may still be outstanding at claim.
 Drain in-flight work before rollback.
+
+Offline comparison on the first three prepared v176 batches on 2026-12-19
+(08:25–08:29 UTC) used stored snapshots and projected claim limits. The new
+policy reproduced the one continuation and two initial stops. It retained
+all recorded evidence. The historical continuation used 4,350 ms of browser
+time and added two keys. One matched a stored candidate assessment and
+neither was selected. The second evaluation used 25,893 tokens. These are
+historical costs. Replay cannot measure new latency, relevance or model usage.
+
+The wider replay used 99 completed X runs with settled, fitting claims from
+2026-12-17 01:51 through 2026-12-19 08:28:45 UTC. It applied the v177 key
+counter and frame policy to recorded snapshots using the protected profile's
+projected limits and recorded claim durations. It did not simulate new pages,
+provider calls, pacing or the host's final admission decision.
+
+- The old path used 949.47 browser seconds and 2,266,742 X tokens overall.
+  Its 32 follow-ups used 136.90 browser seconds, added 29 distinct keys,
+  and had 13 matching assessments, seven selected.
+- Of 67 single-command runs, 55 still stopped. Twelve requested progress
+  where the old host skipped planning after continuity filtering.
+- All 32 recorded follow-ups remained reachable at the adapter decision
+  level. Eight indicated progress again, 23 reported no gain and one ran
+  out of allowance. No recorded blocks were dropped by the slot filter.
+- Verify actual incremental selections, claim duration and token use on
+  live runs, especially when the first eligible set is empty.
 
 On 2026-12-15 between 00:00 and 18:32 Jakarta time, 6 of 13 historical
 prepared X continuations added zero candidates. For those six, the mean

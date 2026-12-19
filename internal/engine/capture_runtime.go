@@ -1146,8 +1146,11 @@ func (e *Engine) ownedCapturePayload(run domain.Run, leaseID string, settings do
 		"run": operational.OpaqueID(run.ID), "source": run.Source, "backend": collector, "pinned": exists, "hybrid": hybrid, "round": round,
 	})
 	payload["captureCollector"] = collectorStamp(collector)
-	if round == 1 && target == nil && run.Source == domain.SourceLinkedIn && session.Delivery == domain.UpdateDeliveryPrepared && collector == collection.BackendBridge && e.config.Capture.LinkedInProgressiveV2 && e.config.Capture.MaxAcquisitionRounds > 1 {
-		offerDelivery(payload, session)
+	enabled := (run.Source == domain.SourceLinkedIn && e.config.Capture.LinkedInProgressiveV2) ||
+		(run.Source == domain.SourceX && e.config.Capture.XProgressiveV2)
+	if enabled && round == 1 && target == nil && session.Delivery == domain.UpdateDeliveryPrepared &&
+		collector == collection.BackendBridge && e.config.Capture.MaxAcquisitionRounds > 1 {
+		offerDelivery(payload, session, run.Source)
 	}
 	return payload, nil
 }

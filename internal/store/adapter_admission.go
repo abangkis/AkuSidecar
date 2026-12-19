@@ -43,13 +43,13 @@ func admitAdapter(ctx context.Context, tx *sql.Tx, cmd *domain.BridgeCommand, so
 	req := capturebudget.ClaimRequest{Source: string(source)}
 	var grant capturebudget.Grant
 	var limits, transport map[string]any
-	if source == domain.SourceX {
+	if source == domain.SourceX && cmd.Payload["adapterGrant"] == nil {
 		req.TimeoutMS = int64(integerValue(cmd.Payload["captureTimeoutMs"]))
 		req.MinimumMS = minimumFollowUpMS(source, cmd.Payload)
 	} else {
 		limits, _ = cmd.Payload["adapterGrant"].(map[string]any)
 		transport, _ = cmd.Payload["adapterDelivery"].(map[string]any)
-		if limits == nil || transport == nil || source != domain.SourceLinkedIn || !capturebudget.Decode(limits, &grant) ||
+		if limits == nil || transport == nil || (source != domain.SourceLinkedIn && source != domain.SourceX) || !capturebudget.Decode(limits, &grant) ||
 			!capturebudget.Decode(transport, &req.Delivery) {
 			return "", errors.New("invalid queued adapter envelope")
 		}

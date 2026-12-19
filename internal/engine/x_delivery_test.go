@@ -2,10 +2,12 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/capturebudget"
 	"github.com/abangkis/AkuSidecar/internal/config"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
@@ -117,6 +119,176 @@ func TestXProgressiveDelivery(t *testing.T) {
 			}
 			if len(p.calls) != 0 {
 				t.Fatal("repeated evaluation")
+			}
+		})
+	}
+}
+
+func TestXProgressiveUnchangedPrefix(t *testing.T) {
+	ctx := context.Background()
+	e, p, previous, seed := sourceDeliveryFixture(t, domain.SourceX, true, false, config.CaptureBehaviorConfig{}, &deliveryClock{})
+	close(p.release)
+	frame := func(cmd *domain.BridgeCommand, seq int, stop string) domain.Observation {
+		var grant capturebudget.Grant
+		capturebudget.Decode(cmd.Payload["adapterGrant"], &grant)
+		var blocks []domain.Block
+		for i := 1; i <= seq; i++ {
+			id := fmt.Sprintf("212700000000000000%d", i)
+			key := "x:status:" + id
+			blocks = append(blocks, domain.Block{PlatformID: key, EvidenceKey: key, Author: "Author " + id,
+				Text: "Material update " + id, Permalink: "https://x.com/fixture_author/status/" + id})
+		}
+		return domain.Observation{Source: domain.SourceX, CapturedAt: domain.Now(),
+			Snapshots: []domain.Snapshot{{Blocks: blocks}}, Coverage: map[string]any{
+				"frontier":     map[string]any{"scrollY": 120, "anchorKeys": []string{blocks[0].PlatformID}},
+				"adapterFrame": map[string]any{"version": 2, "grantId": grant.ID, "seq": seq, "browserMs": seq * 1000, "stop": stop, "stream": true},
+			}}
+	}
+	if _, err := e.AcceptObservation(ctx, seed.ID, seed.RunID, frame(seed, 1, "no_gain")); err != nil {
+		t.Fatal(err)
+	}
+	waitSession(t, e, previous.ID, func(s domain.Session) bool { return s.Status == "completed" })
+	if !e.WaitForIdle(3*time.Second) || len(p.calls) != 1 {
+		t.Fatal("missing prior evaluation")
+	}
+	<-p.calls
+	session, err := e.StartPreparedUpdateNow(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := session.Runs[0].ID
+	for i, stop := range []string{"progress", "no_gain"} {
+		cmd, err := e.ClaimCommand(ctx, run, "bridge-test")
+		if err != nil || cmd == nil {
+			t.Fatal("expected capture", i+1, err)
+		}
+		if _, err := e.AcceptObservation(ctx, cmd.ID, run, frame(cmd, i+1, stop)); err != nil {
+			t.Fatal(err)
+		}
+		if !e.WaitForIdle(3*time.Second) || (i == 0 && len(p.calls) != 0) {
+			t.Fatal("unchanged prefix must not be reevaluated")
+		}
+	}
+	waitSession(t, e, session.ID, func(s domain.Session) bool { return s.Status == "completed" })
+	if len(p.calls) != 1 {
+		t.Fatal("expected only the delta")
+	}
+	if got := <-p.calls; len(got) != 1 || got[0] != "x:status:2127000000000000002" {
+		t.Fatal(got)
+	}
+}
+
+func TestXProgressiveStream(t *testing.T) {
+	for _, mode := range []string{"productive", "duplicate", "late", "partial", "ad"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx := context.Background()
+			clock := &deliveryClock{}
+			pacing := config.CaptureBehaviorConfig{Enabled: true, MinCaptureIntervalMS: 8000}
+			e, p, session, cmd := sourceDeliveryFixture(t, domain.SourceX, true, false, pacing, clock)
+			close(p.release)
+			run := cmd.RunID
+			var grantID string
+			want := 3
+			for seq := 1; seq <= 3; seq++ {
+				if seq > 1 {
+					if !e.WaitForIdle(3 * time.Second) {
+						t.Fatal("pending worker")
+					}
+					if early, err := e.ClaimCommand(ctx, run, "bridge-test"); err != nil || early != nil {
+						t.Fatal("spacing bypassed", err)
+					}
+					clock.offset.Add(int64(15 * time.Second))
+					if mode == "late" {
+						clock.offset.Store(int64(92 * time.Second))
+					}
+					next, err := e.ClaimCommand(ctx, run, "bridge-test")
+					if mode == "late" {
+						if err != nil || next != nil {
+							t.Fatal("stale claim", err)
+						}
+						want = 1
+						break
+					}
+					if err != nil || next == nil || next.Payload["maxAcquisitionRounds"] != nil {
+						t.Fatal("missing stream claim", seq, err)
+					}
+					cmd = next
+					// The store persists completion timestamps on the wall clock.
+					// Advance only the claim clock for each simulated pacing wait.
+					clock.offset.Store(0)
+				}
+				var g capturebudget.Grant
+				var d capturebudget.Delivery
+				if !capturebudget.Decode(cmd.Payload["adapterGrant"], &g) || g.Source != "x" ||
+					!capturebudget.Decode(cmd.Payload["adapterDelivery"], &d) || d.Seq != seq || d.Final ||
+					d.UsedMS != int64(seq-1)*1000 || d.UsedKeys != seq-1 || (seq > 1 && (!d.Stream || g.ID != grantID)) {
+					t.Fatalf("claim %d: %+v %+v", seq, g, d)
+				}
+				grantID = g.ID
+				if seq == 1 {
+					missing := domain.Observation{Source: domain.SourceX, Coverage: map[string]any{}}
+					if acceptDelivery(cmd.Payload, missing) == nil {
+						t.Fatal("missing X frame bypassed grant")
+					}
+				}
+				if seq == 3 && mode == "partial" {
+					if _, err := e.FailCommand(ctx, cmd.ID, run, domain.Failure{Code: "bridge_failure", Stage: "capture"}); err != nil {
+						t.Fatal(err)
+					}
+					want = 2
+					break
+				}
+				var blocks []domain.Block
+				for i := max(1, seq-1); i <= seq; i++ {
+					if mode == "duplicate" && seq == 2 && i == 2 {
+						want = 1
+						break
+					}
+					id := fmt.Sprintf("x:status:%d", i)
+					b := domain.Block{EvidenceKey: id, PlatformID: id, Text: "New evidence " + id, Author: "Author " + id}
+					if mode == "ad" && i == 1 {
+						discloseAd(&b, "x", "Ad")
+					}
+					blocks = append(blocks, b)
+				}
+				stop := "progress"
+				if seq == 3 {
+					stop = "no_gain"
+				}
+				o := domain.Observation{Source: domain.SourceX, CapturedAt: domain.Now(), Snapshots: []domain.Snapshot{{Blocks: blocks}},
+					Coverage: map[string]any{
+						"frontier":     map[string]any{"scrollY": 120, "anchorKeys": []string{blocks[0].PlatformID}},
+						"adapterFrame": map[string]any{"version": 2, "grantId": g.ID, "seq": seq, "browserMs": seq * 1000, "stop": stop, "stream": true},
+					}}
+				if _, err := e.AcceptObservation(ctx, cmd.ID, run, o); err != nil {
+					t.Fatal(err)
+				}
+				if want == 1 {
+					break
+				}
+			}
+			done := waitSession(t, e, session.ID, func(s domain.Session) bool { return s.Status != "running" })
+			if done.Runs[0].Status != "completed" {
+				t.Fatal(done.Runs[0].Error)
+			}
+			seen := map[string]int{}
+			calls := len(p.calls)
+			for len(p.calls) > 0 {
+				for _, key := range <-p.calls {
+					seen[key]++
+				}
+			}
+			if calls > 2 || (mode == "ad" && calls != 1) || (mode == "productive" && calls != 2) {
+				t.Fatal("unexpected AI calls", calls)
+			}
+			for i := 1; i <= 3; i++ {
+				expected := 0
+				if i <= want && !(mode == "ad" && i == 1) {
+					expected = 1
+				}
+				if seen[fmt.Sprintf("x:status:%d", i)] != expected {
+					t.Fatal(seen)
+				}
 			}
 		})
 	}

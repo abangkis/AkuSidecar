@@ -415,6 +415,7 @@ type CaptureConfig struct {
 	Visibility            string                `json:"visibility"`
 	OpenMissingSource     bool                  `json:"openMissingSource"`
 	LinkedInProgressiveV2 bool                  `json:"linkedInProgressiveV2,omitempty"`
+	XProgressiveV2        bool                  `json:"xProgressiveV2,omitempty"`
 	MaxAcquisitionRounds  int                   `json:"maxAcquisitionRounds"`
 }
 

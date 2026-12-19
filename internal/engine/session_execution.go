@@ -297,7 +297,7 @@ func (e *Engine) process(ctx context.Context, runID string, allowPlanning bool) 
 	// An ad-only X prefix may still carry an actionable local frontier.
 	// Do not consult a planner model for an empty organic observation.
 	var continueX bool
-	if empty && run.Source == domain.SourceX && len(observations) == 1 && merged.Coverage["confirmedAdCount"] != nil {
+	if empty && run.Source == domain.SourceX && !hasAdapterDelivery(run, observations) && len(observations) == 1 && merged.Coverage["confirmedAdCount"] != nil {
 		_, continueX = acquisition.XFollowUpReason(run.Source, observations[0])
 	}
 	if !empty || hasAdapterDelivery(run, observations) || continueX {

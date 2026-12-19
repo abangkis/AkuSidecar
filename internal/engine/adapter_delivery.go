@@ -13,32 +13,36 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/store"
 )
 
-func offerDelivery(payload map[string]any, session domain.Session) {
+func offerDelivery(payload map[string]any, session domain.Session, source domain.Source) {
 	start, err := time.Parse(time.RFC3339Nano, session.CreatedAt)
 	if err != nil {
 		return
 	}
 	// Even an expired offer must pass the claim fence.
-	payload["adapterGrant"] = capturebudget.Offer(domain.NewID("grant"), string(domain.SourceLinkedIn), start)
+	payload["adapterGrant"] = capturebudget.Offer(domain.NewID("grant"), string(source), start)
 	payload["adapterDelivery"] = capturebudget.Delivery{Seq: 1}
 }
 
-// Bind the receipt to the durable command. A legacy peer may decline only
-// before a stream starts. Evidence and navigation stay in the observation.
+// Bind the receipt to the durable command. Only the LinkedIn pilot can
+// decline an offer. An X stream must not fall back to a fresh planner grant.
 func acceptDelivery(payload map[string]any, obs domain.Observation) error {
 	delete(obs.Coverage, "adapterGrant")
 	delete(obs.Coverage, "progressiveDelivery")
 	raw, present := obs.Coverage["adapterFrame"]
 	var transport capturebudget.Delivery
 	decoded := capturebudget.Decode(payload["adapterDelivery"], &transport)
-	if !present && (payload["adapterDelivery"] == nil || (decoded && transport.Seq == 1)) {
+	if !present && ((payload["adapterDelivery"] == nil && payload["adapterGrant"] == nil) ||
+		(obs.Source == domain.SourceLinkedIn && decoded && transport.Seq == 1)) {
 		return nil
 	}
 	var grant capturebudget.Grant
 	var frame capturebudget.Frame
-	if !decoded || obs.Source != domain.SourceLinkedIn || (!transport.Stream && transport.Seq > 2) ||
+	if !decoded || (obs.Source != domain.SourceLinkedIn && obs.Source != domain.SourceX) || (!transport.Stream && transport.Seq > 2) ||
 		!capturebudget.Decode(payload["adapterGrant"], &grant) || !capturebudget.Decode(raw, &frame) {
 		return errors.New("invalid adapter delivery binding")
+	}
+	if obs.Source == domain.SourceX && !frame.Stream {
+		return errors.New("X requires a streaming adapter frame")
 	}
 	if err := grant.ValidateFrame(string(obs.Source), transport, frame); err != nil {
 		return err
