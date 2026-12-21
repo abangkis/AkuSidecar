@@ -139,6 +139,10 @@ func TestEngineCandidateEvaluationCharacterizationEffects(t *testing.T) {
 			switch mode {
 			case "knowledge-failure", "stage-failure":
 				want = nil
+				if mode == "knowledge-failure" {
+					// The stage is recorded before the host reads knowledge.
+					want = []string{"stage"}
+				}
 				wantCalls, wantAssessments, wantItems = 0, 0, 0
 				if err == nil {
 					t.Fatal("expected pre-provider failure")
