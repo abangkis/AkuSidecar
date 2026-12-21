@@ -20,6 +20,7 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/livingtopics"
 	"github.com/abangkis/AkuSidecar/internal/mediaprovenance"
 	"github.com/abangkis/AkuSidecar/internal/reasoning"
+	"github.com/abangkis/AkuSidecar/internal/recommendation"
 	"github.com/abangkis/AkuSidecar/internal/store"
 )
 
@@ -46,6 +47,7 @@ var expectedBridgeActions = []string{
 }
 
 type Engine struct {
+	policy                                   recommendation.Policy
 	ads                                      adIndex
 	bridgeWake                               chan struct{}
 	nativeDerivationHold                     *activationguard.Guard

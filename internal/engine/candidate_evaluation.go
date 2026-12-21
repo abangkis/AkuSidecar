@@ -7,6 +7,7 @@ import (
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"github.com/abangkis/AkuSidecar/internal/reasoning"
+	"github.com/abangkis/AkuSidecar/internal/recommendation"
 	"github.com/abangkis/AkuSidecar/internal/selection"
 )
 
@@ -49,14 +50,20 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 		}
 	}
 	selectionStarted := time.Now()
-	scored := selection.SelectWithOptions(result.CandidateAssessments, profile, selection.Options{
-		Limit: settings.MaxItemsPerSource, Mode: settings.PreferenceEligibilityMode,
-		ExcludedEvidence: excluded, ProtectedEvidence: protected,
+	scored, err := assessBatch(ctx, e.recommendationPolicy(), recommendation.Batch{
+		Candidates: result.CandidateAssessments, Profile: profile,
+		Options: selection.Options{
+			Limit: settings.MaxItemsPerSource, Mode: settings.PreferenceEligibilityMode,
+			ExcludedEvidence: excluded, ProtectedEvidence: protected,
+		},
 	})
+	if err != nil {
+		return err
+	}
 	_ = e.store.SaveRunStageTiming(context.Background(), runID, "selected", time.Since(selectionStarted))
 	items := selectedItems(run, result, scored, merged.Coverage)
 	addedStarted := time.Now()
-	if err = e.store.CompleteRun(ctx, run, result, scored, items, merged.Coverage); err != nil {
+	if err = e.store.CompleteEvaluatedRun(ctx, run, result, scored, items, merged.Coverage); err != nil {
 		return err
 	}
 	_ = e.store.SaveRunStageTiming(context.Background(), runID, "added", time.Since(addedStarted))

@@ -267,7 +267,7 @@ func (e *Engine) preferenceProfile(ctx context.Context, persist bool) (preferenc
 			Origin: signal.Origin,
 		})
 	}
-	profile := preference.Fit(converted)
+	profile := e.recommendationPolicy().BuildProfile(converted)
 	if persist {
 		projection := preferenceProjection{
 			AlgorithmVersion: preferenceAlgorithmVersion, SourceWatermark: watermark,

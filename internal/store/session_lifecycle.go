@@ -52,6 +52,16 @@ type storedCandidateAssessment struct {
 }
 
 func (s *Store) CompleteRun(ctx context.Context, run domain.Run, result domain.ReasoningResult, scored []ScoredAssessment, items []domain.TimelineItem, coverage map[string]any) error {
+	return s.completeRun(ctx, run, result, scored, items, coverage, false)
+}
+
+// CompleteEvaluatedRun checks the live run inside the publication transaction.
+// A cancelled or already completed run cannot accept a late policy result.
+func (s *Store) CompleteEvaluatedRun(ctx context.Context, run domain.Run, result domain.ReasoningResult, scored []ScoredAssessment, items []domain.TimelineItem, coverage map[string]any) error {
+	return s.completeRun(ctx, run, result, scored, items, coverage, true)
+}
+
+func (s *Store) completeRun(ctx context.Context, run domain.Run, result domain.ReasoningResult, scored []ScoredAssessment, items []domain.TimelineItem, coverage map[string]any, requireEvaluation bool) error {
 	now := s.Now().UTC().Format(time.RFC3339Nano)
 	coverageRaw, _ := json.Marshal(coverage)
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -60,7 +70,13 @@ func (s *Store) CompleteRun(ctx context.Context, run domain.Run, result domain.R
 	}
 	defer tx.Rollback()
 	var delivery string
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(json_extract(coverage_json,'$.delivery'),'visible') FROM sessions WHERE id=?`, run.SessionID).Scan(&delivery); err != nil {
+	query := `SELECT COALESCE(json_extract(coverage_json,'$.delivery'),'visible') FROM sessions WHERE id=?`
+	args := []any{run.SessionID}
+	if requireEvaluation {
+		query += ` AND status='running' AND EXISTS (SELECT 1 FROM runs WHERE id=? AND session_id=sessions.id AND source=? AND status='reasoning' AND stage='candidate_evaluation')`
+		args = append(args, run.ID, run.Source)
+	}
+	if err := tx.QueryRowContext(ctx, query, args...).Scan(&delivery); err != nil {
 		return err
 	}
 	presentation, presentedAt, batchState := "", any(nil), "preparing"
