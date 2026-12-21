@@ -35,6 +35,11 @@ func (Current) BuildProfile(signals []preference.Signal) preference.Profile {
 
 func (Current) AssessBatch(batch Batch) []Proposal {
 	scored := selection.SelectWithOptions(batch.Candidates, batch.Profile, batch.Options)
+	return Proposals(scored)
+}
+
+// Proposals strips the candidate content from a selector result.
+func Proposals(scored []domain.ScoredAssessment) []Proposal {
 	proposals := make([]Proposal, len(scored))
 	for i, s := range scored {
 		proposals[i] = Proposal{EvidenceKey: s.Assessment.EvidenceKey, BaseScore: s.BaseScore,

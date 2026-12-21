@@ -50,6 +50,12 @@ func Select(assessments []domain.CandidateAssessment, profile preference.Profile
 // guarded_live, direct feedback may promote, replace, demote, and suppress
 // ordinary candidates, but it cannot suppress protected material updates.
 func SelectWithOptions(assessments []domain.CandidateAssessment, profile preference.Profile, options Options) []domain.ScoredAssessment {
+	return SelectWithSuppressionGuard(assessments, profile, options, nil)
+}
+
+// SelectWithSuppressionGuard allows a policy to withhold a preference veto.
+// It cannot override evidence, continuity, capacity or protection rules.
+func SelectWithSuppressionGuard(assessments []domain.CandidateAssessment, profile preference.Profile, options Options, allow func(domain.CandidateAssessment) bool) []domain.ScoredAssessment {
 	if options.Limit < 0 {
 		options.Limit = 0
 	}
@@ -66,6 +72,9 @@ func SelectWithOptions(assessments []domain.CandidateAssessment, profile prefere
 		baseline := !excluded && assessment.EvidenceStrength >= minimumEvidence && (base >= baselineAdmission || protected)
 		promotable := !excluded && profile.PromotionReady && assessment.EvidenceStrength >= preferenceTrustEvidence && base >= preferenceAdmission && alignment >= promotionThreshold
 		suppressed := options.Mode == "guarded_live" && profile.SuppressionReady && alignment <= suppressionThreshold && !protected
+		if suppressed && allow != nil {
+			suppressed = allow(assessment)
+		}
 		discovery := baseline && !suppressed && math.Abs(alignment) <= discoveryAlignmentWindow
 		candidates = append(candidates, candidate{
 			scored: domain.ScoredAssessment{
