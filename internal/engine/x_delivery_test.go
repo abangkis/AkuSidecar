@@ -272,6 +272,14 @@ func TestXProgressiveStream(t *testing.T) {
 				t.Fatal(done.Runs[0].Error)
 			}
 			seen := map[string]int{}
+			if mode == "productive" {
+				done = waitSession(t, e, session.ID, func(s domain.Session) bool { return s.Coverage["captureBudgetShadow"] != nil })
+				shadow := done.Coverage["captureBudgetShadow"].(map[string]any)
+				resolver, ok := shadow["resolver"].(map[string]any)
+				if !ok || resolver["followUps"] != float64(2) || len(resolver["decisions"].([]any)) != 7 {
+					t.Fatalf("missing X forecast: %+v", resolver)
+				}
+			}
 			calls := len(p.calls)
 			for len(p.calls) > 0 {
 				for _, key := range <-p.calls {

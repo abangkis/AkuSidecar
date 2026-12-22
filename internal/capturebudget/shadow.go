@@ -10,6 +10,7 @@ import (
 
 const (
 	DeadlineMS    int64 = 95000
+	AIWindowMS    int64 = DeadlineMS - 5000 // Leave the final five seconds for Timeline commit.
 	BrowserMS     int64 = 45000
 	MaxKeys             = 12
 	TokenCap      int64 = 100000
@@ -46,6 +47,8 @@ type Receipt struct {
 	Intelligence string    `json:"intelligence"`
 	TimeExceeded bool      `json:"timeExceeded"`
 	Profiles     []Profile `json:"profiles"`
+
+	Resolver *ResolverShadow `json:"resolver,omitempty"`
 }
 
 type Profile struct {

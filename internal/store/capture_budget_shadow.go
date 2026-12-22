@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/capturebudget"
+	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
 // RecordCaptureBudgetShadow is best effort and runs after terminal commit.
@@ -44,6 +45,9 @@ func (s *Store) RecordCaptureBudgetShadow(ctx context.Context, id string) error 
 	if err != nil {
 		return err
 	}
+	// Never run this projection in adapterBudget or Claim. Even a missing
+	// diagnostic must leave the existing budget receipt and delivery intact.
+	receipt.Resolver = s.resolverShadow(ctx, id, b)
 	raw, err := json.Marshal(receipt)
 	if err != nil {
 		return err
@@ -51,6 +55,38 @@ func (s *Store) RecordCaptureBudgetShadow(ctx context.Context, id string) error 
 	_, err = s.db.ExecContext(ctx, `UPDATE sessions SET coverage_json=json_set(coverage_json,'$.captureBudgetShadow',json(?))
  WHERE id=? AND completed_at IS NOT NULL AND json_type(coverage_json,'$.captureBudgetShadow') IS NULL`, string(raw), id)
 	return err
+}
+
+func (s *Store) resolverShadow(ctx context.Context, id string, b capturebudget.Batch) *capturebudget.ResolverShadow {
+	rows, err := s.db.QueryContext(ctx, `SELECT r.status,c.evidence_key,c.selected
+ FROM sessions s JOIN runs r ON r.session_id=s.id
+ LEFT JOIN candidate_assessments c ON c.run_id=r.id
+ WHERE s.id=? AND s.status IN ('completed','partial')
+ AND json_extract(s.coverage_json,'$.recommendationVersion')=?
+ AND r.source='x' AND json_extract(r.coverage_json,'$.acquisitionPlanning.mode')='adapter_v2'`, id, domain.RecommendationNew)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var status string
+	assessments := map[string]bool{}
+	for rows.Next() {
+		var key sql.NullString
+		var selected sql.NullBool
+		if err := rows.Scan(&status, &key, &selected); err != nil {
+			return nil
+		}
+		if key.Valid {
+			assessments[key.String] = selected.Bool
+		}
+	}
+	if rows.Err() != nil || status == "" {
+		return nil
+	}
+	if status != "completed" {
+		assessments = nil
+	}
+	return capturebudget.ProjectResolver(b, assessments)
 }
 
 func budgetUsage(ctx context.Context, q evidenceQueryer, id string, b *capturebudget.Batch) error {

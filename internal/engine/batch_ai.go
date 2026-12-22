@@ -9,9 +9,6 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
-// Keep the parent alive for selection, composition and durable completion.
-const timelineReserve = 5 * time.Second
-
 var errBatchAITime = errors.New("prepared batch AI time exhausted")
 
 // Use the persisted start even after a restart. The store clock can differ
@@ -25,7 +22,7 @@ func (e *Engine) batchAIDeadline(session domain.Session) time.Time {
 	if err != nil {
 		return now
 	}
-	window := time.Duration(capturebudget.DeadlineMS)*time.Millisecond - timelineReserve
+	window := time.Duration(capturebudget.AIWindowMS) * time.Millisecond
 	return now.Add(min(window, start.Add(window).Sub(e.store.Now())))
 }
 

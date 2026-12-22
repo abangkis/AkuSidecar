@@ -123,3 +123,31 @@ sender, permission grant or delivery history is installed. Both channels
 require separate approval and opt-in. Quiet hours suppress both. A verified
 urgent alert takes precedence over a due digest for the same resolved event.
 Future integration must supply local time and confirmed delivery IDs.
+
+## X resolver timing shadow
+
+After terminal commit, the existing best-effort capture budget writer adds
+`coverage_json.captureBudgetShadow.resolver` to prepared New sessions with
+an X adapter v2 run. No follow-ups means no decisions. Missing telemetry
+does not imply a successful forecast. No change is made to Bridge, admission,
+AI calls, the 90-second AI window or the five-second Timeline reserve.
+
+Version 1 freezes the medians from 52 historical batches. At queue time
+subtract the remaining part of 9,857 ms since the previous capture ended
+and 5,000 ms for capture (the X minimum exceeded the observed median).
+At claim time the actual elapsed time already includes the wait. P1 tests
+13, 14 and 15 seconds of resolver time. P2 prices an additional 11,305 ms
+for evaluation with no resolver reserve. The combined policies apply both.
+Each policy reports the first hypothetical stop or continues. Equality fits.
+
+`remainingMs` is signed forecast headroom before the reserve. Compare
+against the actual resolver invocation and diagnostics using the session ID.
+`risk` counts assessments and selections whose first X observation would
+be skipped. Unmatched keys, or absent risk on a stop, preclude a loss-free
+conclusion. A forecast cannot establish whether inference would succeed.
+
+To replay locally, point `AKU_RESOLVER_SHADOW_REPLAY_DB` at an existing
+Sidecar database and run `go test -count=1 -v ./internal/store -run
+^TestResolverShadowReplayHistory$`. This opt-in test opens the database
+read-only and prints aggregate counts. It separates resolver timeouts
+from deadlines reached before a call could start.
