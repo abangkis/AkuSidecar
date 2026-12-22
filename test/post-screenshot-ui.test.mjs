@@ -187,6 +187,7 @@ test("Copy URL and Open native post share the actual source URL validator and pe
   vm.runInContext(app.slice(app.indexOf("function originalPostUrl("),app.indexOf("function mediaRecaptureReasonForEntry(")),context);
   assert.equal(context.originalPostUrl({source:"x",item:{sourceUrl:"https://twitter.com/author/status/123/photo/1?tracking=1"}}),"https://x.com/author/status/123");
   assert.equal(context.originalPostUrl({source:"x",evidence:{permalink:"https://x.com/author/status/456"}}),"https://x.com/author/status/456");
+  assert.equal(context.originalPostUrl({source:"x",item:{sourceUrl:"javascript:alert(1)"},evidence:{permalink:"https://x.com/author/status/456"}}),"https://x.com/author/status/456");
   for(const url of ["javascript:alert(1)","https://attacker.test/author/status/123","https://x.com/home",""]){assert.equal(context.originalPostUrl({source:"x",item:{sourceUrl:url}}),null);}
   assert.match(app,/getOriginalUrl:\s*\(entry\) => originalPostUrl\(entry\)/);
   assert.match(app,/function buildSourceLink\(entry\)\s*\{\s*const href = originalPostUrl\(entry\)/);

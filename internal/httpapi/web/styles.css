@@ -355,6 +355,11 @@ h3 { letter-spacing: -0.02em; }
 .item-layout-view { padding: 20px; }
 .item-layout-view h3 { margin: 15px 0 10px; font-size: 1.16rem; line-height: 1.35; }
 .why-it-matters { color: var(--muted); line-height: 1.55; }
+.recommendation-why { padding: 0 12px; color: var(--muted); font-size: .8rem; line-height: 1.5; }
+.recommendation-why summary { margin: 0 -12px; padding: 7px 12px; }
+.recommendation-why[open] { padding-bottom: 8px; }
+@media (max-width: 600px) { .recommendation-why summary { padding-block: 13px; } }
+.recommendation-why summary, .why-it-matters summary { cursor: pointer; }
 .provenance { margin: 16px 0 0; color: var(--quiet); font-size: 0.78rem; }
 
 .source-layout-card { overflow: hidden; background: transparent; }

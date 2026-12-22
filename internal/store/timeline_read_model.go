@@ -80,7 +80,14 @@ func (s *Store) ListTimeline(ctx context.Context, limit, offset int) ([]domain.T
 }
 
 func (s *Store) listItems(ctx context.Context, suffix string, args ...any) ([]domain.TimelineItem, error) {
-	query := `SELECT id,session_id,run_id,source,evidence_key,rank,item_json,assessment_json,coverage_json,created_at,COALESCE(evidence_snapshot_json,''),EXISTS(SELECT 1 FROM sessions s WHERE s.id=timeline_items.session_id),EXISTS(SELECT 1 FROM runs r WHERE r.id=timeline_items.run_id) FROM timeline_items ` + suffix
+	// Read the original receipt only while it is retained. Never infer a
+	// historical decision from the current profile or expose its private inputs.
+	query := `SELECT id,session_id,run_id,source,evidence_key,rank,item_json,assessment_json,coverage_json,created_at,COALESCE(evidence_snapshot_json,''),EXISTS(SELECT 1 FROM sessions s WHERE s.id=timeline_items.session_id),EXISTS(SELECT 1 FROM runs r WHERE r.id=timeline_items.run_id),
+		COALESCE((SELECT CASE WHEN json_valid(c.assessment_json) THEN json_extract(c.assessment_json,'$.selectionDecision.reason') END
+			FROM candidate_assessments c WHERE c.run_id=timeline_items.run_id AND c.evidence_key=timeline_items.evidence_key AND c.selected=1),''),
+		EXISTS(SELECT 1 FROM selection_corrections sc WHERE sc.run_id=timeline_items.run_id AND sc.evidence_key=timeline_items.evidence_key
+			AND sc.timeline_id=timeline_items.id AND sc.undone_at IS NULL)
+		FROM timeline_items ` + suffix
 	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -90,8 +97,13 @@ func (s *Store) listItems(ctx context.Context, suffix string, args ...any) ([]do
 	for rows.Next() {
 		var item domain.TimelineItem
 		var itemRaw, assessmentRaw, coverageRaw, evidenceRaw string
-		if err := rows.Scan(&item.ID, &item.SessionID, &item.RunID, &item.Source, &item.EvidenceKey, &item.Rank, &itemRaw, &assessmentRaw, &coverageRaw, &item.CreatedAt, &evidenceRaw, &item.OriginSessionAvailable, &item.OriginRunAvailable); err != nil {
+		if err := rows.Scan(&item.ID, &item.SessionID, &item.RunID, &item.Source, &item.EvidenceKey, &item.Rank, &itemRaw, &assessmentRaw, &coverageRaw, &item.CreatedAt, &evidenceRaw, &item.OriginSessionAvailable, &item.OriginRunAvailable, &item.SelectionReason, &item.SelectedByReader); err != nil {
 			return nil, err
+		}
+		switch item.SelectionReason {
+		case domain.SelectionBaseline, domain.SelectionProtected, domain.SelectionPreferencePromotion, domain.SelectionDiscovery:
+		default:
+			item.SelectionReason = ""
 		}
 		decodeJSON(itemRaw, &item.Item)
 		decodeJSON(assessmentRaw, &item.Assessment)

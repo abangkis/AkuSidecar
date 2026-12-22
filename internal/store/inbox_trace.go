@@ -28,6 +28,10 @@ func (s *Store) InboxRunTrace(ctx context.Context, runID, stage string, limit, o
 	if err != nil {
 		return domain.InboxFlowTrace{}, err
 	}
+	expired, err := s.reviewExpired(ctx, run)
+	if err != nil {
+		return domain.InboxFlowTrace{}, err
+	}
 	observations, err := s.Observations(ctx, runID)
 	if err != nil {
 		return domain.InboxFlowTrace{}, err
@@ -120,7 +124,7 @@ func (s *Store) InboxRunTrace(ctx context.Context, runID, stage string, limit, o
 			item.ContinuityStatus = "prior_knowledge_overlap"
 			item.ContinuityDetail = "Candidate Evaluation found substantial overlap with retained prior knowledge."
 		}
-		if evaluated && !assessment.selected {
+		if evaluated && !assessment.selected && !expired {
 			item.CandidateRef = candidateRef(runID, key)
 		}
 		if corrected {
@@ -171,6 +175,13 @@ func (s *Store) InboxRunTrace(ctx context.Context, runID, stage string, limit, o
 			item.Reason = inboxTraceFallbackReason(item.Outcome)
 		}
 		item.Reason = compactInboxTraceText(item.Reason, 180)
+		if expired && !selected && !hasTimeline {
+			// Preserve stage counts without exposing the missed post or its recovery handle.
+			item = domain.InboxFlowItem{
+				Captured: true, Evaluated: evaluated, Outcome: item.Outcome,
+				ReviewExpired: true, Reason: "Review window expired.",
+			}
+		}
 		if inboxTraceMatchesStage(item, stage) {
 			filtered = append(filtered, item)
 		}

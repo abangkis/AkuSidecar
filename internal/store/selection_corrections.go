@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
@@ -23,10 +24,32 @@ func candidateRef(runID, evidenceKey string) string {
 	return "candidate_" + hex.EncodeToString(sum[:8])
 }
 
+// Apply New's existing knowledge window to the original capture, even if
+// the reader switches policies or retries an old request. Undo stays available.
+func (s *Store) reviewExpired(ctx context.Context, run domain.Run) (bool, error) {
+	version, _, err := s.SessionRecommendation(ctx, run.SessionID)
+	if err != nil || version != domain.RecommendationNew {
+		return false, err
+	}
+	settings, err := s.GetSettings(ctx)
+	if err != nil {
+		return false, err
+	}
+	at, err := time.Parse(time.RFC3339Nano, run.CreatedAt)
+	return err != nil || !at.After(s.Now().UTC().AddDate(0, 0, -settings.KnowledgeRetentionDays)), nil
+}
+
+var errReviewExpired = errors.New("the review window for this capture has expired")
+
 func (s *Store) selectionCorrectionCandidate(ctx context.Context, runID, ref string) (SelectionCorrectionCandidate, error) {
 	run, err := s.GetRun(ctx, runID)
 	if err != nil {
 		return SelectionCorrectionCandidate{}, err
+	}
+	if expired, err := s.reviewExpired(ctx, run); err != nil {
+		return SelectionCorrectionCandidate{}, err
+	} else if expired {
+		return SelectionCorrectionCandidate{}, errReviewExpired
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT evidence_key,assessment_json,item_json,selected

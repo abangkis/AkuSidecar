@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
@@ -60,6 +61,10 @@ func TestSelectionCorrectionRestoresEvaluatedCandidateAndIsUndoable(t *testing.T
 	correction, restored, err := state.CreateSelectionCorrection(ctx, run.ID, candidateRef(run.ID, evidence))
 	if err != nil {
 		t.Fatal(err)
+	}
+	read, err := state.TimelineItem(ctx, restored.ID)
+	if err != nil || !read.SelectedByReader {
+		t.Fatalf("manual origin missing: %v", err)
 	}
 	if correction.TimelineID == "" || restored.ID != correction.TimelineID || restored.EvidenceKey != evidence {
 		t.Fatalf("correction=%+v restored=%+v", correction, restored)
@@ -126,6 +131,12 @@ func TestSelectionCorrectionRestoresEvaluatedCandidateAndIsUndoable(t *testing.T
 		t.Fatalf("trace after undo=%+v", trace)
 	}
 
+	timelineReadExec(t, state, `UPDATE runs SET created_at='2001-01-01T00:00:00Z' WHERE id=?`, run.ID)
+	expired, err := state.InboxRunTrace(ctx, run.ID, "evaluated", 10, 0)
+	if err != nil || len(expired.Items) != 1 || !expired.Items[0].ReviewExpired || expired.Items[0].Excerpt != "" || expired.Items[0].CandidateRef != "" || expired.Items[0].SourceURL != "" {
+		t.Fatalf("expired trace: %+v %v", expired, err)
+	}
+	timelineReadExec(t, state, `UPDATE runs SET created_at=? WHERE id=?`, run.CreatedAt, run.ID)
 	secondCorrection, _, err := state.CreateSelectionCorrection(ctx, run.ID, candidateRef(run.ID, evidence))
 	if err != nil {
 		t.Fatal(err)
@@ -154,5 +165,34 @@ func TestSelectionCorrectionRestoresEvaluatedCandidateAndIsUndoable(t *testing.T
 	}
 	if _, err := state.UndoSelectionCorrection(ctx, secondCorrection.ID); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSelectionCorrectionReviewExpiry(t *testing.T) {
+	ctx := context.Background()
+	s, f := timelineReadFixture(t)
+	timelineReadExec(t, s, `UPDATE sessions SET coverage_json=json_set(coverage_json,'$.recommendationVersion',?) WHERE id=?`, domain.RecommendationNew, f.Run.SessionID)
+	timelineReadExec(t, s, `UPDATE runs SET created_at='2001-01-01T00:00:00Z',status='failed' WHERE id=?`, f.Run.ID)
+	if _, _, err := s.CreateSelectionCorrection(ctx, f.Run.ID, candidateRef(f.Run.ID, f.Item.EvidenceKey)); !errors.Is(err, errReviewExpired) {
+		t.Fatalf("restore: %v", err)
+	}
+	if _, err := s.RetryFailedRun(ctx, f.Run.ID); !errors.Is(err, errReviewExpired) {
+		t.Fatalf("retry: %v", err)
+	}
+}
+
+func TestSelectionCorrectionReasonProjection(t *testing.T) {
+	s, f := timelineReadFixture(t)
+	for raw, want := range map[string]domain.SelectionReason{
+		`{"selectionDecision":{"reason":"discovery"}}`:    domain.SelectionDiscovery,
+		`{"selectionDecision":{"reason":"private text"}}`: "",
+		`{}`: "",
+	} {
+		timelineReadExec(t, s, `INSERT OR REPLACE INTO candidate_assessments(run_id,evidence_key,source,assessment_json,item_json,base_score,preference_score,final_score,selected,created_at)
+		 SELECT run_id,evidence_key,source,?,item_json,0,0,0,1,created_at FROM timeline_items WHERE id=?`, raw, f.Item.ID)
+		item, err := s.TimelineItem(context.Background(), f.Item.ID)
+		if err != nil || item.SelectionReason != want || item.SelectedByReader {
+			t.Fatalf("reason %q want %q err %v", item.SelectionReason, want, err)
+		}
 	}
 }

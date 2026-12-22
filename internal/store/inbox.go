@@ -297,6 +297,12 @@ func (s *Store) TimelineBatchSummaries(ctx context.Context) ([]domain.TimelineBa
 func (s *Store) inboxRun(ctx context.Context, run domain.Run) (domain.InboxRun, error) {
 	entry := domain.InboxRun{ID: run.ID, Source: run.Source, Status: run.Status, Stage: run.Stage, StartedAt: run.StartedAt, CompletedAt: run.CompletedAt, Summary: run.Summary, Error: run.Error, StageDurationsMS: map[string]int64{}, CaptureSurface: []domain.CaptureSurfaceEvent{}, CandidateDiagnostics: []domain.InboxCandidateSnapshot{}}
 	var err error
+	if run.Error != nil {
+		entry.ReviewExpired, err = s.reviewExpired(ctx, run)
+		if err != nil {
+			return domain.InboxRun{}, err
+		}
+	}
 	entry.Reasoning, err = s.inboxRunReasoning(ctx, run.ID)
 	if err != nil {
 		return domain.InboxRun{}, err

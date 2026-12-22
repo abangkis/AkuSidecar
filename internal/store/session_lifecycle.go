@@ -266,6 +266,11 @@ func (s *Store) RetryFailedRun(ctx context.Context, runID string) (domain.Run, e
 	if run.Status != "failed" {
 		return domain.Run{}, errors.New("only a failed run can be re-evaluated")
 	}
+	if expired, err := s.reviewExpired(ctx, run); err != nil {
+		return domain.Run{}, err
+	} else if expired {
+		return domain.Run{}, errReviewExpired
+	}
 	var observations, evaluations, timeline int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM observations WHERE run_id=?`, runID).Scan(&observations); err != nil {
 		return domain.Run{}, err

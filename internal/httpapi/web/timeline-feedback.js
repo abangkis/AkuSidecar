@@ -43,7 +43,7 @@ export function createTimelineFeedbackUI({
     if (Array.isArray(tags) && tags.length && ["linkedin", "instagram", "x"].includes(entry.source)) {
       const detail = document.createElement("details");
       const summary = document.createElement("summary");
-      summary.textContent = "Adjust in New";
+      summary.textContent = "Correct this assumption";
       const hint = document.createElement("small");
       hint.textContent = "Optional reason for this source. A 7-day local rule overrides learned ranking on matching posts. Current still uses your original More/Less feedback.";
       function choice(label, options) {

@@ -842,6 +842,7 @@ type TimelineBatchSummary struct {
 }
 
 type InboxRun struct {
+	ReviewExpired        bool                      `json:"reviewExpired,omitempty"`
 	ID                   string                    `json:"id"`
 	Source               Source                    `json:"source"`
 	Status               string                    `json:"status"`
@@ -1085,6 +1086,7 @@ type InboxFlowTrace struct {
 }
 
 type InboxFlowItem struct {
+	ReviewExpired     bool                 `json:"reviewExpired,omitempty"`
 	EvidenceKey       string               `json:"-"`
 	CandidateRef      string               `json:"candidateRef,omitempty"`
 	Author            string               `json:"author,omitempty"`
@@ -1460,6 +1462,8 @@ type ReasoningTelemetry struct {
 }
 
 type TimelineItem struct {
+	SelectionReason  SelectionReason `json:"selectionReason,omitempty"`
+	SelectedByReader bool            `json:"selectedByReader,omitempty"`
 	// IDs are historical provenance; availability reports whether operational
 	// detail can still be loaded, independently of this durable product row.
 	OriginSessionAvailable bool                      `json:"originSessionAvailable"`

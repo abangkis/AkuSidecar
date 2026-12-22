@@ -1882,7 +1882,8 @@ const playbackRecovery = createPlaybackRecoveryQueue({
 // Frontend feature: timeline-actions.js#buildSourceLink
 
 function originalPostUrl(entry) {
-  return safeSourceUrl(entry.item?.sourceUrl || entry.evidence?.permalink, entry.source || entry.item?.source);
+  const source = entry.source || entry.item?.source;
+  return safeSourceUrl(entry.item?.sourceUrl, source) || safeSourceUrl(entry.evidence?.permalink, source);
 }
 
 function safeSourceUrl(value, source) {

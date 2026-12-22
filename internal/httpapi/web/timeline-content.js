@@ -1,6 +1,25 @@
 import { classifyPostFreshness, postHeaderContext } from "./post-freshness.js";
 import { primaryMediaMissing } from "./video-recapture-policy.js";
 
+const explanations = new Map([
+  ["baseline", "This report qualified under the standard ranking rules."],
+  ["protected", "The selection policy reserved a place for this report."],
+  ["discovery", "This report was selected for exploration."],
+  ["preference_promotion", "Your local preferences moved this report into the selection."]
+]);
+
+export function recommendationExplanation(entry) {
+  const reason = entry.selectedByReader ? "" : entry.selectionReason;
+  const hint = entry.semanticEvent?.unresolved ? "Possible overlap"
+    : entry.item?.knowledgeDelta === "contradiction" ? "Conflicting reports"
+    : entry.item?.evidenceState === "unverified" ? "Unverified evidence"
+    : reason === "discovery" ? "Exploration"
+    : reason === "preference_promotion" ? "Local preferences" : "";
+  const message = entry.selectedByReader ? "You added this report from Inbox."
+    : explanations.get(reason) || "The original selection reason is unavailable.";
+  return { hint, message };
+}
+
 export function createTimelineContent({
   api,
   QUOTE_TEXT_COLLAPSE_CHARACTERS, QUOTE_TEXT_COLLAPSE_LINES, SOURCE_TEXT_COLLAPSE_CHARACTERS, SOURCE_TEXT_COLLAPSE_LINES, buildAIDetectionControls, buildActions, buildForegroundRecaptureOffer, buildMedia, buildMediaRecaptureButton, buildSourceIcon, buildTimelineContentContextAnchor, closeTimelineContentContextDrawer, formatDate, humanize, initials, mediaRecaptureReasonForEntry, getPostScreenshotUI, safeMediaUrl, safeSourceUrl, sourceDescriptor, sourceIdentity, sourceLabel, state, syncTimelineContentContextTabs
@@ -128,9 +147,10 @@ export function createTimelineContent({
       const sourceActive = layout === "source" && Boolean(entry.evidence);
       source.classList.toggle("hidden", !sourceActive);
       brief.classList.toggle("hidden", sourceActive);
-      label.textContent = sourceActive ? "Source layout" : "Brief";
+      label.textContent = sourceActive ? "Source layout" : "AI brief";
       toggle.textContent = sourceActive ? "Switch to brief" : "Switch to source layout";
       toggle.disabled = !entry.evidence;
+      if (!entry.evidence) toggle.textContent = "Source layout unavailable";
     };
     toggle.addEventListener("click", () => {
       layout = layout === "source" ? "brief" : "source";
@@ -142,6 +162,20 @@ export function createTimelineContent({
     toolbar.append(signalSlot, label, presentationActions);
     container.append(toolbar);
     container.append(ai.details);
+    const explanation = document.createElement("details");
+    explanation.className = "recommendation-why";
+    const key = entry.id + "|selection-reason";
+    explanation.open = state.expandedTimelineText.has(key);
+    explanation.addEventListener("toggle", () => {
+      if (!explanation.isConnected) return;
+      if (explanation.open) state.expandedTimelineText.add(key);
+      else state.expandedTimelineText.delete(key);
+    });
+    const summary = document.createElement("summary");
+    const { hint, message } = recommendationExplanation(entry);
+    summary.textContent = hint ? "Why this? · " + hint : "Why this?";
+    explanation.append(summary, message);
+    container.append(explanation);
     container.append(brief, source, actions);
     render();
     return container;
@@ -158,9 +192,12 @@ export function createTimelineContent({
       : [humanize(item.evidenceState), `${Math.round((item.confidence ?? 0) * 100)}%`, humanize(item.knowledgeDelta)].filter(Boolean).join(" · ");
     const title = document.createElement("h3");
     title.textContent = item.whatChanged;
-    const why = document.createElement("p");
+    const why = document.createElement("details");
     why.className = "why-it-matters";
-    why.textContent = item.whyItMatters;
+    const implication = document.createElement("summary");
+    implication.textContent = "Why it may matter · AI interpretation";
+    why.hidden = !item.whyItMatters;
+    why.append(implication, item.whyItMatters || "");
     const provenance = document.createElement("p");
     provenance.className = "provenance";
     provenance.textContent = [sourceLabel(entry.source), item.author, item.publishedAt ? formatDate(item.publishedAt) : null].filter(Boolean).join(" · ");

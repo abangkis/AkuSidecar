@@ -17,8 +17,19 @@ try {
  for(const[label,width,height]of[['desktop',1440,1000],['mobile',390,844]]){
   await page.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:label==='mobile'});await page.navigate(origin);await until(`document.querySelector('#runtime-version')?.textContent.includes('go') && document.querySelector('#result-items .presentable-item')`);
   await until(`!document.querySelector('#timeline-panel')?.classList.contains('hidden')`);
+  const why='#result-items .recommendation-why';
+  await click(why+' summary');
+  await until(`document.querySelector('${why}')?.open && document.querySelector('${why}').textContent.includes('Why this?')`);
+  await until(`!!document.querySelector('#result-items .source-layout-card:not(.hidden)')`);
   const more='.feedback-actions > button:first-child',less='.feedback-actions > button:nth-of-type(2)';await click(less);await until(`document.querySelector('${less}')?.getAttribute('aria-pressed')==='true'`);await click(more);await until(`document.querySelector('${more}')?.getAttribute('aria-pressed')==='true'`);
   await page.evaluate(`document.querySelector('${more}').focus()`);assert.equal(await page.evaluate(`document.activeElement===document.querySelector('${more}')`),true);
+  await until(`document.querySelector('${why}')?.open`);
+  await click(why+' summary');
+  const toggle='#result-items .presentation-toggle';
+  await click(toggle);
+  await until(`document.querySelector('#result-items .item-layout-view:not(.hidden) .why-it-matters summary')?.textContent.includes('AI interpretation')`);
+  await click(toggle);
+  await until(`!!document.querySelector('#result-items .source-layout-card:not(.hidden)')`);
   await shot(label+'-timeline');
   await page.send('Page.handleJavaScriptDialog',{accept:true}).catch(()=>{});
   let dialogSeen=false;const unsubscribe=page.on(event=>{if(event.method==='Page.javascriptDialogOpening'){dialogSeen=true;void page.send('Page.handleJavaScriptDialog',{accept:true});}});

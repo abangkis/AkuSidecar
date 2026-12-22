@@ -964,7 +964,11 @@ export function createInboxUi({
     more.textContent = "Show more";
     more.hidden = true;
     footer.append(meta);
-    if (run.error && (run.capturedCandidates ?? 0) > 0) {
+    if (run.reviewExpired) {
+      const expired = document.createElement("small");
+      expired.textContent = "Review window expired";
+      footer.append(expired);
+    } else if (run.error && (run.capturedCandidates ?? 0) > 0) {
       const retry = document.createElement("button");
       retry.type = "button";
       retry.className = "inbox-flow-retry";
@@ -1094,6 +1098,11 @@ export function createInboxUi({
       heading.append(continuity);
     }
     heading.append(outcome);
+    if (item.reviewExpired) {
+      author.textContent = "Review window expired";
+      row.append(heading);
+      return row;
+    }
     const excerpt = document.createElement("p");
     excerpt.className = "inbox-flow-excerpt";
     excerpt.textContent = item.excerpt || "No textual excerpt was captured.";

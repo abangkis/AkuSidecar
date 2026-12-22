@@ -106,3 +106,20 @@ or −0.12 with an additional −0.08 for familiar topics below 0.5 novelty).
 Locked matches replace learned ranking and vetoes for that post. Negative
 adjustments do not demote protected updates. Existing evidence, continuity
 and capacity limits apply. These weights are hypotheses pending evaluation.
+
+## Presentation and delivery
+
+Timeline explains the original selection from a retained decision code or an
+active Inbox correction. Missing records stay unknown. The brief labels the
+optional interpretation separately. Platform actions use the existing manual
+source link. Corrections and More/Less remain local.
+
+New bounds missed-post review and failed-run retries by KnowledgeRetentionDays
+from capture run creation. The check uses the session's pinned policy, even
+after rollback. It does not change deletion schedules or prevent undo.
+
+PreviewDelivery is an offline policy simulation. No scheduler, notification
+sender, permission grant or delivery history is installed. Both channels
+require separate approval and opt-in. Quiet hours suppress both. A verified
+urgent alert takes precedence over a due digest for the same resolved event.
+Future integration must supply local time and confirmed delivery IDs.
