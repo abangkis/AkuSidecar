@@ -11,6 +11,7 @@ import (
 func (e *Engine) FullReset(ctx context.Context) (store.FullResetResult, error) {
 	e.operation.Lock()
 	defer e.operation.Unlock()
+	e.comparison.clear("")
 	e.cancelDeepDetections()
 	defaults := domain.DefaultSettings(e.config.Capture.Profile, e.config.Capture.Visibility, e.config.Preference.Mode, e.config.Capture.OpenMissingSource)
 	target := strings.TrimSpace(e.config.Reasoning.ActiveProvider)

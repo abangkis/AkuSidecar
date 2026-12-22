@@ -4,7 +4,38 @@ import (
 	"net/http"
 	"path"
 	"strings"
+
+	"github.com/abangkis/AkuSidecar/internal/recommendation/experimental"
 )
+
+func (s *Server) recommendationComparison(w http.ResponseWriter, r *http.Request) error {
+	w.Header().Set("Cache-Control", "no-store")
+	if r.Header.Get("X-Aku-Compare") != experimental.RepeatedVersion {
+		return badRequest("Explicit comparison opt-in required")
+	}
+	id := r.URL.Query().Get("sessionId")
+	switch r.Method {
+	case http.MethodPost:
+		if id != "" {
+			return badRequest("Start a new comparison without a session ID")
+		}
+		session, err := s.engine.StartComparison(r.Context())
+		if err != nil {
+			return conflict(err.Error())
+		}
+		return writeJSON(w, http.StatusCreated, map[string]any{"sessionId": session.ID, "policy": experimental.RepeatedVersion})
+	case http.MethodGet:
+		if report := s.engine.Comparison(id); report != nil {
+			return writeJSON(w, http.StatusOK, map[string]any{"sessionId": id, "policy": experimental.RepeatedVersion, "sources": report})
+		}
+	case http.MethodDelete:
+		if s.engine.DeleteComparison(id) {
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		}
+	}
+	return notFound("comparison")
+}
 
 func (s *Server) revealPreparedBatch(w http.ResponseWriter, r *http.Request, p string) error {
 	ctx := r.Context()

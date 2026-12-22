@@ -69,6 +69,7 @@ func (e *Engine) shouldPauseForShutdown(ctx context.Context, err error) bool {
 }
 
 func (e *Engine) CancelSession(ctx context.Context, id string) error {
+	e.comparison.clear(id)
 	session, err := e.store.GetSession(ctx, id)
 	if err != nil {
 		return err
@@ -93,6 +94,7 @@ func (e *Engine) CancelSession(ctx context.Context, id string) error {
 }
 
 func (e *Engine) Shutdown() {
+	e.comparison.clear("")
 	e.mu.Lock()
 	e.work.beginShutdown()
 	e.scheduler.stop()

@@ -241,6 +241,10 @@ func buildCalibrationSnapshot(session domain.CalibrationSession, profile prefere
 }
 
 func (e *Engine) preferenceProfile(ctx context.Context, persist bool) (preference.Profile, error) {
+	return e.profileWithSignals(ctx, persist, nil)
+}
+
+func (e *Engine) profileWithSignals(ctx context.Context, persist bool, snapshot *[]preference.Signal) (preference.Profile, error) {
 	signals, err := e.store.PreferenceSignals(ctx)
 	if err != nil {
 		return preference.Profile{}, err
@@ -257,15 +261,14 @@ func (e *Engine) preferenceProfile(ctx context.Context, persist bool) (preferenc
 		cached.SourceWatermark == watermark &&
 		cached.SourceDigest == digest &&
 		cached.EffectiveSignalCount == len(signals) {
+		if snapshot != nil {
+			*snapshot = preferenceInputs(signals)
+		}
 		return cached.Profile, nil
 	}
-	converted := make([]preference.Signal, 0, len(signals))
-	for _, signal := range signals {
-		converted = append(converted, preference.Signal{
-			Direction: signal.Direction, Reason: signal.Reason,
-			Tags: signal.Assessment.TopicTags, Facets: signal.Assessment.TopicFacets,
-			Origin: signal.Origin,
-		})
+	converted := preferenceInputs(signals)
+	if snapshot != nil {
+		*snapshot = converted
 	}
 	profile := e.recommendationPolicy().BuildProfile(converted)
 	if persist {
@@ -279,6 +282,18 @@ func (e *Engine) preferenceProfile(ctx context.Context, persist bool) (preferenc
 		}
 	}
 	return profile, nil
+}
+
+func preferenceInputs(signals []store.PreferenceSignal) []preference.Signal {
+	converted := make([]preference.Signal, 0, len(signals))
+	for _, signal := range signals {
+		converted = append(converted, preference.Signal{
+			Direction: signal.Direction, Reason: signal.Reason,
+			Tags: signal.Assessment.TopicTags, Facets: signal.Assessment.TopicFacets,
+			Origin: signal.Origin,
+		})
+	}
+	return converted
 }
 
 func preferenceSignalSignature(signals []store.PreferenceSignal) (string, string, error) {

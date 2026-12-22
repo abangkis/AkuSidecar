@@ -378,6 +378,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 		return s.restoreAutoUpdateUsage(w, r)
 	case r.Method == http.MethodPost && p == "/api/auto-update/prepare":
 		return s.prepareAutoUpdate(w, r)
+	case s.config.Dev && p == "/api/diagnostics/recommendation-comparison":
+		return s.recommendationComparison(w, r)
 	case r.Method == http.MethodPost && p == "/api/collection/native-reader/close-and-resume":
 		return s.closeNativeReaderHTTP(w, r)
 	case r.Method == http.MethodPost && p == "/api/ui/activity":

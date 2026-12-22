@@ -1,4 +1,4 @@
-// Package experimental implements the offline New preference experiment.
+// Package experimental implements New for offline replay and opt-in comparison.
 // It has no storage, service or capture dependencies.
 package experimental
 

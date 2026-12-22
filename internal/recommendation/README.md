@@ -28,3 +28,36 @@ fixtures, not measurements of live cost or latency.
 Only Current is wired for production. The in-process interface isolates data
 and exposes no host services. It does not sandbox arbitrary Go code. A future
 policy must isolate its fitted state before live use.
+
+## Stage C development comparison
+
+Use the development API only after the owner opts into a real prepared batch.
+Every request below requires the header `X-Aku-Compare: new-repeated-v1`.
+No saved flag enables this on subsequent checks.
+
+* POST `/api/diagnostics/recommendation-comparison` starts one ordinary Prepare
+  with its existing budget and buffer checks. Save the returned session ID.
+  Do not retry an ambiguous start. Check the active session first.
+* GET the same path with `?sessionId=<id>` to inspect aggregate counts per
+  source. Check session status separately. A missing source may still be
+  running or may have failed before selection. Only `compared` has measured
+  counts. `empty` skipped text reasoning. Treat `capacity`, `timeout`, `failed`
+  and `invalid` as missing comparisons, never as agreement.
+* DELETE with the same ID cancels diagnostics and discards the report. It
+  leaves the prepared batch alone. A new opted-in session, cancellation,
+  learning reset, database cleanup, shutdown or 15-minute expiry also clears
+  the report. The worker cannot reinsert a deleted report.
+
+After a successful Current commit, the host copies the original candidate
+pool, masks, feedback and decisions. New fits its own model and returns counts
+only. No second capture, provider request, feedback, notification or publication
+is available to it. Counts describe source selection before final composition.
+`snapshotUs` measures the synchronous copy and admission check. `elapsedUs`
+also includes scheduling and comparison. Neither measures end-to-end latency.
+
+There are two slots per engine and no waiting queue. Results arriving after
+100 ms are discarded. Only returning workers release slots. A worker that
+ignores cancellation can retain its private copy until it exits. This limit
+is appropriate for the trusted, pure comparison experiment. Use process
+isolation before running code that requires forced termination, guaranteed
+memory reclamation or independent crash containment.

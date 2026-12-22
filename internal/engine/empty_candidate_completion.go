@@ -45,5 +45,6 @@ func (e *Engine) completeRunWithoutCandidates(ctx context.Context, runID string,
 		return err
 	}
 	_ = e.store.SaveRunStageTiming(context.Background(), runID, "added", time.Since(addedStarted))
+	e.comparison.empty(run)
 	return nil
 }

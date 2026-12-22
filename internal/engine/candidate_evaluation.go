@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/preference"
 	"github.com/abangkis/AkuSidecar/internal/reasoning"
 	"github.com/abangkis/AkuSidecar/internal/recommendation"
 	"github.com/abangkis/AkuSidecar/internal/selection"
@@ -21,7 +22,11 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 	if err != nil {
 		return err
 	}
-	profile, err := e.preferenceProfile(ctx, true)
+	var signals *[]preference.Signal
+	if e.comparison.enabled(run.SessionID) {
+		signals = new([]preference.Signal)
+	}
+	profile, err := e.profileWithSignals(ctx, true, signals)
 	if err != nil {
 		return err
 	}
@@ -50,13 +55,14 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 		}
 	}
 	selectionStarted := time.Now()
-	scored, err := assessBatch(ctx, e.recommendationPolicy(), recommendation.Batch{
+	batch := recommendation.Batch{
 		Candidates: result.CandidateAssessments, Profile: profile,
 		Options: selection.Options{
 			Limit: settings.MaxItemsPerSource, Mode: settings.PreferenceEligibilityMode,
 			ExcludedEvidence: excluded, ProtectedEvidence: protected,
 		},
-	})
+	}
+	scored, err := assessBatch(ctx, e.recommendationPolicy(), batch)
 	if err != nil {
 		return err
 	}
@@ -67,6 +73,9 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 		return err
 	}
 	_ = e.store.SaveRunStageTiming(context.Background(), runID, "added", time.Since(addedStarted))
+	if signals != nil && ctx.Err() == nil {
+		e.comparison.observe(run, *signals, batch, scored)
+	}
 	return nil
 }
 

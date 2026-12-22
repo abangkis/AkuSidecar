@@ -34,14 +34,22 @@ func (e *Engine) StartPreparedUpdateNow(ctx context.Context) (domain.Session, er
 // RetryPreparedUpdateAfterReaderClose bypasses only cadence. Adaptive buffer,
 // generation allowance, cooldown and readiness rules remain authoritative.
 func (e *Engine) RetryPreparedUpdateAfterReaderClose(ctx context.Context) (domain.Session, error) {
-	return e.startAutoUpdateMode(ctx, true, true)
+	return e.startAutoUpdateMode(ctx, true, true, false)
 }
 
 func (e *Engine) startAutoUpdate(ctx context.Context, force bool) (session domain.Session, resultErr error) {
-	return e.startAutoUpdateMode(ctx, force, false)
+	return e.startAutoUpdateMode(ctx, force, false, false)
 }
 
-func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptive bool) (session domain.Session, resultErr error) {
+// StartComparison prepares exactly one dev batch. No preference or scheduler setting changes.
+func (e *Engine) StartComparison(ctx context.Context) (domain.Session, error) {
+	if !e.config.Dev {
+		return domain.Session{}, errors.New("comparison requires development mode")
+	}
+	return e.startAutoUpdateMode(ctx, true, false, true)
+}
+
+func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptive, compare bool) (session domain.Session, resultErr error) {
 	if err := e.store.ExpirePreparedBatches(ctx); err != nil {
 		return domain.Session{}, err
 	}
@@ -192,10 +200,10 @@ func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptiv
 	if preserveAdaptive {
 		startCtx = ctx
 	}
-	session, err = e.startSession(startCtx, "What materially changed since my last prepared batch?", domain.UpdatePolicy{
+	session, err = e.startSessionWithComparison(startCtx, "What materially changed since my last prepared batch?", domain.UpdatePolicy{
 		Trigger: trigger, Delivery: domain.UpdateDeliveryPrepared, BudgetAuthority: domain.BudgetAuthorityAutomatic,
 		CaptureBudgetStart: &domain.CaptureBudgetStart{DailyLeft: limits.daily - usage.QuotaTotal, AutomaticLeft: limits.automatic - usage.QuotaAutomatic},
-	})
+	}, compare)
 	if err != nil {
 		_ = e.store.RecordAutoUpdateAttempt(context.Background(), err.Error())
 		return domain.Session{}, fmt.Errorf("start: %w", err)

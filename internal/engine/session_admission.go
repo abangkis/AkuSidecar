@@ -67,6 +67,10 @@ func noGrantedActiveSourceError() error {
 }
 
 func (e *Engine) startSession(ctx context.Context, intent string, policy domain.UpdatePolicy) (domain.Session, error) {
+	return e.startSessionWithComparison(ctx, intent, policy, false)
+}
+
+func (e *Engine) startSessionWithComparison(ctx context.Context, intent string, policy domain.UpdatePolicy, compare bool) (domain.Session, error) {
 	e.operation.Lock()
 	operationLocked := true
 	defer func() {
@@ -184,6 +188,9 @@ func (e *Engine) startSession(ctx context.Context, intent string, policy domain.
 		lease.Release()
 		return domain.Session{}, err
 	}
+	if compare {
+		e.comparison.begin(session.ID)
+	}
 	e.rememberCaptureSession(session.ID, lease)
 	// The queued session is durable now. Do not hold operation while acquiring
 	// schedule: finalization can hold schedule while acquiring operation for
@@ -191,6 +198,9 @@ func (e *Engine) startSession(ctx context.Context, intent string, policy domain.
 	e.operation.Unlock()
 	operationLocked = false
 	if _, err := e.startNext(ctx, session.ID); err != nil {
+		if compare {
+			e.comparison.clear(session.ID)
+		}
 		return domain.Session{}, err
 	}
 	return e.store.GetSession(ctx, session.ID)
