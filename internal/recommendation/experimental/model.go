@@ -1,4 +1,4 @@
-// Package experimental implements New for offline replay and opt-in comparison.
+// Package experimental implements New for replay, comparison and owner-selected batches.
 // It has no storage, service or capture dependencies.
 package experimental
 

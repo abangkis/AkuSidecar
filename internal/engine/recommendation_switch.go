@@ -1,0 +1,88 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/preference"
+	"github.com/abangkis/AkuSidecar/internal/recommendation"
+	"github.com/abangkis/AkuSidecar/internal/recommendation/experimental"
+)
+
+// Serialize the durable next choice with session creation. A running batch
+// finishes or is explicitly cancelled before admission can use the choice.
+func (e *Engine) SetNextRecommendation(ctx context.Context, version string) error {
+	e.operation.Lock()
+	defer e.operation.Unlock()
+	if err := e.store.RequireHealthyDatabase(ctx); err != nil {
+		return err
+	}
+	if version == domain.RecommendationNew {
+		if experimental.RepeatedVersion != version {
+			return errors.New("New is unavailable")
+		}
+		// New has no saved model. Exercise the installed module without
+		// synchronizing the feedback ledger or touching any external service.
+		if _, err := e.assessNew(ctx, repeatedPolicy{}, recommendation.Batch{}); err != nil {
+			return err
+		}
+	}
+	return e.store.SetNextRecommendation(ctx, version)
+}
+
+type repeatedPolicy struct{ signals []preference.Signal }
+
+func (p repeatedPolicy) AssessBatch(b recommendation.Batch) []recommendation.Proposal {
+	return experimental.Fit(p.signals).WithRepeatedVeto().Assess(b.Candidates, b.Options)
+}
+
+type assessmentPolicy interface {
+	AssessBatch(recommendation.Batch) []recommendation.Proposal
+}
+
+// Share the passive worker ceiling. Late results have no path to publication.
+func (e *Engine) assessNew(parent context.Context, policy assessmentPolicy, b recommendation.Batch) ([]domain.ScoredAssessment, error) {
+	p := &e.comparison
+	p.mu.Lock()
+	if p.workers >= 2 {
+		p.mu.Unlock()
+		return nil, errors.New("New is busy. Select Current for the next batch or wait for New")
+	}
+	p.workers++
+	p.mu.Unlock()
+	deadline := time.Now().Add(comparisonDeadline)
+	ctx, cancel := context.WithDeadline(parent, deadline)
+	defer cancel()
+	type result struct {
+		scores []domain.ScoredAssessment
+		err    error
+	}
+	done := make(chan result, 1)
+	go func() {
+		var r result
+		defer func() {
+			if recover() != nil {
+				r = result{err: errors.New("New failed. Select Current for the next batch")}
+			}
+			p.mu.Lock()
+			p.workers--
+			p.mu.Unlock()
+			done <- r
+		}()
+		r.scores, r.err = assessBatch(ctx, policy, b)
+	}()
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case r := <-done:
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if time.Now().After(deadline) {
+			return nil, context.DeadlineExceeded
+		}
+		return r.scores, r.err
+	}
+}

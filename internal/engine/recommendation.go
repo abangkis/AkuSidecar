@@ -20,7 +20,7 @@ func (e *Engine) recommendationPolicy() recommendation.Policy {
 // Keep canonical evidence and admission limits out of the policy's reach.
 // The run context authorizes local selection. A capture grant or AI deadline
 // governs external work only, so a completed prefix can still be published.
-func assessBatch(ctx context.Context, policy recommendation.Policy, batch recommendation.Batch) ([]domain.ScoredAssessment, error) {
+func assessBatch(ctx context.Context, policy assessmentPolicy, batch recommendation.Batch) ([]domain.ScoredAssessment, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}

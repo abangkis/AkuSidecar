@@ -22,13 +22,30 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 	if err != nil {
 		return err
 	}
-	var signals *[]preference.Signal
-	if e.comparison.enabled(run.SessionID) {
-		signals = new([]preference.Signal)
-	}
-	profile, err := e.profileWithSignals(ctx, true, signals)
+	version, mode, err := e.store.SessionRecommendation(ctx, run.SessionID)
 	if err != nil {
 		return err
+	}
+	if mode != "" {
+		settings.PreferenceEligibilityMode = mode
+	}
+	var profile preference.Profile
+	var inputs []preference.Signal
+	var signals *[]preference.Signal
+	if version == domain.RecommendationNew {
+		canonical, err := e.store.PreferenceSignals(ctx)
+		if err != nil {
+			return err
+		}
+		inputs = preferenceInputs(canonical)
+	} else {
+		if e.comparison.enabled(run.SessionID) {
+			signals = &inputs
+		}
+		profile, err = e.profileWithSignals(ctx, true, signals)
+		if err != nil {
+			return err
+		}
 	}
 	evidenceKeys := make([]string, 0, len(result.CandidateAssessments))
 	for _, assessment := range result.CandidateAssessments {
@@ -62,7 +79,12 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 			ExcludedEvidence: excluded, ProtectedEvidence: protected,
 		},
 	}
-	scored, err := assessBatch(ctx, e.recommendationPolicy(), batch)
+	var scored []domain.ScoredAssessment
+	if version == domain.RecommendationNew {
+		scored, err = e.assessNew(ctx, repeatedPolicy{signals: inputs}, batch)
+	} else {
+		scored, err = assessBatch(ctx, e.recommendationPolicy(), batch)
+	}
 	if err != nil {
 		return err
 	}

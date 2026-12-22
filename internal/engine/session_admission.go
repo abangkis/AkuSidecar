@@ -84,6 +84,15 @@ func (e *Engine) startSessionWithComparison(ctx context.Context, intent string, 
 	if err := e.store.RequireHealthyDatabase(ctx); err != nil {
 		return domain.Session{}, err
 	}
+	if compare {
+		version, err := e.store.NextRecommendation(ctx)
+		if err != nil {
+			return domain.Session{}, err
+		}
+		if version != domain.RecommendationCurrent {
+			return domain.Session{}, errors.New("passive comparison requires Current")
+		}
+	}
 	if err := policy.Validate(); err != nil {
 		return domain.Session{}, err
 	}

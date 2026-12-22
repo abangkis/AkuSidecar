@@ -641,12 +641,13 @@ type Session struct {
 }
 
 type PreparedBatch struct {
-	SessionID  string  `json:"sessionId"`
-	Status     string  `json:"status"`
-	PreparedAt string  `json:"preparedAt"`
-	ExpiresAt  string  `json:"expiresAt"`
-	ItemCount  int     `json:"itemCount"`
-	Urgency    float64 `json:"highestUrgency"`
+	RecommendationVersion string  `json:"recommendationVersion"`
+	SessionID             string  `json:"sessionId"`
+	Status                string  `json:"status"`
+	PreparedAt            string  `json:"preparedAt"`
+	ExpiresAt             string  `json:"expiresAt"`
+	ItemCount             int     `json:"itemCount"`
+	Urgency               float64 `json:"highestUrgency"`
 }
 
 type AutoUpdateTickReceipt struct {

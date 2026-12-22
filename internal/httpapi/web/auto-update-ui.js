@@ -135,6 +135,10 @@ export function createAutoUpdateUi({
     if (status.supplyBackoffUntil && Date.parse(status.supplyBackoffUntil) > Date.now()) diagnostics.push(`Supply cooldown until ${formatDate(status.supplyBackoffUntil)}`);
     if (status.technicalBackoffUntil && Date.parse(status.technicalBackoffUntil) > Date.now()) diagnostics.push(`Retry cooldown until ${formatDate(status.technicalBackoffUntil)}`);
     diagnostics.push(...captureBehaviorDiagnostics(status.captureBehavior, { sourceLabel, formatMoment: formatDate }));
+    if (prepared) {
+      const origins = status.preparedBatches.map(batch => batch.recommendationVersion === "new-repeated-v1" ? "New" : "Current");
+      diagnostics.push("Prepared in order: " + origins.join(" → "));
+    }
     queue.textContent = diagnostics.join(" · ");
     const actual = quotaUsed === used ? "" : ` · ${formatTokenCount(used)} actual today`;
     const manualReset = status.lastManualBudgetResetAt ? ` · quota reset ${formatDate(status.lastManualBudgetResetAt)}` : "";

@@ -149,6 +149,15 @@
               <button id="save-runtime-settings" class="primary-button" type="submit" form="runtime-settings-form" disabled>Save settings</button>
             </div>
           </div>
+        <div class="settings-card">
+          <div class="settings-row">
+            <span class="settings-copy"><strong>Timeline recommendations</strong>
+              <small id="recommendation-status" role="status">Loading next batch preference…</small>
+              <small>New requires stronger evidence to filter an item. Discovery stays the same. Running and prepared batches keep their original version.</small>
+            </span>
+            <button type="button" class="secondary-button" id="switch-recommendation" disabled>Switch version</button>
+          </div>
+        </div>
         <form id="runtime-settings-form" class="settings-form">
           <fieldset class="settings-group">
             <legend>Personalization</legend>

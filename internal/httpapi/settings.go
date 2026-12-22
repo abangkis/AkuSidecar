@@ -6,6 +6,22 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+func (s *Server) setNextRecommendation(w http.ResponseWriter, r *http.Request) error {
+	var body struct {
+		Version string `json:"version"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		return err
+	}
+	if !domain.ValidRecommendation(body.Version) {
+		return badRequest("Choose Current or New")
+	}
+	if err := s.engine.SetNextRecommendation(r.Context(), body.Version); err != nil {
+		return conflict(err.Error())
+	}
+	return writeJSON(w, http.StatusOK, body)
+}
+
 func (s *Server) settings(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
 	settings, err := s.engine.Settings(ctx)

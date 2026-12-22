@@ -25,9 +25,27 @@ invalid proposals, and check one capture command and one inference with
 synthetic usage of 101 input and 17 output tokens. These are accounting
 fixtures, not measurements of live cost or latency.
 
-Only Current is wired for production. The in-process interface isolates data
+Current remains the default. The in-process interface isolates data
 and exposes no host services. It does not sandbox arbitrary Go code. A future
 policy must isolate its fitted state before live use.
+
+## Stage D switch
+
+Settings offers a separate action for the next batch. PUT
+`/api/recommendation/next` takes a single version, `current-v1` (the original
+selection-v1 policy) or `new-repeated-v1`. The saved choice survives restart.
+A pending choice can be replaced before the next admission. The engine serializes
+the write with session creation. Only one session can be admitted, so a switch
+takes effect when the running session finishes or the reader cancels it.
+Session coverage records version and eligibility mode. Legacy sessions use Current.
+The queue shows original versions in preparation order. Switching does not reveal
+or rerank anything, change discovery, or update provider or source settings.
+
+New fits canonical feedback per source and never reads or writes Current's profile.
+The host checks proposals before normal publication. New shares the two worker
+slots and 100 ms deadline with passive evaluation. A failure ends that selection
+without automatic retry under Current. Choose Current for subsequent batches.
+Passive diagnostics require Current. A full database reset clears the choice.
 
 ## Stage C development comparison
 

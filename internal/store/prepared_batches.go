@@ -41,7 +41,8 @@ func (s *Store) PreparedBatches(ctx context.Context) ([]domain.PreparedBatch, er
 	now := s.Now().UTC().Format(time.RFC3339Nano)
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT b.session_id,b.state,b.prepared_at,b.expires_at,COUNT(t.id),COALESCE(MAX(CAST(json_extract(t.assessment_json,'$.urgency') AS REAL)),0) AS urgency
-		FROM auto_update_batches b LEFT JOIN timeline_items t ON t.session_id=b.session_id
+		,COALESCE(json_extract(s.coverage_json,'$.recommendationVersion'),'current-v1')
+        FROM auto_update_batches b JOIN sessions s ON s.id=b.session_id LEFT JOIN timeline_items t ON t.session_id=b.session_id
 		WHERE b.state='prepared' AND (b.expires_at IS NULL OR b.expires_at>?)
 		GROUP BY b.session_id,b.state,b.prepared_at,b.expires_at
 		ORDER BY b.prepared_at,b.created_at`, now)
@@ -52,7 +53,7 @@ func (s *Store) PreparedBatches(ctx context.Context) ([]domain.PreparedBatch, er
 	result := []domain.PreparedBatch{}
 	for rows.Next() {
 		var batch domain.PreparedBatch
-		if err := rows.Scan(&batch.SessionID, &batch.Status, &batch.PreparedAt, &batch.ExpiresAt, &batch.ItemCount, &batch.Urgency); err != nil {
+		if err := rows.Scan(&batch.SessionID, &batch.Status, &batch.PreparedAt, &batch.ExpiresAt, &batch.ItemCount, &batch.Urgency, &batch.RecommendationVersion); err != nil {
 			return nil, err
 		}
 		result = append(result, batch)
@@ -101,7 +102,7 @@ func (s *Store) RevealPreparedBatch(ctx context.Context, sessionID, presentation
 		return domain.PreparedBatch{}, err
 	}
 	var batch domain.PreparedBatch
-	if err := s.db.QueryRowContext(ctx, `SELECT b.session_id,b.state,COALESCE(b.prepared_at,''),COALESCE(b.expires_at,''),COUNT(t.id),COALESCE(MAX(CAST(json_extract(t.assessment_json,'$.urgency') AS REAL)),0) FROM auto_update_batches b LEFT JOIN timeline_items t ON t.session_id=b.session_id WHERE b.session_id=? GROUP BY b.session_id,b.state,b.prepared_at,b.expires_at`, sessionID).Scan(&batch.SessionID, &batch.Status, &batch.PreparedAt, &batch.ExpiresAt, &batch.ItemCount, &batch.Urgency); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT b.session_id,b.state,COALESCE(b.prepared_at,''),COALESCE(b.expires_at,''),COUNT(t.id),COALESCE(MAX(CAST(json_extract(t.assessment_json,'$.urgency') AS REAL)),0),COALESCE(json_extract(s.coverage_json,'$.recommendationVersion'),'current-v1') FROM auto_update_batches b JOIN sessions s ON s.id=b.session_id LEFT JOIN timeline_items t ON t.session_id=b.session_id WHERE b.session_id=? GROUP BY b.session_id,b.state,b.prepared_at,b.expires_at`, sessionID).Scan(&batch.SessionID, &batch.Status, &batch.PreparedAt, &batch.ExpiresAt, &batch.ItemCount, &batch.Urgency, &batch.RecommendationVersion); err != nil {
 		return domain.PreparedBatch{}, err
 	}
 	return batch, nil

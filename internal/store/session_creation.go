@@ -53,11 +53,17 @@ func (s *Store) createUpdateSession(ctx context.Context, intent string, settings
 	sessionID := domain.NewID("session")
 	configuredSources := append([]domain.Source(nil), settings.ActiveSources...)
 	sources := append([]domain.Source(nil), configuredSources...)
+	version, err := s.NextRecommendation(ctx)
+	if err != nil {
+		return domain.Session{}, err
+	}
 	coverageValue := map[string]any{
-		"sourceWaitMode":  settings.SourceWaitMode,
-		"trigger":         policy.Trigger,
-		"delivery":        policy.Delivery,
-		"budgetAuthority": policy.BudgetAuthority,
+		"recommendationVersion": version,
+		"recommendationMode":    settings.PreferenceEligibilityMode,
+		"sourceWaitMode":        settings.SourceWaitMode,
+		"trigger":               policy.Trigger,
+		"delivery":              policy.Delivery,
+		"budgetAuthority":       policy.BudgetAuthority,
 	}
 	if policy.Delivery == domain.UpdateDeliveryPrepared && policy.CaptureBudgetStart != nil {
 		coverageValue["captureBudgetStart"] = policy.CaptureBudgetStart
