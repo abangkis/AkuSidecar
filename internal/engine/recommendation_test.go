@@ -123,7 +123,7 @@ func TestRecommendationHostRejectsInvalidProposals(t *testing.T) {
 func TestRecommendationHostOwnsPublication(t *testing.T) {
 	for _, mode := range []string{"success", "foreign", "revoked"} {
 		t.Run(mode, func(t *testing.T) {
-			f := newCandidateEvaluationFixture(t)
+			f := candidateEvaluationWithChoice(t, domain.RecommendationCurrent)
 			calls, assessments := 0, 0
 			f.e.provider = &candidateEvaluationProvider{analyze: func(ctx context.Context, r domain.Run, o domain.Observation, k []domain.ReasonedItem) (domain.ReasoningResult, domain.ReasoningTelemetry, error) {
 				calls++

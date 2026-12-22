@@ -7,6 +7,40 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+func TestRecommendationDefaultAndLegacySession(t *testing.T) {
+	ctx := t.Context()
+	s := openTestStore(t)
+	if next, err := s.NextRecommendation(ctx); err != nil || next != domain.RecommendationNew {
+		t.Fatal(next, err)
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO sessions(id,intent,status,max_items_per_source,max_items_total,created_at,coverage_json)
+		VALUES('legacy','before switch','completed',1,1,?,'{}')`, domain.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if got, _, err := s.SessionRecommendation(ctx, "legacy"); err != nil || got != domain.RecommendationCurrent {
+		t.Fatal(got, err)
+	}
+	if err := s.SetNextRecommendation(ctx, domain.RecommendationCurrent); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ResetLearning(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.NextRecommendation(ctx); err != nil || got != domain.RecommendationCurrent {
+		t.Fatal(got, err)
+	}
+	settings, err := s.GetSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.FullReset(ctx, settings); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.NextRecommendation(ctx); err != nil || got != domain.RecommendationNew {
+		t.Fatal(got, err)
+	}
+}
+
 func TestRecommendationSwitchAcrossActiveFullAndRestart(t *testing.T) {
 	ctx := t.Context()
 	s := openTestStore(t)
@@ -21,7 +55,7 @@ func TestRecommendationSwitchAcrossActiveFullAndRestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	versions := []string{domain.RecommendationCurrent, domain.RecommendationNew}
+	versions := []string{domain.RecommendationNew, domain.RecommendationCurrent}
 	ids := []string{}
 	for i, version := range versions {
 		session, err := createPreparedUpdateSession(s, ctx, "recommendation trial", settings)
@@ -58,7 +92,7 @@ func TestRecommendationSwitchAcrossActiveFullAndRestart(t *testing.T) {
 	if err != nil || len(before) != 2 {
 		t.Fatal(before, err)
 	}
-	if err = s.SetNextRecommendation(ctx, domain.RecommendationNew); err != nil {
+	if err = s.SetNextRecommendation(ctx, domain.RecommendationCurrent); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.SetNextRecommendation(ctx, "unknown"); err == nil {
@@ -71,10 +105,10 @@ func TestRecommendationSwitchAcrossActiveFullAndRestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer reopened.Close()
-	if next, err := reopened.NextRecommendation(ctx); err != nil || next != domain.RecommendationNew {
+	if next, err := reopened.NextRecommendation(ctx); err != nil || next != domain.RecommendationCurrent {
 		t.Fatal(next, err)
 	}
-	if err = reopened.SetNextRecommendation(ctx, domain.RecommendationCurrent); err != nil {
+	if err = reopened.SetNextRecommendation(ctx, domain.RecommendationNew); err != nil {
 		t.Fatal(err)
 	}
 	if after, err := reopened.PreparedBatches(ctx); err != nil || !reflect.DeepEqual(before, after) {

@@ -1,6 +1,7 @@
 package domain
 
 const (
+	// Deprecated: retain Current for explicit rollback and historical sessions.
 	RecommendationCurrent = "current-v1"
 	RecommendationNew     = "new-repeated-v1"
 )

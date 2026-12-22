@@ -13,9 +13,10 @@ test("switch affects only next ranking and rejects a second click while saving",
     return options.body;
   };
   renderRecommendationSwitch({ $: id => id === "#switch-recommendation" ? button : label, state, api, showError: assert.fail });
-  assert.match(label.textContent, /Current/);
+  assert.match(label.textContent, /Current \(deprecated\)/);
   await Promise.all([button.onclick(), button.onclick()]);
-  assert.match(label.textContent, /New/);
+  assert.match(label.textContent, /New \(default\)/);
+  assert.match(button.textContent, /Roll back to Current/);
   await button.onclick();
   assert.deepEqual(calls, [{ version: "new-repeated-v1" }, { version: "current-v1" }]);
   assert.match(label.textContent, /Current/);

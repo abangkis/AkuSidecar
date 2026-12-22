@@ -10,7 +10,6 @@ import (
 
 func TestRecommendationNewSinglePublication(t *testing.T) {
 	f := newCandidateEvaluationFixture(t)
-	f.exec(t, `UPDATE sessions SET coverage_json=json_set(coverage_json,'$.recommendationVersion','new-repeated-v1') WHERE id=?`, f.session.ID)
 	if err := f.e.SetNextRecommendation(t.Context(), domain.RecommendationCurrent); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +36,6 @@ func TestRecommendationCapacityNeverReplays(t *testing.T) {
 	if err := f.e.SetNextRecommendation(ctx, domain.RecommendationNew); err != nil {
 		t.Fatal(err)
 	}
-	f.exec(t, `UPDATE sessions SET coverage_json=json_set(coverage_json,'$.recommendationVersion','new-repeated-v1') WHERE id=?`, f.session.ID)
 	f.e.provider = &candidateEvaluationProvider{analyze: candidateEvaluationResult}
 	f.e.comparison.mu.Lock()
 	f.e.comparison.workers = 2

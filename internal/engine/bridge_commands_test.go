@@ -26,7 +26,17 @@ type bridgeCommandFixture struct {
 // SQL changes only disposable fixture state; all command operations use Engine.
 func newBridgeCommandFixture(t *testing.T, sources ...domain.Source) bridgeCommandFixture {
 	t.Helper()
+	return bridgeCommandFixtureWithChoice(t, "", sources...)
+}
+
+func bridgeCommandFixtureWithChoice(t *testing.T, choice string, sources ...domain.Source) bridgeCommandFixture {
+	t.Helper()
 	e, state := testEngine(t)
+	if choice != "" {
+		if err := e.SetNextRecommendation(t.Context(), choice); err != nil {
+			t.Fatal(err)
+		}
+	}
 	manager := attachTestCapture(t, e)
 	db, err := sql.Open("sqlite", state.Path())
 	if err != nil {

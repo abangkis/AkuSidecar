@@ -26,7 +26,12 @@ func (p *candidateEvaluationProvider) Analyze(ctx context.Context, run domain.Ru
 
 func newCandidateEvaluationFixture(t *testing.T) bridgeCommandFixture {
 	t.Helper()
-	f := newBridgeCommandFixture(t, domain.SourceLinkedIn)
+	return candidateEvaluationWithChoice(t, "")
+}
+
+func candidateEvaluationWithChoice(t *testing.T, choice string) bridgeCommandFixture {
+	t.Helper()
+	f := bridgeCommandFixtureWithChoice(t, choice, domain.SourceLinkedIn)
 	settings, err := f.state.GetSettings(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -78,7 +83,8 @@ func candidateEvaluationCount(t *testing.T, f bridgeCommandFixture, query string
 func TestEngineCandidateEvaluationCharacterizationEffects(t *testing.T) {
 	for _, mode := range []string{"success", "knowledge-failure", "stage-failure", "provider-failure", "validation-failure", "preference-load-failure", "preference-save-failure", "evidence-lookup-failure", "completion-failure", "telemetry-failure", "timing-failure", "caller-cancellation"} {
 		t.Run(mode, func(t *testing.T) {
-			f := newCandidateEvaluationFixture(t)
+			// These effects include writes to Current's fitted profile.
+			f := candidateEvaluationWithChoice(t, domain.RecommendationCurrent)
 			f.exec(t, `CREATE TABLE evaluation_effects(sequence INTEGER PRIMARY KEY,effect TEXT NOT NULL)`)
 			f.exec(t, `CREATE TRIGGER evaluation_stage AFTER UPDATE OF stage ON runs WHEN NEW.stage='candidate_evaluation' BEGIN INSERT INTO evaluation_effects(effect) VALUES('stage'); END`)
 			f.exec(t, `CREATE TRIGGER evaluation_telemetry AFTER INSERT ON reasoning_invocations WHEN NEW.phase='candidate_evaluation' BEGIN INSERT INTO evaluation_effects(effect) VALUES('telemetry'); END`)

@@ -14,7 +14,7 @@ func (s *Store) NextRecommendation(ctx context.Context) (string, error) {
 	var version string
 	err := s.db.QueryRowContext(ctx, `SELECT json_extract(value_json,'$') FROM settings WHERE key='recommendation.next.v1'`).Scan(&version)
 	if errors.Is(err, sql.ErrNoRows) {
-		return domain.RecommendationCurrent, nil
+		return domain.RecommendationNew, nil
 	}
 	if err != nil {
 		return "", err
@@ -34,6 +34,7 @@ func (s *Store) SetNextRecommendation(ctx context.Context, version string) error
 	return err
 }
 
+// Sessions predating version selection always used Current, regardless of today's default.
 func (s *Store) SessionRecommendation(ctx context.Context, id string) (string, string, error) {
 	var version, mode string
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(json_extract(coverage_json,'$.recommendationVersion'),'current-v1'),

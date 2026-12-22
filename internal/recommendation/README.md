@@ -25,9 +25,10 @@ invalid proposals, and check one capture command and one inference with
 synthetic usage of 101 input and 17 output tokens. These are accounting
 fixtures, not measurements of live cost or latency.
 
-Current remains the default. The in-process interface isolates data
-and exposes no host services. It does not sandbox arbitrary Go code. A future
-policy must isolate its fitted state before live use.
+New is the default for new sessions without a saved choice, including after
+a full reset. Current is deprecated and retained for explicit rollback,
+historical sessions and passive comparisons. Existing choices, including
+Current, survive upgrades. Removal requires a separate decision.
 
 ## Stage D switch
 
@@ -45,7 +46,7 @@ New fits canonical feedback per source and never reads or writes Current's profi
 The host checks proposals before normal publication. New shares the two worker
 slots and 100 ms deadline with passive evaluation. A failure ends that selection
 without automatic retry under Current. Choose Current for subsequent batches.
-Passive diagnostics require Current. A full database reset clears the choice.
+Passive diagnostics require explicitly selecting Current first.
 
 ## Stage C development comparison
 

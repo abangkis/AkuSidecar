@@ -9,10 +9,11 @@ import (
 func TestReaderRulesQueued(t *testing.T) {
 	for _, mode := range []string{"current", "new", "revoked"} {
 		t.Run(mode, func(t *testing.T) {
-			f := newCandidateEvaluationFixture(t)
-			if mode != "current" {
-				f.exec(t, `UPDATE sessions SET coverage_json=json_set(coverage_json,'$.recommendationVersion','new-repeated-v1') WHERE id=?`, f.session.ID)
+			choice := ""
+			if mode == "current" {
+				choice = domain.RecommendationCurrent
 			}
+			f := candidateEvaluationWithChoice(t, choice)
 			p, err := f.e.SaveReaderRules(t.Context(), domain.ReaderRules{Rules: []domain.ReaderRule{{Topic: "example", Source: "linkedin", Layer: "durable", Direction: "more", Enabled: true}}})
 			if err != nil {
 				t.Fatal(err)

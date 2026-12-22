@@ -27,6 +27,7 @@ type Proposal struct {
 	Decision                               domain.SelectionDecision
 }
 
+// Deprecated: keep Current for rollback and reference comparisons.
 type Current struct{}
 
 func (Current) BuildProfile(signals []preference.Signal) preference.Profile {

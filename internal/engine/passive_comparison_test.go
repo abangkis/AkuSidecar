@@ -32,6 +32,12 @@ func TestPassiveComparisonAdmission(t *testing.T) {
 		t.Fatal("available outside dev")
 	}
 	e.config.Dev = true
+	if _, err = e.StartComparison(ctx); err == nil || !strings.Contains(err.Error(), "requires Current") {
+		t.Fatal("comparison must not implicitly switch away from New", err)
+	}
+	if err = e.SetNextRecommendation(ctx, domain.RecommendationCurrent); err != nil {
+		t.Fatal(err)
+	}
 	session, err := e.StartComparison(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +87,7 @@ func awaitComparison(t *testing.T, e *Engine, id string, source domain.Source) C
 func TestPassiveComparisonHostIsolation(t *testing.T) {
 	for _, mode := range []string{"off", "success", "panic", "cached"} {
 		t.Run(mode, func(t *testing.T) {
-			f := newCandidateEvaluationFixture(t)
+			f := candidateEvaluationWithChoice(t, domain.RecommendationCurrent)
 			defer f.e.Shutdown()
 			calls := 0
 			f.e.provider = &candidateEvaluationProvider{analyze: func(ctx context.Context, r domain.Run, o domain.Observation, k []domain.ReasonedItem) (domain.ReasoningResult, domain.ReasoningTelemetry, error) {

@@ -5,9 +5,9 @@ export function renderRecommendationSwitch({ $, state, api, showError }) {
   const choice = state.bootstrap.nextRecommendation;
   const current = choice === "current-v1";
   const target = current ? "new-repeated-v1" : "current-v1";
-  label.textContent = current ? "Next batch · Current" : choice === "new-repeated-v1"
-    ? "Next batch · New (experimental)" : "Choice unavailable. Select Current to recover.";
-  button.textContent = current ? "Use New next batch" : "Use Current next batch";
+  label.textContent = current ? "Next batch · Current (deprecated)" : choice === "new-repeated-v1"
+    ? "Next batch · New (default)" : "Choice unavailable. Select Current to recover.";
+  button.textContent = current ? "Use New next batch" : "Roll back to Current";
   button.disabled = false;
   button.onclick = async () => {
     if (button.disabled) return;
