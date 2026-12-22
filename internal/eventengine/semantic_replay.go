@@ -54,6 +54,7 @@ type SemanticReplayCorrections struct {
 
 type SemanticReplayClassification struct {
 	ObservedLocalBypassSessions           int `json:"observedLocalBypassSessions"`
+	ResolverTimeSkips                     int `json:"resolverTimeSkips"`
 	CounterfactualReviewCandidateSessions int `json:"counterfactualReviewCandidateSessions"`
 	ReceiptBackedReviewCandidateSessions  int `json:"receiptBackedReviewCandidateSessions"`
 	LegacyAllNewReviewCandidateSessions   int `json:"legacyAllNewReviewCandidateSessions"`
@@ -127,7 +128,9 @@ func AnalyzeSemanticReplay(ctx context.Context, state SemanticReplayReader, limi
 		report.TriggerOverlapBuckets[replayOverlapBucket(overlap, overlapAvailable)]++
 		report.Corrections.ActiveUserCorrections += session.ActiveCorrections
 		report.Corrections.UndoneUserCorrections += session.UndoneCorrections
-		if !session.ResolverInvoked && (session.InvocationStatus == "completed" || session.InvocationStatus == "bypassed") {
+		if !session.ResolverInvoked && (session.TriggerReason == insufficientResolverTime || session.TriggerReason == "batch_ai_deadline") {
+			report.Classification.ResolverTimeSkips++
+		} else if !session.ResolverInvoked && (session.InvocationStatus == "completed" || session.InvocationStatus == "bypassed") {
 			report.Classification.ObservedLocalBypassSessions++
 		}
 		if len(session.Reports) == 0 {

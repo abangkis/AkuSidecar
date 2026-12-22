@@ -45,9 +45,10 @@ prompts, or model explanations.
 sessions whose retained reports are all `new_event` and have no active or
 undone correction. It is a subset of `requiresModelSessions` under the current
 runtime policy, not a disjoint bucket and not a safe-to-skip decision.
-`observedLocalBypassSessions` records completed local-index or explicit
-bypassed sessions where `resolverInvoked` is false; it is not an inferred
-safety result. `requiresModelSessions` and the review-candidate counts include
+`resolverTimeSkips` counts uninvoked comparisons with an expired AI window
+or insufficient time. These are excluded from `observedLocalBypassSessions`,
+which counts the remaining completed or bypassed local paths.
+`requiresModelSessions` and the review-candidate counts include
 only sessions whose resolver was actually invoked. The analyzer cannot reproduce the original
 prompt because the exact historical shortlist is not persisted. Therefore
 this report cannot change runtime policy or prove that a future local gate is

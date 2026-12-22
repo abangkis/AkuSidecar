@@ -19,7 +19,16 @@ const (
 	localCatalogLimit        = 2000
 	historicalOverlapMinimum = 3
 	intraCheckOverlapMinimum = 3
+	// The fastest successful call in the initial 44 prepared New calls
+	// took 7.47s. This floor applies only after local matching needs AI.
+	minimumResolverWindow = 7 * time.Second
 )
+
+const insufficientResolverTime = "insufficient_resolver_time"
+
+func skipResolver(guarded bool, deadline, now time.Time) bool {
+	return guarded && !deadline.IsZero() && deadline.Sub(now) < minimumResolverWindow
+}
 
 type Engine struct {
 	store    *store.Store
@@ -144,6 +153,13 @@ func (e *Engine) processSession(ctx context.Context, sessionID string, settings 
 		}
 		if resolveCtx.Err() != nil {
 			summary.TriggerReason = "batch_ai_deadline"
+			if policy.guarded {
+				summary.Status = "bypassed"
+			}
+		} else if skipResolver(policy.guarded, deadline, time.Now()) {
+			// Keep expectComparison set so unresolved reports remain visible.
+			summary.Status = "bypassed"
+			summary.TriggerReason = insufficientResolverTime
 		} else {
 			summary.ResolverInvoked = true
 			model := e.modelForProfile(settings.ReasoningSemanticProfile)

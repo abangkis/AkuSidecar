@@ -521,9 +521,12 @@ export function createInboxUi({
         ].filter(Boolean).join(" \u00b7 ");
     const trigger = document.createElement("span");
     trigger.className = "event-resolution-trigger";
-    const triggerLabel = value.resolverInvoked ? "Resolver invoked" : "Local fast path";
+    const timeSkip = !value.resolverInvoked && ["insufficient_resolver_time", "batch_ai_deadline"].includes(value.triggerReason);
+    const triggerLabel = value.resolverInvoked ? "Resolver invoked" : timeSkip ? "Resolver skipped" : "Local fast path";
     const triggerTokens = value.triggerTokens?.length ? ` \u00b7 ${value.triggerTokens.join(", ")}` : "";
-    const triggerReason = humanize(value.triggerReason);
+    const triggerReason = timeSkip
+      ? (value.triggerReason === "batch_ai_deadline" ? "AI deadline reached" : "Less than 7 seconds of AI time left")
+      : humanize(value.triggerReason);
     trigger.textContent = `${triggerLabel}: ${triggerReason} \u00b7 ${value.historicalEventCount ?? 0} retained events \u00b7 strongest overlap ${value.strongestOverlap ?? 0}${triggerTokens}`;
     diagnostic.append(title, detail, trigger);
     return diagnostic;

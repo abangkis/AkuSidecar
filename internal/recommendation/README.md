@@ -151,3 +151,18 @@ Sidecar database and run `go test -count=1 -v ./internal/store -run
 ^TestResolverShadowReplayHistory$`. This opt-in test opens the database
 read-only and prints aggregate counts. It separates resolver timeouts
 from deadlines reached before a call could start.
+
+## Resolver admission
+
+Prepared New sessions check the AI deadline after local matching and
+shortlisting. If fewer than seven seconds remain, the comparison is
+bypassed with `insufficient_resolver_time`. An already expired window uses
+`batch_ai_deadline`. Both keep `resolverInvoked=false`. A timeout after
+dispatch is recorded as a failed invocation. Exact source replays and
+reader corrections still apply. Unverified comparisons retain separate
+reports with Possible overlap.
+
+Seven seconds is a conservative initial floor based on 37 successful
+calls (fastest 7.47 seconds) out of 44 on the observed dev profile.
+Recheck the floor when model latency changes. The 13–15 second capture
+forecasts remain observational and do not control resolver admission.

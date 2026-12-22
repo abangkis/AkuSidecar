@@ -2,6 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createTimelineActions } from "../internal/httpapi/web/timeline-actions.js";
 import { createTimelineContent } from "../internal/httpapi/web/timeline-content.js";
+import { createInboxUi } from "../internal/httpapi/web/inbox-ui.js";
+
+test("Inbox distinguishes skipped comparisons, local decisions and attempted timeouts", t => {
+  const old = globalThis.document;
+  t.after(() => { if (old) globalThis.document = old; else delete globalThis.document; });
+  globalThis.document = { createElement: () => ({ append(...children) { this.children = children; } }) };
+  const ui = createInboxUi({ humanize: value => value });
+  const label = (triggerReason, resolverInvoked = false, status = "bypassed") =>
+    ui.buildEventResolutionDiagnostic({ status, triggerReason, resolverInvoked, provider: "local-index" }).children[2].textContent;
+  assert.match(label("insufficient_resolver_time"), /Resolver skipped.*7 seconds/);
+  assert.match(label("batch_ai_deadline", false, "completed"), /Resolver skipped.*deadline reached/);
+  assert.match(label("batch_ai_deadline", true, "failed"), /Resolver invoked/);
+  assert.match(label("exact_source_replays", false, "completed"), /Local fast path/);
+});
 
 test("unresolved overlap shows provenance and keeps manual review", t => {
   const old = globalThis.document;

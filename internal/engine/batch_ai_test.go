@@ -114,29 +114,29 @@ func TestBatchAIQueueTimeoutReleasesWorker(t *testing.T) {
 type slowBatchResolver struct{ semanticAcceptanceResolver }
 
 func (r *slowBatchResolver) Resolve(ctx context.Context, _ []domain.SemanticCandidate, _ []domain.SemanticEvent) (domain.SemanticResolution, domain.ModelUsage, time.Duration, error) {
+	r.mu.Lock()
+	r.calls++
+	r.mu.Unlock()
 	start := time.Now()
 	select {
 	case <-ctx.Done():
 		return domain.SemanticResolution{}, domain.ModelUsage{}, time.Since(start), ctx.Err()
-	case <-time.After(3 * time.Second):
+	case <-time.After(10 * time.Second):
 		return domain.SemanticResolution{}, domain.ModelUsage{}, time.Since(start), errors.New("missing context deadline")
 	}
 }
 
 func TestBatchAISemanticTimeoutStillComposes(t *testing.T) {
-	for _, expired := range []bool{false, true} {
-		name := "slow"
-		if expired {
-			name = "already expired"
-		}
-		t.Run(name, func(t *testing.T) { checkSemanticDeadline(t, expired) })
-	}
+	t.Run("slow", func(t *testing.T) { checkSemanticDeadline(t, 82*time.Second, "batch_ai_deadline", true) })
+	t.Run("short window", func(t *testing.T) { checkSemanticDeadline(t, 89*time.Second, "insufficient_resolver_time", false) })
+	t.Run("already expired", func(t *testing.T) { checkSemanticDeadline(t, 91*time.Second, "batch_ai_deadline", false) })
 }
 
-func checkSemanticDeadline(t *testing.T, expired bool) {
+func checkSemanticDeadline(t *testing.T, offset time.Duration, reason string, invoked bool) {
 	ctx := context.Background()
 	e, _, clock, s, cmd := timedBatch(t)
-	e.events = eventengine.New(e.store, &slowBatchResolver{})
+	resolver := &slowBatchResolver{}
+	e.events = eventengine.New(e.store, resolver)
 	obs := streamFrame(cmd, 1, "complete", "7000000000000000001", "7000000000000000002")
 	fixtures := map[string]semanticAcceptanceFixture{}
 	for i, f := range sameLaunchFixtures() {
@@ -147,27 +147,47 @@ func checkSemanticDeadline(t *testing.T, expired bool) {
 	}
 	provider := semanticAcceptanceProvider{fixtures: fixtures}
 	e.provider = &candidateEvaluationProvider{analyze: func(ctx context.Context, r domain.Run, o domain.Observation, k []domain.ReasonedItem) (domain.ReasoningResult, domain.ReasoningTelemetry, error) {
-		if expired {
-			clock.offset.Store(int64(91 * time.Second))
-		}
+		clock.offset.Store(int64(offset))
 		return provider.Analyze(ctx, r, o, k)
 	}}
-	clock.offset.Store(int64(89 * time.Second))
 	if _, err := e.AcceptObservation(ctx, cmd.ID, cmd.RunID, obs); err != nil {
 		t.Fatal(err)
 	}
-	if !e.WaitForIdle(2500 * time.Millisecond) {
+	if !e.WaitForIdle(9500 * time.Millisecond) {
 		t.Fatal("resolver exceeded batch deadline")
 	}
 	summary, err := e.store.EventResolutionSummary(ctx, s.ID)
-	if err != nil || summary == nil || summary.DurationMS > 1500 || summary.TriggerReason != "batch_ai_deadline" || summary.ResolverInvoked == expired {
+	if err != nil || summary == nil || summary.DurationMS > 8500 || summary.TriggerReason != reason || summary.ResolverInvoked != invoked {
 		t.Fatalf("resolver=%+v err=%v", summary, err)
 	}
-	if expired && summary.Status != "completed" || !expired && summary.Status != "failed" {
-		t.Fatal(summary.Status)
+	resolver.mu.Lock()
+	calls := resolver.calls
+	resolver.mu.Unlock()
+	if invoked {
+		if calls != 1 || summary.Status != "failed" || summary.Error == nil {
+			t.Fatalf("calls=%d summary=%+v", calls, summary)
+		}
+	} else if calls != 0 || summary.Status != "bypassed" || summary.DurationMS != 0 || summary.Error != nil || summary.Provider != "local-index" {
+		t.Fatalf("calls=%d summary=%+v", calls, summary)
+	}
+	usage, err := e.store.SessionModelUsage(ctx, s.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, category := range usage.Categories {
+		if category.ID == "semantic_event_resolution" {
+			found = true
+			if category.InvocationCount != calls || (!invoked && category.Status != "not_invoked") {
+				t.Fatalf("calls=%d usage=%+v", calls, category)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing semantic resolution usage")
 	}
 	done, err := e.store.GetSession(ctx, s.ID)
-	if err != nil || done.Status != "completed" || len(done.Items) == 0 {
+	if err != nil || done.Status != "completed" || len(done.Items) != 2 {
 		t.Fatalf("status=%s items=%d err=%v", done.Status, len(done.Items), err)
 	}
 	for _, item := range done.Items {

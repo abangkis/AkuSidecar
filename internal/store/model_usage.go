@@ -160,7 +160,7 @@ func categoryNote(categoryID, status string) string {
 	case "candidate_evaluation":
 		return "No captured candidate required model evaluation."
 	case "semantic_event_resolution":
-		return "The local semantic path was sufficient; no model resolver was invoked."
+		return "No resolver call was made. Check the event resolution details for the reason."
 	case "ai_deep_detection":
 		return "Deep Detection was disabled, skipped for onboarding, or had no retained post to review."
 	case "living_topic_routing":
