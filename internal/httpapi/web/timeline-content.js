@@ -153,7 +153,9 @@ export function createTimelineContent({
     brief.className = "item-layout-view";
     const badge = document.createElement("span");
     badge.className = "evidence-badge";
-    badge.textContent = [humanize(item.evidenceState), `${Math.round((item.confidence ?? 0) * 100)}%`, humanize(item.knowledgeDelta)].filter(Boolean).join(" · ");
+    badge.textContent = entry.semanticEvent?.unresolved
+      ? [humanize(item.evidenceState), "Possible overlap"].filter(Boolean).join(" · ")
+      : [humanize(item.evidenceState), `${Math.round((item.confidence ?? 0) * 100)}%`, humanize(item.knowledgeDelta)].filter(Boolean).join(" · ");
     const title = document.createElement("h3");
     title.textContent = item.whatChanged;
     const why = document.createElement("p");

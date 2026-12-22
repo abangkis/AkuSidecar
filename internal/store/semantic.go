@@ -543,6 +543,7 @@ func (s *Store) attachSemanticEvents(ctx context.Context, items []domain.Timelin
 			return err
 		}
 		value.Corrected = corrected == 1
+		value.Unresolved = !value.Corrected && value.Relation == "new_event" && value.Confidence == 0 && value.Reason == domain.UnresolvedOverlapReason
 		if correctionID.Valid {
 			value.CorrectionID = correctionID.String
 		}

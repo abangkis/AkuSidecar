@@ -67,6 +67,11 @@ func (e *Engine) processSession(ctx context.Context, sessionID string, settings 
 		_ = e.store.SaveEventResolutionSummary(ctx, summary)
 		return summary, nil
 	}
+	version, _, err := e.store.SessionRecommendation(ctx, sessionID)
+	if err != nil {
+		return summary, err
+	}
+	policy := reportPolicy{guarded: version == domain.RecommendationNew}
 
 	cutoff := time.Now().UTC().AddDate(0, 0, -settings.KnowledgeRetentionDays).Format(time.RFC3339Nano)
 	catalog, err := e.store.ListSemanticEvents(ctx, cutoff, localCatalogLimit)
@@ -122,6 +127,8 @@ func (e *Engine) processSession(ctx context.Context, sessionID string, settings 
 	summary.SignalReceipt = &signalReceipt
 
 	var resolution domain.SemanticResolution
+	var resolverFailure error
+	policy.expectComparison = shouldResolve
 	if len(resolverCandidates) == 0 {
 		summary.TriggerReason = "exact_source_replays"
 	}
@@ -159,13 +166,19 @@ func (e *Engine) processSession(ctx context.Context, sessionID string, settings 
 			if err != nil {
 				summary.Status = "failed"
 				summary.Error = &domain.Failure{Code: "semantic_resolution_failed", Stage: "semantic_event_resolution", Message: err.Error(), Retryable: true}
-				_ = e.store.SaveEventResolutionSummary(context.Background(), summary)
-				return summary, err
+				if !policy.guarded || ctx.Err() != nil {
+					_ = e.store.SaveEventResolutionSummary(context.Background(), summary)
+					return summary, err
+				}
+				// Discard partial provider output. Preserve exact and manual links
+				// and report the original failure to the scheduler after persistence.
+				resolution = domain.SemanticResolution{}
+				resolverFailure = err
 			}
 		}
 	}
 
-	reports := resolveReports(candidates, shortlist, catalog, resolution, constraints, noveltyConstraints, settings.KnowledgeRetentionDays, settings.SemanticEventMergeThreshold)
+	reports := policy.resolveReports(candidates, shortlist, catalog, resolution, constraints, noveltyConstraints, settings.KnowledgeRetentionDays, settings.SemanticEventMergeThreshold)
 	duplicates := 0
 	for _, report := range reports {
 		if report.Relation == "duplicate_report" {
@@ -180,7 +193,7 @@ func (e *Engine) processSession(ctx context.Context, sessionID string, settings 
 	if err := e.store.SaveEventResolutionSummary(ctx, summary); err != nil {
 		return summary, err
 	}
-	return summary, nil
+	return summary, resolverFailure
 }
 
 func applyReceiptMetadata(summary *domain.EventResolutionSummary) {
@@ -230,14 +243,24 @@ func (e *Engine) ProcessTimelineItem(ctx context.Context, timelineID string, set
 	applyExactReplayConstraints(constraints, exactEventIDs, catalog)
 	resolverCandidates := candidatesRequiringResolution(candidates, constraints)
 	shortlist, _ := rankShortlist(resolverCandidates, catalog, settings.SemanticEventShortlist)
+	version, _, err := e.store.SessionRecommendation(ctx, candidate.SessionID)
+	if err != nil {
+		return domain.ResolvedSemanticReport{}, err
+	}
+	policy := reportPolicy{guarded: version == domain.RecommendationNew, expectComparison: len(shortlist) > 0}
 	var resolution domain.SemanticResolution
+	var resolverFailure error
 	if e.resolver != nil && len(shortlist) > 0 && len(resolverCandidates) > 0 {
 		resolution, _, _, err = e.resolve(ctx, resolverCandidates, shortlist, settings.ReasoningSemanticProfile)
 		if err != nil {
-			return domain.ResolvedSemanticReport{}, err
+			if !policy.guarded || ctx.Err() != nil {
+				return domain.ResolvedSemanticReport{}, err
+			}
+			resolution = domain.SemanticResolution{}
+			resolverFailure = err
 		}
 	}
-	reports := resolveReports(candidates, shortlist, catalog, resolution, constraints, noveltyConstraints, settings.KnowledgeRetentionDays, settings.SemanticEventMergeThreshold)
+	reports := policy.resolveReports(candidates, shortlist, catalog, resolution, constraints, noveltyConstraints, settings.KnowledgeRetentionDays, settings.SemanticEventMergeThreshold)
 	if len(reports) != 1 {
 		return domain.ResolvedSemanticReport{}, errors.New("selection correction produced no semantic report")
 	}
@@ -247,7 +270,7 @@ func (e *Engine) ProcessTimelineItem(ctx context.Context, timelineID string, set
 	if err := e.store.RefreshEventResolutionCounts(ctx, candidate.SessionID); err != nil {
 		return domain.ResolvedSemanticReport{}, err
 	}
-	return reports[0], nil
+	return reports[0], resolverFailure
 }
 
 func (e *Engine) resolve(ctx context.Context, candidates []domain.SemanticCandidate, shortlist []domain.SemanticEvent, profileID string) (domain.SemanticResolution, domain.ModelUsage, int64, error) {
@@ -410,7 +433,7 @@ func strongestIntraCheckSignal(candidates []domain.SemanticCandidate) triggerSig
 	return strongest
 }
 
-func resolveReports(candidates []domain.SemanticCandidate, shortlist, catalog []domain.SemanticEvent, resolution domain.SemanticResolution, constraints, noveltyConstraints map[string]map[string]string, retentionDays int, mergeThreshold float64) []domain.ResolvedSemanticReport {
+func (policy reportPolicy) resolveReports(candidates []domain.SemanticCandidate, shortlist, catalog []domain.SemanticEvent, resolution domain.SemanticResolution, constraints, noveltyConstraints map[string]map[string]string, retentionDays int, mergeThreshold float64) []domain.ResolvedSemanticReport {
 	decisions := map[string]domain.SemanticDecision{}
 	for _, decision := range resolution.Decisions {
 		if _, exists := decisions[decision.CandidateAlias]; !exists {
@@ -426,6 +449,7 @@ func resolveReports(candidates []domain.SemanticCandidate, shortlist, catalog []
 		allEvents[event.ID] = event
 	}
 	candidateEvents := map[string]domain.SemanticEvent{}
+	known := make(map[string]map[string]bool)
 	reports := make([]domain.ResolvedSemanticReport, 0, len(candidates))
 	for _, candidate := range candidates {
 		decision, hasDecision := decisions[candidate.Alias]
@@ -473,15 +497,23 @@ func resolveReports(candidates []domain.SemanticCandidate, shortlist, catalog []
 			if targetFound && decision.Relation == "duplicate_report" && decision.Confidence < mergeThreshold {
 				targetFound = false
 			}
+			if targetFound && policy.guarded && decision.Relation == "duplicate_report" &&
+				unsafeDuplicate(candidate, decision.Event, target, known[target.ID]) {
+				targetFound = false
+			}
 			if targetFound {
 				relation, confidence, reason = decision.Relation, decision.Confidence, decision.Reason
 			}
 		}
 
 		event := target
+		unresolved := false
 		if !targetFound {
 			var proposed domain.SemanticEvent
-			if hasDecision {
+			unresolved = policy.guarded && ((hasDecision && decision.Relation != "new_event") || (!hasDecision && policy.expectComparison))
+			if unresolved {
+				confidence, reason = 0, domain.UnresolvedOverlapReason
+			} else if hasDecision {
 				proposed = decision.Event
 				confidence = decision.Confidence
 				if strings.TrimSpace(decision.Reason) != "" {
@@ -492,7 +524,15 @@ func resolveReports(candidates []domain.SemanticCandidate, shortlist, catalog []
 			relation = "new_event"
 		}
 		event.LastSeenAt = domain.Now()
-		candidateEvents[candidate.Alias] = event
+		if policy.guarded && relation != "duplicate_report" && !unresolved {
+			if known[event.ID] == nil {
+				known[event.ID] = make(map[string]bool)
+			}
+			known[event.ID][claimKey(candidate.WhatChanged)] = true
+		}
+		if !unresolved {
+			candidateEvents[candidate.Alias] = event
+		}
 		reports = append(reports, domain.ResolvedSemanticReport{Candidate: candidate, Event: event, Relation: relation, Confidence: clampConfidence(confidence), Reason: reason})
 	}
 	return reports

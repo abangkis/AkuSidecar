@@ -90,6 +90,8 @@ export function createTimelineActions({
     const context = document.createElement("span");
     context.textContent = entry.semanticEvent.corrected
       ? "Event relationship corrected by you."
+      : entry.semanticEvent.unresolved
+      ? ["Possible overlap · kept for review", entry.source, entry.item?.author].filter(Boolean).join(" · ")
       : `${humanize(entry.semanticEvent.relation)} · ${Math.round((entry.semanticEvent.confidence || 0) * 100)}% confidence`;
     const button = document.createElement("button");
     button.type = "button";

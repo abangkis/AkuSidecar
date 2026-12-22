@@ -23,6 +23,7 @@ type semanticAcceptanceFixture struct {
 	author      string
 	text        string
 	whatChanged string
+	delta       string
 	eventKey    string
 	topicTags   []string
 }
@@ -40,6 +41,10 @@ func (p semanticAcceptanceProvider) Analyze(_ context.Context, run domain.Run, o
 			if !ok {
 				continue
 			}
+			delta := fixture.delta
+			if delta == "" {
+				delta = "new_event"
+			}
 			result.Items = append(result.Items, domain.ReasonedItem{
 				ID:             domain.NewID("item"),
 				WhatChanged:    fixture.whatChanged,
@@ -49,7 +54,7 @@ func (p semanticAcceptanceProvider) Analyze(_ context.Context, run domain.Run, o
 				SourceURLKind:  "native_post",
 				EvidenceKey:    fixture.evidenceKey,
 				EventKey:       fixture.eventKey,
-				KnowledgeDelta: "new_event",
+				KnowledgeDelta: delta,
 				Author:         fixture.author,
 				PublishedAt:    block.PublishedAt,
 				Confidence:     .98,
@@ -112,6 +117,43 @@ func (r *semanticAcceptanceResolver) callCount() int {
 }
 
 func TestSemanticAcceptanceMatrixEndToEnd(t *testing.T) {
+	t.Run("conflicting novelty survives hide and correction preserves positions", func(t *testing.T) {
+		fixtures := sameLaunchFixtures()
+		fixtures[1].delta = "contradiction"
+		fixtures[1].whatChanged = "The release has been withdrawn."
+		fixtures[1].text = "Moonshot AI withdrew the Kimi K3 open-weight model release."
+		runtime, _ := semanticAcceptanceRuntime(t, fixtures, acceptanceResolverFor("duplicate_report", .99), func(s *domain.Settings) {
+			s.SemanticEventMode = "hide"
+		})
+		runSemanticAcceptanceSession(t, runtime, fixtures)
+		before := acceptanceTimeline(t, runtime)
+		if len(before) != 2 {
+			t.Fatalf("expected both claims, got %d", len(before))
+		}
+		var disputed, original domain.TimelineItem
+		for _, item := range before {
+			if item.Item.KnowledgeDelta == "contradiction" {
+				disputed = item
+			} else {
+				original = item
+			}
+		}
+		if disputed.SemanticEvent == nil || !disputed.SemanticEvent.Unresolved || disputed.Source != domain.SourceLinkedIn {
+			t.Fatal("missing uncertainty or provenance")
+		}
+		if _, err := runtime.CorrectSemanticEvent(t.Context(), disputed.ID, "same_event", semanticEventID(original), "material_update"); err != nil {
+			t.Fatal(err)
+		}
+		after := acceptanceTimeline(t, runtime)
+		if len(after) != 2 || countSemanticRelation(after, "material_update") != 1 {
+			t.Fatal("lost correction")
+		}
+		for i, item := range after {
+			if item.ID != before[i].ID || item.SemanticEvent.Unresolved {
+				t.Fatal("changed order or stale uncertainty")
+			}
+		}
+	})
 	t.Run("true cross-source duplicate collapses and does not consume unique capacity", func(t *testing.T) {
 		fixtures := sameLaunchFixtures()
 		resolver := acceptanceResolverFor("duplicate_report", .95)

@@ -1889,7 +1889,10 @@ type ResolvedSemanticReport struct {
 	Corrected  bool              `json:"corrected"`
 }
 
+const UnresolvedOverlapReason = "Event overlap could not be verified."
+
 type TimelineSemanticEvent struct {
+	Unresolved     bool    `json:"unresolved,omitempty"`
 	EventID        string  `json:"eventId"`
 	CanonicalClaim string  `json:"canonicalClaim"`
 	Relation       string  `json:"relation"`

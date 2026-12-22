@@ -6,6 +6,9 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+// Keep the original Current policy as the reference for these tests.
+var resolveReports = reportPolicy{}.resolveReports
+
 func TestApplyReceiptMetadataProjectsActualExecution(t *testing.T) {
 	summary := domain.EventResolutionSummary{Model: "stable-model-id", Effort: "xhigh", Usage: domain.ModelUsage{ProviderModel: "qwen3.8:27b", NativeReasoning: "max"}}
 	applyReceiptMetadata(&summary)

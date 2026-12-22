@@ -170,4 +170,9 @@ func checkSemanticDeadline(t *testing.T, expired bool) {
 	if err != nil || done.Status != "completed" || len(done.Items) == 0 {
 		t.Fatalf("status=%s items=%d err=%v", done.Status, len(done.Items), err)
 	}
+	for _, item := range done.Items {
+		if item.SemanticEvent == nil || !item.SemanticEvent.Unresolved || item.SemanticEvent.Confidence != 0 {
+			t.Fatalf("missing unresolved overlap marker: %+v", item.SemanticEvent)
+		}
+	}
 }
