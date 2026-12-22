@@ -81,7 +81,15 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 	}
 	var scored []domain.ScoredAssessment
 	if version == domain.RecommendationNew {
-		scored, err = e.assessNew(ctx, repeatedPolicy{signals: inputs}, batch)
+		// Resolve permissions after provider work, including for queued runs.
+		// Serialize edits only with local selection and its durable receipt.
+		e.readerRulesMu.RLock()
+		defer e.readerRulesMu.RUnlock()
+		p, readErr := e.store.ReaderRules(ctx)
+		if readErr != nil {
+			return readErr
+		}
+		scored, err = e.assessNew(ctx, repeatedPolicy{signals: inputs, rules: p.ForRanking(run.Source, time.Now())}, batch)
 	} else {
 		scored, err = assessBatch(ctx, e.recommendationPolicy(), batch)
 	}

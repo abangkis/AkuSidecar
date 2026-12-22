@@ -32,10 +32,24 @@ func (e *Engine) SetNextRecommendation(ctx context.Context, version string) erro
 	return e.store.SetNextRecommendation(ctx, version)
 }
 
-type repeatedPolicy struct{ signals []preference.Signal }
+func (e *Engine) SaveReaderRules(ctx context.Context, p domain.ReaderRules) (domain.ReaderRules, error) {
+	e.operation.Lock()
+	defer e.operation.Unlock()
+	e.readerRulesMu.Lock()
+	defer e.readerRulesMu.Unlock()
+	if err := e.store.RequireHealthyDatabase(ctx); err != nil {
+		return domain.ReaderRules{}, err
+	}
+	return e.store.SaveReaderRules(ctx, p)
+}
+
+type repeatedPolicy struct {
+	signals []preference.Signal
+	rules   map[string]domain.ReaderRule
+}
 
 func (p repeatedPolicy) AssessBatch(b recommendation.Batch) []recommendation.Proposal {
-	return experimental.Fit(p.signals).WithRepeatedVeto().Assess(b.Candidates, b.Options)
+	return experimental.Fit(p.signals).WithRepeatedVeto().AssessLocal(b.Candidates, b.Options, p.rules)
 }
 
 type assessmentPolicy interface {

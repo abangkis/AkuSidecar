@@ -17,7 +17,7 @@ try {
  for(const[label,width,height]of[['desktop',1440,1000],['mobile',390,844]]){
   await page.send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:label==='mobile'});await page.navigate(origin);await until(`document.querySelector('#runtime-version')?.textContent.includes('go') && document.querySelector('#result-items .presentable-item')`);
   await until(`!document.querySelector('#timeline-panel')?.classList.contains('hidden')`);
-  const more='.feedback-actions > button:first-child',less='.feedback-actions > button:last-child';await click(less);await until(`document.querySelector('${less}')?.getAttribute('aria-pressed')==='true'`);await click(more);await until(`document.querySelector('${more}')?.getAttribute('aria-pressed')==='true'`);
+  const more='.feedback-actions > button:first-child',less='.feedback-actions > button:nth-of-type(2)';await click(less);await until(`document.querySelector('${less}')?.getAttribute('aria-pressed')==='true'`);await click(more);await until(`document.querySelector('${more}')?.getAttribute('aria-pressed')==='true'`);
   await page.evaluate(`document.querySelector('${more}').focus()`);assert.equal(await page.evaluate(`document.activeElement===document.querySelector('${more}')`),true);
   await shot(label+'-timeline');
   await page.send('Page.handleJavaScriptDialog',{accept:true}).catch(()=>{});
@@ -26,6 +26,15 @@ try {
   if(!alreadySaved){await click('.memory-read-later-button');await until(`document.querySelector('.memory-read-later-button')?.textContent==='Saved'`);assert.equal(dialogSeen,true);}else assert.equal(dialogSeen,false);
   if(typeof unsubscribe==='function')unsubscribe();
   await click('#settings-view-button');await until(`!document.querySelector('#settings-panel').classList.contains('hidden')`);
+  await click('#reader-rules summary');
+  await until(`document.querySelector('#reader-rules').open && (document.querySelector('[data-rules-list]').childElementCount || document.querySelector('[data-rules-status]').textContent==='No rules yet.')`);
+  await page.evaluate(`document.querySelector('#reader-rules [name=topic]').value='test-${label}'`);
+  await click('#reader-rules [name=enabled]');
+  await click('#reader-rules button[type=submit]');
+  await until(`document.querySelector('[data-rules-list]').textContent.includes('Active · test-${label}')`);
+  assert.equal(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'),true);
+  await click('#reader-rules summary');
+  await until(`document.querySelector('[data-rules-list]').childElementCount===0`);
   await page.evaluate(`(()=>{const field=document.querySelector('#timeline-capacity');field.value=field.value==='12'?'13':'12';field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await until(`!document.querySelector('#save-runtime-settings').disabled`);await shot(label+'-settings-dirty');
   await click('#save-runtime-settings');await until(`document.querySelector('#runtime-settings-status').textContent.startsWith('Saved') && document.querySelector('#save-runtime-settings').disabled`);

@@ -290,6 +290,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 		return s.onboarding(w, r)
 	case r.Method == http.MethodPut && p == "/api/onboarding":
 		return s.completeOnboarding(w, r)
+	case (r.Method == http.MethodGet || r.Method == http.MethodPut) && p == "/api/recommendation/rules":
+		return s.readerRules(w, r)
 	case r.Method == http.MethodPut && p == "/api/recommendation/next":
 		return s.setNextRecommendation(w, r)
 	case r.Method == http.MethodGet && p == "/api/settings":

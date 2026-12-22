@@ -79,3 +79,29 @@ ignores cancellation can retain its private copy until it exits. This limit
 is appropriate for the trusted, pure comparison experiment. Use process
 isolation before running code that requires forced termination, guaranteed
 memory reclamation or independent crash containment.
+
+## Reader rules in New
+
+Only explicit rules in the local editor and the optional Timeline correction
+control enter this layer. A rule grants one use, local ranking in New on the
+specified feed or all three supported feeds. No connector, reading history,
+provider, notification or native action has a grant. Current, historical replay
+and passive comparison keep their original inputs. More/Less retains its
+canonical meaning. A local correction never appends a feedback event.
+
+The engine resolves rules after provider evaluation and before scoring.
+Writes serialize with local selection through the run receipt. A prepared
+batch keeps its order. A stale editor must reload after another write or
+reset. Learning reset removes rules in the same transaction as feedback.
+Expired rules stay visible for inspection until forgotten. Earlier stored
+decisions and backups are not retroactively changed.
+
+Match exact topic tags after case and whitespace normalization. Source
+overrides take precedence, including a pause. Expiration restores any broader
+rule. Project and temporary rules require an end date. A project is a manual
+time window, never an inferred SI project. The quick correction lasts seven
+days. Experimental rank adjustments average distinct matching tags (+0.12
+or −0.12 with an additional −0.08 for familiar topics below 0.5 novelty).
+Locked matches replace learned ranking and vetoes for that post. Negative
+adjustments do not demote protected updates. Existing evidence, continuity
+and capacity limits apply. These weights are hypotheses pending evaluation.

@@ -39,6 +39,49 @@ export function createTimelineFeedbackUI({
       logInteractionTrace("timeline_feedback", traceId, "rendered", { elapsedMs: Math.round(performance.now() - started) });
     });
     feedback.append(more, less);
+    const tags = entry.assessment?.topicTags;
+    if (Array.isArray(tags) && tags.length && ["linkedin", "instagram", "x"].includes(entry.source)) {
+      const detail = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Adjust in New";
+      const hint = document.createElement("small");
+      hint.textContent = "Optional reason for this source. A 7-day local rule overrides learned ranking on matching posts. Current still uses your original More/Less feedback.";
+      function choice(label, options) {
+        const select = document.createElement("select");
+        select.setAttribute("aria-label", label);
+        for (const [value, text] of options) {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = text;
+          select.append(option);
+        }
+        return select;
+      }
+      const topic = choice("Topic", tags.map(tag => [tag, tag]));
+      const reason = choice("Optional reason", [["known", "I know the basics"], ["later", "Less for now"], ["project", "Useful for my project"], ["neutral", "Just this post, keep the topic neutral"]]);
+      const apply = feedbackButton("Apply locally for 7 days");
+      const notice = document.createElement("small");
+      notice.setAttribute("role", "status");
+      apply.addEventListener("click", async () => {
+        if (apply.disabled) return;
+        apply.disabled = true;
+        const rule = feedbackRule(entry.source, topic.value, reason.value);
+        try {
+          const path = "/api/recommendation/rules";
+          const saved = await api(path);
+          if (saved.rules.some(r => r.topic.toLowerCase().trim() === rule.topic.toLowerCase().trim())) {
+            notice.textContent = "A rule already exists. Review it under Settings → New.";
+            return;
+          }
+          await api(path, { method: "PUT", body: { revision: saved.revision, rules: [...saved.rules, rule] } });
+          notice.textContent = "Saved for New. Edit or forget this rule in Settings.";
+        } catch (error) { showError(error); }
+        finally { apply.disabled = false; }
+      });
+      detail.className = "local-feedback";
+      detail.append(summary, hint, topic, reason, apply, notice);
+      feedback.append(detail);
+    }
     return feedback;
   }
 
@@ -64,4 +107,11 @@ export function createTimelineFeedbackUI({
   }
 
   return { build };
+}
+
+export function feedbackRule(source, topic, reason, now = Date.now()) {
+  return { source, topic, layer: reason === "project" ? "project" : "temporary",
+    direction: reason === "later" ? "less" : reason === "project" ? "more" : "neutral",
+    familiar: reason === "known", locked: true, enabled: true,
+    until: new Date(now + 7 * 86400000).toISOString() };
 }

@@ -30,6 +30,7 @@ func (s *Store) ResetLearning(ctx context.Context) error {
 		DELETE FROM content_context_feedback_events;
 		DELETE FROM preference_learning_ledger;
 		DELETE FROM preference_model;
+		DELETE FROM settings WHERE key='recommendation.rules.v1';
 		DELETE FROM meta WHERE key='calibration_first_run_status';
 		INSERT INTO meta(key,value) VALUES('preference_signal_reset_at',?)
 		ON CONFLICT(key) DO UPDATE SET value=excluded.value;`, domain.Now()); err != nil {

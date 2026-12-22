@@ -51,7 +51,7 @@ export function createSettingsOperations({
       ? "AI detection can be wrong. Only direct evidence and Deep-confirmed strong signals will be hidden. Posts remain stored locally and can be restored by disabling Hide."
       : full
         ? "AkuBrowser will first revoke all optional source permissions, then create and verify a local SQLite backup before erasing Timeline, runs, learning data, onboarding, and local settings. The browser profile, AkuBridge installation, and existing website sign-ins are preserved."
-        : "AkuBrowser will erase calibration, More/Less feedback, and the fitted preference model. Timeline, source setup, and runtime settings remain.";
+        : "AkuBrowser will erase calibration, More/Less feedback, New's local rules and the fitted preference model. Timeline, source setup and runtime settings remain.";
     $("#reset-confirmation-phrase").textContent = aiHide ? AI_HIDE_CONFIRMATION_PHRASE : full ? "RESET AKUBROWSER" : "RESET LEARNING";
     $("#reset-confirmation-submit").textContent = aiHide ? "Activate Hide" : full ? "Confirm full reset" : "Confirm reset";
     $("#reset-confirmation-input").value = "";
@@ -110,6 +110,8 @@ export function createSettingsOperations({
         }
       }
       const response = await api(path, { method: "POST", body: { confirmation: phrase } });
+      const editor = $("#reader-rules");
+      if (editor) editor.open = false;
       if (operation === "full") {
         $("#reset-confirmation-status").textContent = `Verified backup ${response.reset?.backupFile || "created"}. Source access revoked; browser profile preserved. Returning to onboarding…`;
         state.settingsUnloadBypass = true;

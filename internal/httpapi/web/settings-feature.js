@@ -1,3 +1,4 @@
+import { bindReaderRules } from "./reader-rules.js";
 import { renderRecommendationSwitch } from "./recommendation-switch.js";
 import { applyReasoningRuntimeResponse } from "./reasoning-runtime-state.js";
 import { renderExecutableSelection, readExecutableSelection } from "./reasoning-executable-selection.js";
@@ -10,6 +11,7 @@ export function createSettingsFeature({
   function renderSettings(settings) {
     if (!settings) return;
     renderRecommendationSwitch({ $, state, api, showError });
+    bindReaderRules({ $, api, showError });
     renderReasoningProcesses(state.bootstrap?.reasoningProcesses ?? []);
     const reasoningRuntime = state.bootstrap?.reasoningRuntime;
     renderReasoningProviderControl(settings);

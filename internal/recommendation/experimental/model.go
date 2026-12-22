@@ -84,10 +84,14 @@ func (m Model) WithRepeatedVeto() Model {
 }
 
 func (m Model) Assess(candidates []domain.CandidateAssessment, options selection.Options) []recommendation.Proposal {
-	scored := selection.SelectWithSuppressionGuard(candidates, m.profile, options, func(a domain.CandidateAssessment) bool {
+	return m.AssessLocal(candidates, options, nil)
+}
+
+func (m Model) AssessLocal(candidates []domain.CandidateAssessment, options selection.Options, rules map[string]domain.ReaderRule) []recommendation.Proposal {
+	scored := selection.SelectWithLocalRanks(candidates, m.profile, options, func(a domain.CandidateAssessment) bool {
 		c := m.Confidence(a)
 		return c.AllowsVeto() || (m.version == RepeatedVersion && c.NegativeItems >= 3)
-	})
+	}, localRanks(candidates, rules, options))
 	out := recommendation.Proposals(scored)
 	for i := range out {
 		out[i].Decision.PolicyVersion = m.version

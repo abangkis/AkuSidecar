@@ -56,6 +56,17 @@ func SelectWithOptions(assessments []domain.CandidateAssessment, profile prefere
 // SelectWithSuppressionGuard allows a policy to withhold a preference veto.
 // It cannot override evidence, continuity, capacity or protection rules.
 func SelectWithSuppressionGuard(assessments []domain.CandidateAssessment, profile preference.Profile, options Options, allow func(domain.CandidateAssessment) bool) []domain.ScoredAssessment {
+	return SelectWithLocalRanks(assessments, profile, options, allow, nil)
+}
+
+type LocalRank struct {
+	Adjustment float64
+	Locked     bool
+}
+
+// A rank cannot admit a candidate below the evidence or baseline gates.
+// Locked corrections also remove learned promotion and suppression.
+func SelectWithLocalRanks(assessments []domain.CandidateAssessment, profile preference.Profile, options Options, allow func(domain.CandidateAssessment) bool, ranks map[string]LocalRank) []domain.ScoredAssessment {
 	if options.Limit < 0 {
 		options.Limit = 0
 	}
@@ -67,8 +78,16 @@ func SelectWithSuppressionGuard(assessments []domain.CandidateAssessment, profil
 			alignment = preference.Alignment(profile, assessment)
 		}
 		pref := preference.Score(profile, assessment)
+		rank := ranks[assessment.EvidenceKey]
+		if rank.Locked {
+			alignment = 0
+			pref = 0
+		}
 		excluded := options.ExcludedEvidence[assessment.EvidenceKey]
 		protected := !excluded && assessment.EvidenceStrength >= minimumEvidence && (options.ProtectedEvidence[assessment.EvidenceKey] || assessment.Materiality >= 0.85 || assessment.Urgency >= 0.85 || assessment.Novelty >= 0.90)
+		if !protected || rank.Adjustment > 0 {
+			pref += rank.Adjustment
+		}
 		baseline := !excluded && assessment.EvidenceStrength >= minimumEvidence && (base >= baselineAdmission || protected)
 		promotable := !excluded && profile.PromotionReady && assessment.EvidenceStrength >= preferenceTrustEvidence && base >= preferenceAdmission && alignment >= promotionThreshold
 		suppressed := options.Mode == "guarded_live" && profile.SuppressionReady && alignment <= suppressionThreshold && !protected
@@ -90,7 +109,7 @@ func SelectWithSuppressionGuard(assessments []domain.CandidateAssessment, profil
 	for index := range candidates {
 		order[index] = index
 	}
-	if profile.AuthorityReady {
+	if profile.AuthorityReady || len(ranks) > 0 {
 		sort.SliceStable(order, func(i, j int) bool {
 			return candidates[order[i]].scored.FinalScore > candidates[order[j]].scored.FinalScore
 		})

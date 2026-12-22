@@ -157,6 +157,24 @@
             </span>
             <button type="button" class="secondary-button" id="switch-recommendation" disabled>Switch version</button>
           </div>
+          <details id="reader-rules">
+            <summary>New · Interests and prior knowledge</summary>
+            <p class="settings-detail">Your rules affect only local ranking in New. Current ignores them. They are never sent to an AI provider or a social network. No reading history, Personal Memory or SI context is imported here.</p>
+            <p class="settings-detail">Use exact topic tags. A source-specific rule takes priority over an all-source rule. Changes affect upcoming selections, including queued work. Prepared items keep their order.</p>
+            <div data-rules-list></div>
+            <form autocomplete="off" class="settings-form" inert>
+              <label class="settings-row">Topic tag<input type="text" name="topic" maxlength="80" required></label>
+              <label class="settings-row">Apply to<select name="source"><option value="all">All supported sources</option><option value="linkedin">LinkedIn</option><option value="x">X</option><option value="instagram">Instagram</option></select></label>
+              <label class="settings-row">Interest<select name="layer"><option value="durable">Long term</option><option value="project">Active project</option><option value="temporary">Temporary curiosity</option></select></label>
+              <label class="settings-row">Expires at (local time)<input name="until" type="datetime-local"></label>
+              <label class="settings-row">Ranking<select name="direction"><option value="more">Raise priority</option><option value="neutral">Neutral</option><option value="less">Lower priority</option></select></label>
+              <label class="settings-row">I know the basics. Lower priority for low novelty.<input name="familiar" type="checkbox"></label>
+              <label class="settings-row">Lock ranking for matching posts and ignore learned preferences<input name="locked" type="checkbox"></label>
+              <label class="settings-row">Allow local ranking in New<input name="enabled" type="checkbox"></label>
+              <div><button type="submit" class="primary-button">Save rule</button> <button type="reset" class="secondary-button">Clear editor</button></div>
+            </form>
+            <small role="status" data-rules-status></small>
+          </details>
         </div>
         <form id="runtime-settings-form" class="settings-form">
           <fieldset class="settings-group">
@@ -574,7 +592,7 @@
             <p class="settings-group-note">Destructive operations require the exact typed confirmation and are blocked while an update is running.</p>
             <div class="settings-card">
               <div class="settings-row">
-                <span class="settings-copy"><strong>Reset learning</strong><small>Erase calibration, More/Less feedback, and the fitted preference model. Timeline, sources, and settings remain.</small></span>
+                <span class="settings-copy"><strong>Reset learning</strong><small>Erase calibration, More/Less feedback, New's local rules and the fitted preference model. Timeline, sources and runtime settings remain.</small></span>
                 <button id="open-reset-learning" class="secondary-button" type="button">Reset learning…</button>
               </div>
               <div class="settings-row reset-danger-row">

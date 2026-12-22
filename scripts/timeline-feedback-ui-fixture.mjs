@@ -71,7 +71,7 @@ const results = [];
 try {
   browser = await launchChrome({ chromePath, profilePath: join(root, "profile") });
   const page = await browser.createTemporaryPage();
-  const more = ".feedback-actions > button:first-child", less = ".feedback-actions > button:last-child";
+  const more = ".feedback-actions > button:first-child", less = ".feedback-actions > button:nth-of-type(2)";
   async function until(expression) {
     for (let i=0; i<100; i++) { if (await page.evaluate(expression)) return; await new Promise(resolve => setTimeout(resolve, 25)); }
     throw Error("Fixture state timeout: " + expression);

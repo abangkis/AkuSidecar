@@ -58,6 +58,7 @@ type Engine struct {
 	epoch                                    string
 	mu                                       sync.RWMutex
 	operation                                sync.Mutex
+	readerRulesMu                            sync.RWMutex
 	instagramReaderDiagnosticUsed            bool // guarded by operation
 	instagramReaderDiagnosticMu              sync.RWMutex
 	instagramReaderDiagnosticDone            chan struct{}         // guarded by mu
