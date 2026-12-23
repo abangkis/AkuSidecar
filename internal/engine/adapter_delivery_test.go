@@ -61,6 +61,11 @@ func sourceDeliveryFixture(t *testing.T, source domain.Source, enabled, fail boo
 
 func sourceDeliveryFixtureWithLimit(t *testing.T, source domain.Source, enabled, fail bool, behavior config.CaptureBehaviorConfig, clock store.Clock, limit int) (*Engine, *deliveryProbe, domain.Session, *domain.BridgeCommand) {
 	t.Helper()
+	return sourceDeliveryWithChoice(t, source, enabled, fail, behavior, clock, limit, "")
+}
+
+func sourceDeliveryWithChoice(t *testing.T, source domain.Source, enabled, fail bool, behavior config.CaptureBehaviorConfig, clock store.Clock, limit int, choice string) (*Engine, *deliveryProbe, domain.Session, *domain.BridgeCommand) {
+	t.Helper()
 	ctx := context.Background()
 	p := &deliveryProbe{calls: make(chan []string, 5), release: make(chan struct{}), fail: fail}
 	settings := domain.DefaultSettings("expanded", "quiet", "guarded_live", true)
@@ -86,6 +91,11 @@ func sourceDeliveryFixtureWithLimit(t *testing.T, source domain.Source, enabled,
 		}
 	})
 	e.RecordHeartbeat(ExpectedHeartbeat())
+	if choice != "" {
+		if err := e.SetNextRecommendation(ctx, choice); err != nil {
+			t.Fatal(err)
+		}
+	}
 	session, err := e.StartPreparedUpdateNow(ctx)
 	if err != nil {
 		t.Fatal(err)

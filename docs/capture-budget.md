@@ -112,10 +112,10 @@ across the run, including those removed later by continuity filtering.
 Stop on a terminal frame, no additional discovery, missing continuation,
 insufficient budget, expired deadline or refusal by an existing guard.
 
-Only the first eligible prefix is evaluated while capture continues.
-An empty first prefix has an explicit empty checkpoint. Later commands
-reuse that checkpoint. Sidecar evaluates the combined outstanding keys once
-at the end, after reconciliation, ad separation and continuity filtering.
+An empty first prefix has an explicit empty checkpoint. Except for prepared
+New X streams, only the first prefix is evaluated while capture continues.
+Sidecar evaluates outstanding keys at the end, after reconciliation,
+ad separation and continuity filtering.
 Repeated keys do not generate new assessments. A failed follow-up preserves
 accepted evidence. Cancellation invalidates the checkpoint and subsequent
 results. A replayed command is rejected without adding another observation.
@@ -191,18 +191,24 @@ separate planner path. Drain outstanding work and disable the flag to use
 the previous local or model planner for new sessions.
 
 X asks to continue only after a complete capture with successful scrolling,
-a new candidate in the final viewport, a native anchor and remaining budget.
+a native anchor, remaining budget and a fresh final candidate or a verified
+unseen post ahead. The optional X probe also runs on productive final
+viewports. A false `frontier.unseenAhead` means the bounded scan found no
+match. An absent field means unknown. Neither vetoes a fresh candidate.
 The next capture checks overlap before admitting evidence. Repeated native
 IDs cost no additional slots. Separate status IDs with identical text remain
 distinct. A depleted allowance stops scrolling. The host can still decline a
 request at queue or claim time. The sequence is independent of the legacy
 round cap once a stream starts.
 
-Sidecar queues a continuation with a durable pending evaluation, then
-evaluates eligible first-round evidence while the browser waits. Final
-selection still waits for both paths. A failed capture keeps the first result.
-Duplicate evidence is not evaluated again. A nonempty eligible delta can add
-one AI call. A failed or interrupted prefix fails closed until explicit retry.
+For prepared New X streams, Sidecar marks the checkpoint pending in the
+same transaction that queues each continuation with eligible evidence.
+The run worker evaluates only outstanding keys while the browser can claim
+the next command. Each nonempty delta can add one AI call. Current retains
+first-prefix overlap only. Final selection waits for both paths. A failed
+capture keeps assessed evidence. A failed or interrupted evaluation fails
+closed until explicit retry. At the batch deadline, only the final pass
+counts unassessed keys as deferred.
 Visible, targeted, daily and non-Bridge X capture paths retain their previous
 behavior.
 

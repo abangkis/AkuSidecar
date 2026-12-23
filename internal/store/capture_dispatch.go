@@ -105,7 +105,7 @@ func (s *Store) queueFollowUp(ctx context.Context, runID string, payload map[str
 			return domain.BridgeCommand{}, err
 		}
 		reusePrefix = accepted > 1
-		if seq != accepted+1 || (reusePrefix && (!ready || evaluatePrefix || delivery["stream"] != true)) {
+		if seq != accepted+1 || (reusePrefix && (!ready || (evaluatePrefix && source != domain.SourceX) || delivery["stream"] != true)) {
 			return domain.BridgeCommand{}, errors.New("invalid adapter sequence or prefix")
 		}
 	}
@@ -114,7 +114,11 @@ func (s *Store) queueFollowUp(ctx context.Context, runID string, payload map[str
 		if n, countErr := updated.RowsAffected(); countErr != nil || n != 1 {
 			return domain.BridgeCommand{}, errors.New("run no longer eligible for follow-up")
 		}
-		if progressive && !reusePrefix {
+		if progressive && reusePrefix && evaluatePrefix {
+			// Arm the next checkpoint atomically with the X command. A failed
+			// queue preserves the old prefix, an interrupted evaluation fails closed.
+			_, err = tx.ExecContext(ctx, "UPDATE progressive_evaluations SET result_json=NULL WHERE run_id=?", runID)
+		} else if progressive && !reusePrefix {
 			// NULL means interrupted or pending. An intentionally empty prefix is
 			// complete at queue time, even if the process stops before the next claim.
 			var result any

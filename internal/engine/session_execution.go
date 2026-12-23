@@ -238,7 +238,7 @@ func (e *Engine) process(ctx context.Context, runID string, allowPlanning bool) 
 	merged := mergeObservations(observations)
 	var promoted map[string]string
 	if len(observations) > 1 && (run.Source == domain.SourceX || observations[0].Coverage["adapterFrame"] != nil) {
-		promoted = deliveryPromotions(observations[0], merged)
+		promoted = deliveryPromotions(observations[:len(observations)-1], merged)
 	}
 	merged = organicDelivery(observations, merged)
 	mergeDurableRunCoverage(merged.Coverage, run.Coverage)
@@ -301,7 +301,7 @@ func (e *Engine) process(ctx context.Context, runID string, allowPlanning bool) 
 		_, continueX = acquisition.XFollowUpReason(run.Source, observations[0])
 	}
 	if !empty || hasAdapterDelivery(run, observations) || continueX {
-		followUpQueued, err := e.executeAcquisitionPlanning(ctx, runID, run, observations, merged, settings, allowPlanning)
+		followUpQueued, err := e.executeAcquisitionPlanning(ctx, runID, run, observations, merged, settings, allowPlanning, promoted)
 		if err != nil || followUpQueued {
 			return err
 		}

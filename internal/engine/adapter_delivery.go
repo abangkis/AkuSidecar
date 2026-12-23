@@ -79,7 +79,7 @@ func deliveryHead(source domain.Source, observations []domain.Observation) (capt
 	return g, f, nil
 }
 
-func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, observations []domain.Observation, merged domain.Observation, settings domain.Settings) (bool, error) {
+func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, observations []domain.Observation, merged domain.Observation, settings domain.Settings, promoted map[string]string) (bool, error) {
 	grant, frame, err := deliveryHead(run.Source, observations)
 	if err != nil {
 		return false, err
@@ -148,7 +148,7 @@ func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, observati
 		delete(payload, "maxAcquisitionRounds")
 	}
 	payload["adapterDelivery"] = transport
-	return e.queueProgressive(ctx, run, merged, settings, payload, receipt, frame.Seq == 1 && eligible > 0)
+	return e.queueProgressive(ctx, run, merged, settings, payload, receipt, frame.Seq == 1 && eligible > 0, promoted)
 }
 
 func (e *Engine) queuePlannedFollowUp(ctx context.Context, session domain.Session, run domain.Run, merged domain.Observation, settings domain.Settings, payload, receipt map[string]any) (bool, error) {
@@ -164,7 +164,7 @@ func (e *Engine) queuePlannedFollowUp(ctx context.Context, session domain.Sessio
 	} else {
 		eligible := acquisition.CandidateCount(merged)
 		receipt["initialEligibleKeys"] = eligible
-		return e.queueProgressive(ctx, run, merged, settings, payload, receipt, eligible > 0)
+		return e.queueProgressive(ctx, run, merged, settings, payload, receipt, eligible > 0, nil)
 	}
 	receipt["followUpQueued"] = true
 	merged.Coverage["acquisitionPlanning"] = receipt
@@ -177,7 +177,7 @@ func (e *Engine) queuePlannedFollowUp(ctx context.Context, session domain.Sessio
 	return true, nil
 }
 
-func (e *Engine) queueProgressive(ctx context.Context, run domain.Run, merged domain.Observation, settings domain.Settings, payload, receipt map[string]any, evaluatePrefix bool) (bool, error) {
+func (e *Engine) queueProgressive(ctx context.Context, run domain.Run, merged domain.Observation, settings domain.Settings, payload, receipt map[string]any, evaluatePrefix bool, promoted map[string]string) (bool, error) {
 	window, err := e.store.FollowUpWindow(ctx, run.ID, run.Source, e.capturePacingPolicy(), payload)
 	if err != nil {
 		return false, err
@@ -193,15 +193,32 @@ func (e *Engine) queueProgressive(ctx context.Context, run domain.Run, merged do
 	if err = e.store.SetRunCoverageField(ctx, run.ID, "acquisitionPlanning", receipt); err != nil || window.Stop != "" {
 		return false, err
 	}
-	if _, err = e.store.QueueAdapterFollowUp(ctx, run.ID, payload, evaluatePrefix); err != nil {
+	// Only later New X frames carry the previous prefix identity map.
+	var result domain.ReasoningResult
+	extend := promoted != nil && acquisition.CandidateCount(merged) > 0
+	if extend {
+		var found bool
+		result, found, err = e.store.ProgressiveEvaluation(ctx, run.ID)
+		if err != nil {
+			return false, err
+		}
+		if !found {
+			return false, errors.New("missing X evaluation checkpoint")
+		}
+	}
+	if _, err = e.store.QueueAdapterFollowUp(ctx, run.ID, payload, evaluatePrefix || extend); err != nil {
 		return false, err
 	}
-	if !evaluatePrefix {
+	if !evaluatePrefix && !extend {
 		return true, nil
 	}
 	// The browser can claim immediately. Keep the existing run worker until
 	// the prefix is durable. A concurrent terminal callback queues one rerun.
-	result, err := e.analyzeCandidates(ctx, run, deliveryDelta(merged, nil), settings)
+	if extend {
+		result, err = e.extendDelivery(ctx, run, merged, settings, promoted, result, false)
+	} else {
+		result, err = e.analyzeCandidates(ctx, run, deliveryDelta(merged, nil), settings)
+	}
 	if err == nil {
 		err = e.store.SaveProgressiveEvaluation(ctx, run.ID, result)
 	}

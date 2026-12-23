@@ -52,7 +52,7 @@ func TestDecisionDiagnosticsAtRuntimeBoundaries(t *testing.T) {
 	if err = state.SaveObservation(ctx, command.ID, run.ID, obs); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = e.executeAcquisitionPlanning(ctx, run.ID, run, []domain.Observation{obs}, obs, settings, true); err != nil {
+	if _, err = e.executeAcquisitionPlanning(ctx, run.ID, run, []domain.Observation{obs}, obs, settings, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	failure := e.classifyCaptureFailure(&workerprotocol.CaptureError{Code: private, Message: private}, collection.BackendHeadless, run.Source, run.ID)

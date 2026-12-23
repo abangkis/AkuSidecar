@@ -179,20 +179,53 @@ func TestXProgressiveUnchangedPrefix(t *testing.T) {
 }
 
 func TestXProgressiveStream(t *testing.T) {
-	for _, mode := range []string{"productive", "duplicate", "late", "partial", "ad"} {
+	for _, mode := range []string{"productive", "duplicate", "late", "partial", "ad", "middle_ad", "overlap", "delta_failure", "deadline", "current"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
 			clock := &deliveryClock{}
 			pacing := config.CaptureBehaviorConfig{Enabled: true, MinCaptureIntervalMS: 8000}
-			e, p, session, cmd := sourceDeliveryFixtureWithLimit(t, domain.SourceX, true, false, pacing, clock, 1)
+			choice := ""
+			if mode == "current" {
+				choice = domain.RecommendationCurrent
+			}
+			e, p, session, cmd := sourceDeliveryWithChoice(t, domain.SourceX, true, false, pacing, clock, 1, choice)
 			close(p.release)
 			run := cmd.RunID
 			var grantID string
+			seen := map[string]int{}
+			recordCall := func(expected string) {
+				t.Helper()
+				select {
+				case keys := <-p.calls:
+					if len(keys) != 1 || keys[0] != expected {
+						t.Fatal(keys)
+					}
+					seen[keys[0]]++
+				case <-time.After(3 * time.Second):
+					t.Fatal("evaluation did not start", expected)
+				}
+			}
 			want := 3
 			for seq := 1; seq <= 3; seq++ {
 				if seq > 1 {
-					if !e.WaitForIdle(3 * time.Second) {
+					if mode == "overlap" && seq == 3 {
+						// The third command must be claimable during the second evaluation.
+						recordCall("x:status:2")
+					} else if !e.WaitForIdle(3 * time.Second) {
 						t.Fatal("pending worker")
+					}
+					if seq == 2 && mode == "overlap" {
+						recordCall("x:status:1")
+						p.release = make(chan struct{})
+					}
+					if seq == 2 && mode == "delta_failure" {
+						p.fail = true
+					}
+					if seq == 3 && mode == "productive" {
+						checkpoint, found, err := e.store.ProgressiveEvaluation(ctx, run)
+						if err != nil || !found || len(checkpoint.CandidateAssessments) != 2 {
+							t.Fatal("missing second checkpoint", err)
+						}
 					}
 					if early, err := e.ClaimCommand(ctx, run, "bridge-test"); err != nil || early != nil {
 						t.Fatal("spacing bypassed", err)
@@ -246,7 +279,7 @@ func TestXProgressiveStream(t *testing.T) {
 					}
 					id := fmt.Sprintf("x:status:%d", i)
 					b := domain.Block{EvidenceKey: id, PlatformID: id, Text: "New evidence " + id, Author: "Author " + id}
-					if mode == "ad" && i == 1 {
+					if (mode == "ad" && i == 1) || (mode == "middle_ad" && i == 2) {
 						discloseAd(&b, "x", "Ad")
 					}
 					blocks = append(blocks, b)
@@ -260,18 +293,36 @@ func TestXProgressiveStream(t *testing.T) {
 						"frontier":     map[string]any{"scrollY": 120, "anchorKeys": []string{blocks[0].PlatformID}},
 						"adapterFrame": map[string]any{"version": 2, "grantId": g.ID, "seq": seq, "browserMs": seq * 1000, "stop": stop, "stream": true},
 					}}
+				if seq == 3 && mode == "deadline" {
+					clock.offset.Store(int64(91 * time.Second))
+					want = 2
+				}
 				if _, err := e.AcceptObservation(ctx, cmd.ID, run, o); err != nil {
 					t.Fatal(err)
+				}
+				if seq == 3 && mode == "overlap" {
+					close(p.release)
 				}
 				if want == 1 {
 					break
 				}
 			}
 			done := waitSession(t, e, session.ID, func(s domain.Session) bool { return s.Status != "running" })
+			if mode == "delta_failure" {
+				if done.Runs[0].Status != "failed" || len(p.calls) != 2 || len(done.Items) != 0 {
+					t.Fatal("failed checkpoint retried or published", done.Runs[0].Status, len(p.calls))
+				}
+				return
+			}
+			if mode == "deadline" {
+				r, _ := done.Runs[0].Coverage["progressiveDelivery"].(map[string]any)
+				if r["initialKeys"] != float64(2) || r["deferredKeys"] != float64(1) {
+					t.Fatal(r)
+				}
+			}
 			if done.Runs[0].Status != "completed" {
 				t.Fatal(done.Runs[0].Error)
 			}
-			seen := map[string]int{}
 			if mode == "productive" {
 				done = waitSession(t, e, session.ID, func(s domain.Session) bool { return s.Coverage["captureBudgetShadow"] != nil })
 				shadow := done.Coverage["captureBudgetShadow"].(map[string]any)
@@ -280,18 +331,22 @@ func TestXProgressiveStream(t *testing.T) {
 					t.Fatalf("missing X forecast: %+v", resolver)
 				}
 			}
-			calls := len(p.calls)
+			calls := len(seen) + len(p.calls)
 			for len(p.calls) > 0 {
 				for _, key := range <-p.calls {
 					seen[key]++
 				}
 			}
-			if calls > 2 || (mode == "ad" && calls != 1) || (mode == "productive" && calls != 2) {
+			wantCalls := want
+			if mode == "current" || mode == "ad" || mode == "middle_ad" {
+				wantCalls = 2
+			}
+			if calls != wantCalls {
 				t.Fatal("unexpected AI calls", calls)
 			}
 			for i := 1; i <= 3; i++ {
 				expected := 0
-				if i <= want && !(mode == "ad" && i == 1) {
+				if i <= want && !(mode == "ad" && i == 1) && !(mode == "middle_ad" && i == 2) {
 					expected = 1
 				}
 				if seen[fmt.Sprintf("x:status:%d", i)] != expected {

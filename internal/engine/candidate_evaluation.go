@@ -144,9 +144,9 @@ func (e *Engine) analyzeCandidates(ctx context.Context, run domain.Run, merged d
 
 // Reconciliation preserves snapshot and block positions. Use only its exact
 // identity promotions, before continuity filtering changes those positions.
-func deliveryPromotions(first, merged domain.Observation) map[string]string {
+func deliveryPromotions(previous []domain.Observation, merged domain.Observation) map[string]string {
 	promoted := map[string]string{}
-	for i, snapshot := range mergeObservations([]domain.Observation{first}).Snapshots {
+	for i, snapshot := range mergeObservations(previous).Snapshots {
 		for j, block := range snapshot.Blocks {
 			key := merged.Snapshots[i].Blocks[j].EvidenceKey
 			if prev, ok := promoted[block.EvidenceKey]; ok && prev != key {
@@ -169,6 +169,10 @@ func (e *Engine) evaluateDelivery(ctx context.Context, run domain.Run, merged do
 	if !found {
 		return e.analyzeCandidates(ctx, run, merged, settings)
 	}
+	return e.extendDelivery(ctx, run, merged, settings, promoted, result, true)
+}
+
+func (e *Engine) extendDelivery(ctx context.Context, run domain.Run, merged domain.Observation, settings domain.Settings, promoted map[string]string, result domain.ReasoningResult, final bool) (domain.ReasoningResult, error) {
 	eligible := map[string]bool{}
 	for _, snapshot := range merged.Snapshots {
 		for _, block := range snapshot.Blocks {
@@ -210,7 +214,10 @@ func (e *Engine) evaluateDelivery(ctx context.Context, run domain.Run, merged do
 				}
 			}
 			prefix := deliveryDelta(merged, deferred)
-			result.DeferredByBudget += len(deferred)
+			// Only the terminal pass knows the full set of deferred keys.
+			if final {
+				result.DeferredByBudget += len(deferred)
+			}
 			merged.Coverage["progressiveDelivery"] = map[string]any{"initialKeys": len(seen), "additionalKeys": 0, "deferredKeys": len(deferred), "reason": "batch_ai_deadline"}
 			bindReasoningSourceURLs(prefix, &result)
 			return result, validateReasoning(prefix, result)
