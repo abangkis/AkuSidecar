@@ -181,6 +181,40 @@ checks an initial allocation, cumulative time, overlap, replay rejection,
 terminal no-gain and key exhaustion. A separate engine test rejects live
 Facebook frames. No Facebook browser or account is required.
 
+## X3 — Offline replay of X continuation opportunities
+
+Run from the Sidecar root with an explicit local database. The replay uses
+one read-only snapshot and prints aggregate counts and milliseconds only.
+Omit the optional UTC cutoff to include earlier New batches.
+
+```powershell
+$env:AKU_X_REPLAY_DB = (Resolve-Path -LiteralPath ./runtime/aku-sidecar.db).Path
+$env:AKU_X_REPLAY_SINCE = '2026-12-23T18:23:00Z'
+go test -count=1 -v ./internal/store -run '^TestXOpportunityReplayHistory$'
+```
+
+Compare the same completed X runs in prepared New sessions, including partial
+sessions. Each scenario stops at most once. `negative` stops at queue time
+on an explicit false from the previous observation. `combined` uses the P1/P2
+forecast at queue and claim with 13, 14 or 15 seconds reserved.
+`combined_negative` requires both conditions. Missing signals remain unknown.
+The forecast keeps the original evaluation estimate fixed across scenarios.
+
+Evaluated and selected counts cover keys first seen from the stop onward.
+Unmatched keys lack a known first observation. Wait runs from queue to claim
+or retirement, and capture from claim to completion. A claim-time stop
+excludes the preceding wait. Overlap counts the union of X evaluation
+intervals estimated from invocation completion and duration. Other sources,
+reranking and resolver work may also affect latency.
+
+In the first six v189 batches, nine follow-ups included one unclaimed command.
+Six signals were negative and three positive. Stopping on negative alone
+exposed one delivered item. All three combined reserves with a negative
+signal stopped the same fourth capture, exposing zero selected keys.
+Of 14.842 seconds in that command, 10.082 overlapped evaluation.
+The remaining 4.760 seconds are observed exposure, not measured savings.
+Do not use this small sample to enable a runtime gate.
+
 ## E — Prepared X stream and pacing
 
 The development configuration enables `capture.xProgressiveV2`. The flag
