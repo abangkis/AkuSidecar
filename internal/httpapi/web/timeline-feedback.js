@@ -1,3 +1,5 @@
+import { rulePreview } from "./reader-rules.js";
+
 export function createTimelineFeedbackUI({
   api, feedbackButton, invalidateLibraryStorage, showError, logInteractionTrace,
   document = globalThis.document, crypto = globalThis.crypto, performance = globalThis.performance,
@@ -7,6 +9,9 @@ export function createTimelineFeedbackUI({
     feedback.className = "feedback-actions";
     const more = feedbackButton("More like this");
     const less = feedbackButton("Less like this");
+    for (const button of [more, less]) {
+      button.setAttribute("aria-description", "Rates this post immediately and can influence similar posts. No topic rule is created.");
+    }
     const renderDirection = () => {
       const direction = entry.feedback?.direction;
       const calibrationChoice = entry.feedback?.origin === "calibration" ? "Chosen during onboarding calibration" : "";
@@ -43,9 +48,9 @@ export function createTimelineFeedbackUI({
     if (Array.isArray(tags) && tags.length && ["linkedin", "instagram", "x"].includes(entry.source)) {
       const detail = document.createElement("details");
       const summary = document.createElement("summary");
-      summary.textContent = "Correct this assumption";
+      summary.textContent = "Set a topic rule";
       const hint = document.createElement("small");
-      hint.textContent = "Applies to matching posts from this source for 7 days in New. Higher or lower priority keeps stronger preferences in the same direction. Current still uses your original More/Less feedback.";
+      hint.textContent = "More/Less rates this post and can influence similar posts. A topic rule affects future matching posts in New for 7 days. Prepared items keep their order.";
       function choice(label, options) {
         const select = document.createElement("select");
         select.setAttribute("aria-label", label);
@@ -58,28 +63,84 @@ export function createTimelineFeedbackUI({
         return select;
       }
       const topic = choice("Topic", tags.map(tag => [tag, tag]));
-      const reason = choice("Optional reason", [["known", "I know the basics"], ["later", "Less for now"], ["project", "Useful for my project"], ["neutral", "Just this post, keep the topic neutral"]]);
-      const apply = feedbackButton("Apply locally for 7 days");
+      const reason = choice("Topic preference", [["known", "I know the basics"], ["later", "Less for now"], ["project", "Useful for my project"], ["neutral", "Keep this topic neutral"]]);
+      const apply = feedbackButton("Review topic rule");
+      const cancel = feedbackButton("Cancel");
+      const undo = feedbackButton("Undo rule");
+      undo.hidden = true;
       const notice = document.createElement("small");
       notice.setAttribute("role", "status");
+      const path = "/api/recommendation/rules";
+      let draft, savedRevision, generation = 0;
+      function reset() {
+        generation++;
+        draft = null;
+        apply.textContent = "Review topic rule";
+        notice.textContent = "";
+      }
+      topic.addEventListener("change", reset);
+      reason.addEventListener("change", reset);
+      detail.addEventListener("toggle", () => {
+        if (!detail.open) reset();
+      });
+      cancel.addEventListener("click", () => {
+        reset();
+        topic.selectedIndex = reason.selectedIndex = 0;
+        detail.open = false;
+      });
+      function busy(value) {
+        topic.disabled = reason.disabled = apply.disabled = cancel.disabled = undo.disabled = value;
+      }
       apply.addEventListener("click", async () => {
         if (apply.disabled) return;
-        apply.disabled = true;
-        const rule = feedbackRule(entry.source, topic.value, reason.value);
+        busy(true);
         try {
-          const path = "/api/recommendation/rules";
-          const saved = await api(path);
-          if (saved.rules.some(r => r.topic.toLowerCase().trim() === rule.topic.toLowerCase().trim())) {
-            notice.textContent = "A rule already exists. Review it under Settings → New.";
+          if (!draft) {
+            const current = generation;
+            const saved = await api(path);
+            if (!detail.open || current !== generation) return;
+            const rule = feedbackRule(entry.source, topic.value, reason.value);
+            const result = rulePreview(rule, saved.rules);
+            notice.textContent = result.error || result.text;
+            if (result.error) return;
+            draft = { rule, revision: saved.revision, rules: saved.rules };
+            apply.textContent = "Save locked rule";
             return;
           }
-          await api(path, { method: "PUT", body: { revision: saved.revision, rules: [...saved.rules, rule] } });
-          notice.textContent = "Saved for New. Edit or forget this rule in Settings.";
+          const { rule, revision, rules } = draft;
+          reset();
+          if (!detail.open) return;
+          if (Date.parse(rule.until) <= Date.now()) {
+            notice.textContent = "Preview expired. Review again.";
+            return;
+          }
+          const updated = await api(path, { method: "PUT", body: { revision, rules: [...rules, rule] } });
+          savedRevision = updated.revision;
+          undo.textContent = "Undo rule for " + rule.topic;
+          undo.hidden = false;
+          notice.textContent = "Saved in New until " + new Date(rule.until).toLocaleString() + ". Manage rules in Settings.";
+        } catch (error) { reset(); showError(error); }
+        finally { busy(false); }
+      });
+      undo.addEventListener("click", async () => {
+        if (undo.disabled || undo.hidden) return;
+        busy(true);
+        reset();
+        try {
+          const saved = await api(path);
+          if (saved.revision !== savedRevision) {
+            notice.textContent = "Rules changed. Review them in Settings → New.";
+          } else {
+            // Only the exact revision that appended this rule can be undone.
+            await api(path, { method: "PUT", body: { revision: savedRevision, rules: saved.rules.slice(0, -1) } });
+            notice.textContent = "Rule removed. More/Less feedback is unchanged.";
+          }
+          undo.hidden = true;
         } catch (error) { showError(error); }
-        finally { apply.disabled = false; }
+        finally { busy(false); }
       });
       detail.className = "local-feedback";
-      detail.append(summary, hint, topic, reason, apply, notice);
+      detail.append(summary, hint, topic, reason, notice, apply, cancel, undo);
       feedback.append(detail);
     }
     return feedback;

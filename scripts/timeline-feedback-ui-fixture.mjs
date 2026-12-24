@@ -40,9 +40,11 @@ ${functions}
 const entry = { id: 'item/one', feedback: { direction: 'more', origin: 'calibration' } };
 document.querySelector('article').append(buildActions(entry));
 window.qa.entry=entry; window.qa.ready=true;
+window.qa.buildFeedback = item => buildActions(item).querySelector(".feedback-actions");
 </script></body></html>`;
 const requests = [], held = [], moduleRequests = [];
 let hold = false, fail = false;
+let rules = { revision: "", rules: [] };
 function respond(response, body, status = 200) {
   response.writeHead(status, { "Content-Type": "application/json", "X-Aku-Sidecar-Instance-Epoch": "fixture-epoch" });
   response.end(JSON.stringify(status === 200 ? { feedback: { direction: body.direction, origin: "routine" } } : { error: "fixture_failure", message: "Synthetic feedback failure" }));
@@ -50,7 +52,18 @@ function respond(response, body, status = 200) {
 const server = createServer(async (req, res) => {
   try {
     if (req.url === "/") { res.setHeader("Content-Type", "text/html"); res.end(html); return; }
-    if (req.url === "/styles.css" || req.url === "/timeline-feedback.js") {
+    if (req.url === "/api/recommendation/rules") {
+      if (req.method === "PUT") {
+        let raw = ""; for await (const chunk of req) raw += chunk;
+        const next = JSON.parse(raw);
+        assert.equal(next.revision, rules.revision);
+        rules = { rules: next.rules, revision: String(Number(rules.revision) + 1) };
+      }
+      res.setHeader("Content-Type", "application/json");
+      res.end(JSON.stringify(rules));
+      return;
+    }
+    if (["/styles.css", "/timeline-feedback.js", "/reader-rules.js"].includes(req.url)) {
       moduleRequests.push(req.url); res.setHeader("Content-Type", req.url.endsWith(".css") ? "text/css" : "text/javascript");
       res.end(await readFile(join(web, req.url.slice(1)))); return;
     }
@@ -70,6 +83,7 @@ let browser;
 const results = [];
 try {
   browser = await launchChrome({ chromePath, profilePath: join(root, "profile") });
+  process.stderr.write("Chrome PID " + browser.pid + " profile " + browser.profilePath + "\n");
   const page = await browser.createTemporaryPage();
   const more = ".feedback-actions > button:first-child", less = ".feedback-actions > button:nth-of-type(2)";
   async function until(expression) {
@@ -113,6 +127,30 @@ try {
     const geometry = await page.evaluate(`(()=>{const a=document.querySelector('.timeline-primary-actions').getBoundingClientRect(), b=document.querySelector('.feedback-actions').getBoundingClientRect();return {primaryBottom:a.bottom,feedbackTop:b.top,primaryRight:a.right,feedbackLeft:b.left}})()`);
     assert.ok(label === "mobile" ? geometry.feedbackTop >= geometry.primaryBottom : geometry.feedbackLeft >= geometry.primaryRight);
     await shot(label + "-selected");
+    if (extracted && !sourcePath) {
+      await page.evaluate(`(() => {
+        const entry = Object.assign(window.qa.entry, {source:"x", assessment:{topicTags:["Local topic", "Second tag"]}});
+        document.querySelector(".feedback-actions").replaceWith(window.qa.buildFeedback(entry));
+      })()`);
+      const summary = ".local-feedback summary", review = ".local-feedback button:first-of-type";
+      const undo = ".local-feedback button:last-of-type";
+      await click(summary);
+      await click(review);
+      await until("document.querySelector('.local-feedback [role=status]').textContent.includes('on X until')");
+      assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+      await click(".local-feedback button:nth-of-type(2)");
+      assert.equal(rules.rules.length, 0);
+      await click(summary);
+      await click(review);
+      await until("document.querySelector('.local-feedback button').textContent === 'Save locked rule'");
+      await click(review);
+      await until("!document.querySelector('.local-feedback button:last-of-type').hidden");
+      assert.equal(rules.rules[0].source, "x");
+      await click(undo);
+      await until("document.querySelector('.local-feedback button:last-of-type').hidden");
+      assert.equal(rules.rules.length, 0);
+      assert.equal(requests.length, count + 5);
+    }
     results.push({ viewport:label,width,height,requests:5,keyboard:true,concurrency:true,error:true,focus:true,noOverflow:true,geometry });
   }
   if (extracted) assert.equal(moduleRequests.filter(x => x === "/timeline-feedback.js").length, 2);

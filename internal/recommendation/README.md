@@ -100,8 +100,13 @@ decisions and backups are not retroactively changed.
 Match exact topic tags after case and whitespace normalization. Source
 overrides take precedence, including a pause. Expiration restores any broader
 rule. Project and temporary rules require an end date. A project is a manual
-time window, never an inferred SI project. The quick correction lasts seven
-days. Experimental rank adjustments average distinct matching tags (+0.12
+time window, never an inferred SI project. More/Less rates a post and can
+influence similar posts. The separate Timeline rule preview fixes a seven-day
+window at review time and shows the local end time before saving. Cancel
+discards the draft. Undo requires the exact saved revision, so it cannot
+overwrite intervening edits. A matching tag on another source is independent.
+An existing same-source rule, including an expired one, must be edited or
+forgotten in Settings. Experimental rank adjustments average distinct matching tags (+0.12
 or −0.12 with an additional −0.08 for familiar topics below 0.5 novelty).
 Locked matches take precedence over unlocked hints. A positive lock sets a
 floor on the preference score and cancels a learned veto. A negative lock

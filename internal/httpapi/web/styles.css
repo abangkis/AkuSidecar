@@ -506,6 +506,8 @@ h3 { letter-spacing: -0.02em; }
 .source-link { color: var(--accent); font-size: 0.84rem; font-weight: 700; text-decoration: none; }
 .local-feedback { font-size: 12px; max-width: min(320px, 100%); overflow-wrap: anywhere; }
 .local-feedback summary { cursor: pointer; padding: 5px; }
+.local-feedback .feedback-button { margin: 2px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+[data-rule-preview] { overflow-wrap: anywhere; }
 .local-feedback[open] > :is(small, select) { display: block; max-width: 100%; margin-block: 6px; }
 .feedback-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .feedback-button { padding: 5px 8px; border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 0.72rem; }
