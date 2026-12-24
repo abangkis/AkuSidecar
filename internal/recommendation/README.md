@@ -103,9 +103,16 @@ rule. Project and temporary rules require an end date. A project is a manual
 time window, never an inferred SI project. The quick correction lasts seven
 days. Experimental rank adjustments average distinct matching tags (+0.12
 or −0.12 with an additional −0.08 for familiar topics below 0.5 novelty).
-Locked matches replace learned ranking and vetoes for that post. Negative
-adjustments do not demote protected updates. Existing evidence, continuity
-and capacity limits apply. These weights are hypotheses pending evaluation.
+Locked matches take precedence over unlocked hints. A positive lock sets a
+floor on the preference score and cancels a learned veto. A negative lock
+sets a ceiling and cancels a learned promotion. Both keep stronger feedback
+in the requested direction and preserve the original discovery alignment.
+A neutral lock clears learned ranking, including promotion and suppression.
+Familiarity can still lower the score of low-novelty content. Tied opposing
+locks with zero net adjustment are neutral. During cold start only the local
+adjustment changes source order. Negative adjustments do not demote protected
+updates. Existing evidence, continuity and capacity limits apply. These
+weights are hypotheses pending evaluation.
 
 ## Presentation and delivery
 

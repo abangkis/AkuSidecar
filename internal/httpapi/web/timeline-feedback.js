@@ -45,7 +45,7 @@ export function createTimelineFeedbackUI({
       const summary = document.createElement("summary");
       summary.textContent = "Correct this assumption";
       const hint = document.createElement("small");
-      hint.textContent = "Optional reason for this source. A 7-day local rule overrides learned ranking on matching posts. Current still uses your original More/Less feedback.";
+      hint.textContent = "Applies to matching posts from this source for 7 days in New. Higher or lower priority keeps stronger preferences in the same direction. Current still uses your original More/Less feedback.";
       function choice(label, options) {
         const select = document.createElement("select");
         select.setAttribute("aria-label", label);

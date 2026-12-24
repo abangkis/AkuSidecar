@@ -27,14 +27,16 @@ func localRanks(candidates []domain.CandidateAssessment, rules map[string]domain
 			}
 			seen[key] = true
 			if r.Locked && !rank.Locked {
-				rank = selection.LocalRank{Locked: true}
+				rank = selection.LocalRank{Locked: true, Neutral: true}
 				n = 0
 			}
 			n++
 			switch r.Direction {
 			case "more":
+				rank.Neutral = false
 				rank.Adjustment += 0.12
 			case "less":
+				rank.Neutral = false
 				rank.Adjustment -= 0.12
 			}
 			if r.Familiar && a.Novelty < 0.5 {

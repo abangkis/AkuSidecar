@@ -62,10 +62,31 @@ func SelectWithSuppressionGuard(assessments []domain.CandidateAssessment, profil
 type LocalRank struct {
 	Adjustment float64
 	Locked     bool
+	Neutral    bool
 }
 
-// A rank cannot admit a candidate below the evidence or baseline gates.
-// Locked corrections also remove learned promotion and suppression.
+// Directional locks bound the score without weakening stronger feedback in
+// the same direction. Only a neutral lock discards the learned alignment.
+func (r LocalRank) apply(pref, alignment float64, protected bool) (float64, float64) {
+	if r.Locked && (r.Neutral || r.Adjustment == 0) {
+		if protected {
+			return 0, 0
+		}
+		return r.Adjustment, 0
+	}
+	if protected && r.Adjustment < 0 {
+		return pref, alignment
+	}
+	if !r.Locked {
+		return pref + r.Adjustment, alignment
+	}
+	if r.Adjustment > 0 {
+		return max(pref, r.Adjustment), alignment
+	}
+	return min(pref, r.Adjustment), alignment
+}
+
+// A local rank alone cannot bypass the evidence or admission gates.
 func SelectWithLocalRanks(assessments []domain.CandidateAssessment, profile preference.Profile, options Options, allow func(domain.CandidateAssessment) bool, ranks map[string]LocalRank) []domain.ScoredAssessment {
 	if options.Limit < 0 {
 		options.Limit = 0
@@ -79,18 +100,20 @@ func SelectWithLocalRanks(assessments []domain.CandidateAssessment, profile pref
 		}
 		pref := preference.Score(profile, assessment)
 		rank := ranks[assessment.EvidenceKey]
-		if rank.Locked {
-			alignment = 0
-			pref = 0
-		}
 		excluded := options.ExcludedEvidence[assessment.EvidenceKey]
 		protected := !excluded && assessment.EvidenceStrength >= minimumEvidence && (options.ProtectedEvidence[assessment.EvidenceKey] || assessment.Materiality >= 0.85 || assessment.Urgency >= 0.85 || assessment.Novelty >= 0.90)
-		if !protected || rank.Adjustment > 0 {
-			pref += rank.Adjustment
-		}
+		pref, alignment = rank.apply(pref, alignment, protected)
 		baseline := !excluded && assessment.EvidenceStrength >= minimumEvidence && (base >= baselineAdmission || protected)
 		promotable := !excluded && profile.PromotionReady && assessment.EvidenceStrength >= preferenceTrustEvidence && base >= preferenceAdmission && alignment >= promotionThreshold
 		suppressed := options.Mode == "guarded_live" && profile.SuppressionReady && alignment <= suppressionThreshold && !protected
+		// Cancel only the opposing learned decision. Keep the original
+		// alignment for discovery so a directional lock cannot create a slot.
+		if rank.Locked && rank.Adjustment > 0 {
+			suppressed = false
+		}
+		if rank.Locked && rank.Adjustment < 0 {
+			promotable = false
+		}
 		if suppressed && allow != nil {
 			suppressed = allow(assessment)
 		}
@@ -111,6 +134,11 @@ func SelectWithLocalRanks(assessments []domain.CandidateAssessment, profile pref
 	}
 	if profile.AuthorityReady || len(ranks) > 0 {
 		sort.SliceStable(order, func(i, j int) bool {
+			// Cold start normally preserves input order. Sorting by base score
+			// only after adding a rule could move a Less candidate up.
+			if !profile.AuthorityReady {
+				return candidates[order[i]].scored.PreferenceScore > candidates[order[j]].scored.PreferenceScore
+			}
 			return candidates[order[i]].scored.FinalScore > candidates[order[j]].scored.FinalScore
 		})
 	}
