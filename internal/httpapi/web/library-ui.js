@@ -1,4 +1,4 @@
-import { savedCopyState, LIBRARY_TAB_CLEANING, LIBRARY_TAB_LIBRARY, LIBRARY_TAB_SAVED, buildLibraryDonePath, buildLibraryForgetPath, buildLibraryKeepPath, buildLibraryReleasePath, buildLibraryRemovePath, buildLibraryRequestPath, buildLibraryStorageRequestPath, buildSavedLibraryRequestPath, formatLibraryStorageBytes, formatLibraryTier, libraryDoneConfirmation, libraryForgetConfirmation, libraryHasFullContent, libraryKeepConfirmation, libraryReleaseConfirmation, libraryRemoveConfirmation, mergeLibraryPage, normalizeLibraryFilters, normalizeLibraryStorageReport, normalizeLibraryTab } from "./library-state.js";
+import { reviewStillCurrent, savedReviewEffect, savedCopyState, LIBRARY_TAB_CLEANING, LIBRARY_TAB_LIBRARY, LIBRARY_TAB_SAVED, buildLibraryDonePath, buildLibraryForgetPath, buildLibraryKeepPath, buildLibraryReleasePath, buildLibraryRemovePath, buildLibraryRequestPath, buildLibraryStorageRequestPath, buildSavedLibraryRequestPath, formatLibraryStorageBytes, formatLibraryTier, libraryDoneConfirmation, libraryForgetConfirmation, libraryHasFullContent, libraryKeepConfirmation, libraryReleaseConfirmation, libraryRemoveConfirmation, mergeLibraryPage, normalizeLibraryFilters, normalizeLibraryStorageReport, normalizeLibraryTab } from "./library-state.js";
 
 export function createLibraryUi({
   $, api, buildSourceIcon, configureNativePostLink, formatDate, safeMediaUrl, safeSourceUrl, sourceDescriptors, sourceLabel, state
@@ -223,7 +223,7 @@ export function createLibraryUi({
       state.library.nextCursor = merged.nextCursor;
       if (state.library.selectedId) {
         const selected = state.library.items.find((item) => item.id === state.library.selectedId);
-        if (!selected) closeLibraryDetail();
+        if (!selected && !state.library.selectedItem?.fromPreview) closeLibraryDetail();
       }
     } catch (error) {
       if (requestID !== state.library.requestID || error?.name === "AbortError") return;
@@ -448,12 +448,12 @@ export function createLibraryUi({
     total.append(totalLabel, totalValue);
     const note = document.createElement("p");
     note.className = "library-storage-note";
-    note.textContent = "Estimate of local content and metadata; this is not the physical SQLite or WAL file size. Nothing is removed automatically.";
+    note.textContent = "Content counts Saved and Library text once. Internal records include topic metadata and action history. Estimates exclude database overhead. Nothing is removed automatically.";
     const breakdown = document.createElement("div");
     breakdown.className = "library-storage-breakdown";
     for (const [label, value] of [
-      ["Content", usage.contentBytes],
-      ["Metadata", usage.metadataBytes],
+      ["Saved and Library text", usage.contentBytes],
+      ["Internal metadata", usage.metadataBytes],
       ["Provenance", usage.provenanceBytes],
       ["Actions", usage.actionBytes],
     ]) {
@@ -482,6 +482,19 @@ export function createLibraryUi({
     return metric;
   }
 
+  function ignoreSuggestion(article) {
+    const ignore = document.createElement("button");
+    ignore.type = "button";
+    ignore.className = "secondary-button";
+    ignore.textContent = "Skip for now";
+    ignore.addEventListener("click", () => {
+      const next = article.nextElementSibling || article.previousElementSibling;
+      article.remove();
+      (next?.querySelector("button") || $("#library-cleaning-tab"))?.focus();
+    });
+    return ignore;
+  }
+
   function buildLibraryStorageRecommendation(recommendation) {
     const article = document.createElement("article");
     article.className = "library-storage-recommendation";
@@ -497,14 +510,14 @@ export function createLibraryUi({
     detail.textContent = `Full copy · ${formatLibraryStorageBytes(recommendation.reclaimableBytes)} reclaimable content · updated ${formatDate(recommendation.updatedAt) || recommendation.updatedAt || "unknown"}`;
     const reason = document.createElement("p");
     reason.className = "library-storage-recommendation-reason";
-    reason.textContent = "Largest retained full-copy payload. Review it before deciding what to keep.";
+    reason.textContent = "Release removes the text and takes this item out of Library. Review first.";
     const review = document.createElement("button");
     review.type = "button";
     review.className = "secondary-button library-storage-review";
     review.dataset.reviewAction = recommendation.reviewAction || "review_full_copy";
     review.textContent = "Review";
     review.addEventListener("click", () => reviewLibraryStorageRecommendation(recommendation));
-    article.append(identity, detail, reason, review);
+    article.append(identity, detail, reason, review, ignoreSuggestion(article));
     return article;
   }
 
@@ -516,6 +529,8 @@ export function createLibraryUi({
       title: recommendation.title,
       author: recommendation.author,
       retentionTier: "full_copy",
+      saved: false,
+      permanentKeep: true,
       updatedAt: recommendation.updatedAt,
     });
     window.requestAnimationFrame(() => $("#library-detail-heading")?.focus());
@@ -538,14 +553,14 @@ export function createLibraryUi({
     detail.textContent = `${tier} · Saved ${formatDate(savedAt) || savedAt || "unknown"} · ${formatLibraryStorageBytes(recommendation.contentBytes)} retained`;
     const reason = document.createElement("p");
     reason.className = "library-storage-recommendation-reason";
-    reason.textContent = "Oldest active Saved item. Review it in Saved.";
+    reason.textContent = savedReviewEffect(recommendation);
     const review = document.createElement("button");
     review.type = "button";
     review.className = "secondary-button library-storage-review";
     review.dataset.reviewAction = recommendation.reviewAction || "review_saved";
     review.textContent = "Review";
     review.addEventListener("click", () => reviewSavedRecommendation(recommendation));
-    article.append(identity, detail, reason, review);
+    article.append(identity, detail, reason, review, ignoreSuggestion(article));
     return article;
   }
 
@@ -558,8 +573,8 @@ export function createLibraryUi({
       author: recommendation.author,
       saved: true,
       retentionTier: recommendation.retentionTier,
-      permanentKeep: false,
-      updatedAt: recommendation.savedAt,
+      permanentKeep: recommendation.permanentKeep,
+      updatedAt: recommendation.updatedAt,
     });
     window.requestAnimationFrame(() => $("#library-detail-heading")?.focus());
   }
@@ -629,7 +644,7 @@ export function createLibraryUi({
     if (!item) return;
     if (document.activeElement?.closest?.(".library-card")) state.library.detailFocusTarget = document.activeElement;
     state.library.selectedId = id;
-    state.library.selectedItem = item;
+    state.library.selectedItem = fallbackItem ? { ...item, fromPreview: true } : item;
     state.library.detailRequestID += 1;
     const detailRequestID = state.library.detailRequestID;
     state.library.detailLoading = true;
@@ -641,7 +656,14 @@ export function createLibraryUi({
         const response = await api(`/api/library/items/${encodeURIComponent(id)}`);
         if (detailRequestID !== state.library.detailRequestID || state.library.selectedId !== id) return;
         if (!response?.item || response.item.id !== id) throw new Error("Library detail was unavailable.");
-        state.library.selectedItem = response.item;
+        if (fallbackItem && !reviewStillCurrent(fallbackItem, response.item)) {
+          state.library.notice = "This item changed after the preview. Review its current state before choosing an action.";
+          resetLibraryStorage();
+          closeLibraryDetail();
+          renderLibrary();
+          return;
+        }
+        state.library.selectedItem = fallbackItem ? { ...response.item, fromPreview: true } : response.item;
       } catch (error) {
         if (detailRequestID !== state.library.detailRequestID || state.library.selectedId !== id) return;
         state.library.detailError = error;

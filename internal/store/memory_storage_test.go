@@ -206,6 +206,9 @@ func TestMemorySavedPressureAndRecommendationsAreCurrentAndFIFO(t *testing.T) {
 	if recommendations[0].ID != wantFirst || recommendations[1].ID != wantSecond || recommendations[2].ID != full.ID {
 		t.Fatalf("Saved FIFO order=%v want=%v,%v,%v", []string{recommendations[0].ID, recommendations[1].ID, recommendations[2].ID}, wantFirst, wantSecond, full.ID)
 	}
+	if !recommendations[2].PermanentKeep || recommendations[2].UpdatedAt == "" || recommendations[0].PermanentKeep {
+		t.Fatalf("Saved preview lost independent retention: %+v", recommendations)
+	}
 	if recommendations[0].SourceDependent != true || recommendations[1].SourceDependent != true || recommendations[2].SourceDependent || recommendations[2].ContentBytes != int64(len(fullText)) {
 		t.Fatalf("Saved recommendation retention=%+v", recommendations)
 	}

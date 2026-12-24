@@ -1264,7 +1264,9 @@ func (s *Store) MemorySavedRecommendations(ctx context.Context, limit int) ([]do
 		return nil, ErrMemoryStorageRecommendationLimit
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT mi.id,mi.source,mi.title,mi.author,c.claimed_at,mi.retention_tier,mi.content_bytes
+		SELECT mi.id,mi.source,mi.title,mi.author,c.claimed_at,mi.retention_tier,mi.content_bytes,mi.updated_at,
+		       EXISTS (SELECT 1 FROM memory_retention_claims k
+		               WHERE k.memory_item_id=mi.id AND k.claim_kind='keep' AND k.resolved_at IS NULL)
 		FROM memory_retention_claims c
 		JOIN memory_items mi ON mi.id=c.memory_item_id
 		WHERE c.claim_kind='saved' AND c.resolved_at IS NULL AND mi.lifecycle_state='active'
@@ -1280,7 +1282,7 @@ func (s *Store) MemorySavedRecommendations(ctx context.Context, limit int) ([]do
 		if err := rows.Scan(
 			&recommendation.ID, &recommendation.Source, &recommendation.Title,
 			&recommendation.Author, &recommendation.SavedAt, &recommendation.RetentionTier,
-			&recommendation.ContentBytes,
+			&recommendation.ContentBytes, &recommendation.UpdatedAt, &recommendation.PermanentKeep,
 		); err != nil {
 			return nil, fmt.Errorf("read Saved review recommendation: %w", err)
 		}

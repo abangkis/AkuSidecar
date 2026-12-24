@@ -23,6 +23,8 @@ import {
   libraryKeepConfirmation,
   libraryReleaseConfirmation,
   savedCopyState,
+  savedReviewEffect,
+  reviewStillCurrent,
   libraryRemoveConfirmation,
   libraryHasFullContent,
   mergeLibraryPage,
@@ -104,6 +106,17 @@ test("Saved Library requests and actions expose bounded current membership", () 
   const doneConfirmation = libraryDoneConfirmation({ title: "A bounded update" });
   assert.match(doneConfirmation, /A bounded update/);
   assert.match(doneConfirmation, /leave Saved/);
+});
+
+test("Cleaning previews distinguish dual claims and reject stale state", () => {
+  const preview = { id: "a", saved: true, permanentKeep: false, contentBytes: 1024, retentionTier: "full_copy", updatedAt: "1" };
+  assert.match(savedReviewEffect(preview), /temporary text/);
+  assert.match(savedReviewEffect({ ...preview, permanentKeep: true }), /No text space/);
+  assert.match(savedReviewEffect({ ...preview, sourceDependent: true }), /no local text/);
+  assert.equal(reviewStillCurrent(preview, { ...preview }), true);
+  for (const change of [{ updatedAt: "2" }, { permanentKeep: true }, { saved: false }, { retentionTier: "recall" }, { id: "b" }]) {
+    assert.equal(reviewStillCurrent(preview, { ...preview, ...change }), false);
+  }
 });
 
 test("Saved actions describe the exact consequence for each claim", () => {

@@ -120,6 +120,18 @@ export function libraryKeepConfirmation(item = {}) {
   return `Keep “${title}” in Library? This keeps the locally available full copy after it leaves Saved.`;
 }
 
+export function reviewStillCurrent(preview, item) {
+  return !!preview?.updatedAt && preview.id === item?.id &&
+    preview.updatedAt === item.updatedAt && preview.retentionTier === item.retentionTier &&
+    preview.saved === item.saved && preview.permanentKeep === item.permanentKeep;
+}
+
+export function savedReviewEffect(entry) {
+  if (entry.permanentKeep) return "Done keeps the Library copy. No text space will be freed.";
+  if (entry.sourceDependent) return "Done clears the Saved entry. There is no local text to release.";
+  return `Done releases about ${formatLibraryStorageBytes(entry.contentBytes)} of temporary text. Keep moves it to Library.`;
+}
+
 export function savedCopyState(item = {}) {
   if (item.permanentKeep) return {
     canKeep: false,

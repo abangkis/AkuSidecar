@@ -231,6 +231,8 @@ type MemorySavedPressure struct {
 // MemorySavedRecommendation is a bounded, read-only FIFO review suggestion
 // for one current Saved item. It carries no text, provenance, or audit data.
 type MemorySavedRecommendation struct {
+	PermanentKeep   bool       `json:"permanentKeep"`
+	UpdatedAt       string     `json:"updatedAt"`
 	ID              string     `json:"id"`
 	Source          Source     `json:"source"`
 	Title           string     `json:"title,omitempty"`
