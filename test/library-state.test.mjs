@@ -25,6 +25,7 @@ import {
   savedCopyState,
   savedReviewEffect,
   reviewStillCurrent,
+  invalidateMemoryViews,
   libraryRemoveConfirmation,
   libraryHasFullContent,
   mergeLibraryPage,
@@ -106,6 +107,23 @@ test("Saved Library requests and actions expose bounded current membership", () 
   const doneConfirmation = libraryDoneConfirmation({ title: "A bounded update" });
   assert.match(doneConfirmation, /A bounded update/);
   assert.match(doneConfirmation, /leave Saved/);
+});
+
+test("Library actions invalidate context and refresh only matching Timeline buttons", () => {
+  const entry = { source: "x", evidenceKey: "one", personalMemory: { saved: true } };
+  const other = { ...entry, source: "instagram" };
+  let rendered = 0;
+  const state = { timelineContentContext: new Map([["old", {}]]), livingTopics: { detail: {} },
+    timelineItems: [entry, other], memoryActionRenderers: new WeakMap([[entry, () => rendered++]]) };
+  const item = { source: "x", canonicalEvidenceKey: "one" };
+  invalidateMemoryViews(state, item, { saved: false, permanentKeep: true, retentionTier: "full_copy" });
+  assert.equal(entry.personalMemory.permanentKeep, true);
+  invalidateMemoryViews(state, item, { removed: true });
+  assert.equal(entry.personalMemory, null);
+  assert.equal(other.personalMemory.saved, true);
+  assert.equal(state.timelineContentContext.size, 0);
+  assert.equal(state.livingTopics.detail, null);
+  assert.equal(rendered, 2);
 });
 
 test("Cleaning previews distinguish dual claims and reject stale state", () => {

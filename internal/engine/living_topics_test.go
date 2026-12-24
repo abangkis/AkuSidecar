@@ -254,7 +254,8 @@ func TestLivingTopicSemanticRouterProjectsFinalTimelineItemAsRecallOnly(t *testi
 	runtime, state := testEngine(t)
 	resolver := &fakeLivingTopicResolver{}
 	runtime.SetLivingTopicsResolver(resolver)
-	topic, err := runtime.CreateLivingTopicWithCriteria(ctx, "Agent runtimes", "Track new autonomous runtime capabilities")
+	// Seed topics without starting background activation against the same fake resolver.
+	topic, err := state.CreateLivingTopicWithCriteria(ctx, "Agent runtimes", "Track new autonomous runtime capabilities")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +285,7 @@ func TestLivingTopicSemanticRouterProjectsFinalTimelineItemAsRecallOnly(t *testi
 	if err := state.FinalizeSession(ctx, session.ID); err != nil {
 		t.Fatal(err)
 	}
-	full, err := runtime.CreateLivingTopicWithCriteria(ctx, "Full fixture", "Capacity check")
+	full, err := state.CreateLivingTopicWithCriteria(ctx, "Full fixture", "Capacity check")
 	if err != nil {
 		t.Fatal(err)
 	}

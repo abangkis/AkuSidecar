@@ -120,6 +120,25 @@ export function libraryKeepConfirmation(item = {}) {
   return `Keep “${title}” in Library? This keeps the locally available full copy after it leaves Saved.`;
 }
 
+export function invalidateMemoryViews(state, item, response) {
+  state.timelineContentContext?.clear();
+  if (state.livingTopics) {
+    state.livingTopics.detail = null;
+    state.livingTopics.candidates = [];
+    state.livingTopics.candidatesLoaded = false;
+    state.livingTopics.topics = [];
+  }
+  if (!item.canonicalEvidenceKey) return;
+  for (const entry of state.timelineItems ?? []) {
+    if (entry.source !== item.source || entry.evidenceKey !== item.canonicalEvidenceKey) continue;
+    entry.personalMemory = response.permanentKeep || response.saved ? {
+      saved: response.saved === true, permanentKeep: response.permanentKeep === true,
+      retentionTier: response.retentionTier,
+    } : null;
+    state.memoryActionRenderers?.get(entry)?.();
+  }
+}
+
 export function reviewStillCurrent(preview, item) {
   return !!preview?.updatedAt && preview.id === item?.id &&
     preview.updatedAt === item.updatedAt && preview.retentionTier === item.retentionTier &&
@@ -157,12 +176,12 @@ export function libraryDoneConfirmation(item = {}) {
 
 export function libraryRemoveConfirmation(item = {}) {
   const title = String(item?.title ?? "").trim() || "this memory";
-  return `Remove “${title}” from Personal Memory on this device? This removes the local Library copy, Saved entry and linked topic evidence. You can save it again.`;
+  return `Remove “${title}” from Personal Memory on this device? This removes the local Library copy, Saved entry and linked topic evidence. Past topic summaries may still mention it. You can save it again.`;
 }
 
 export function libraryForgetConfirmation(item = {}) {
   const title = String(item?.title ?? "").trim() || "this memory";
-  return `Forget “${title}” permanently? This removes the Saved entry, Library copy and linked topic evidence and blocks automatic recapture of the same source item. This cannot be undone without a reset.`;
+  return `Forget “${title}” permanently? This removes the Saved entry, Library copy and linked topic evidence and blocks automatic recapture of the same source item. Past topic summaries may still mention it. This cannot be undone without a reset.`;
 }
 
 export function libraryReleaseConfirmation(item = {}) {

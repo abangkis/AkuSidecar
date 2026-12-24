@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -65,6 +66,40 @@ func TestSchema13MigrationMaterializesLegacyFullCopyAsKeep(t *testing.T) {
 	var claims int
 	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_retention_claims WHERE memory_item_id='legacy-full' AND claim_kind='keep' AND resolved_at IS NULL`).Scan(&claims); err != nil || claims != 1 {
 		t.Fatalf("legacy keep claims=%d err=%v", claims, err)
+	}
+}
+
+func TestSchema13MigrationPreservesForgetBarrier(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "forgotten.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE meta(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+		INSERT INTO meta VALUES('schema_version','13');` + memorySchemaSQL + memorySearchSchemaSQL); err != nil {
+		t.Fatal(err)
+	}
+	key := make([]byte, 32)
+	input := memoryStubInput()
+	if _, err = db.Exec("INSERT INTO meta VALUES(?,?)", memoryTombstoneKeyMeta, hex.EncodeToString(key)); err != nil {
+		t.Fatal(err)
+	}
+	digest := memoryAliasDigest(key, input.Identity.Source, "canonical_evidence_key", input.Identity.CanonicalEvidenceKey)
+	if _, err = db.Exec("INSERT INTO memory_tombstone_aliases(memory_item_id,alias_kind,alias_digest,created_at) VALUES('old','canonical_evidence_key',?,'2026-08-30T00:00:00Z')", digest); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	state, err := Open(path, domain.DefaultSettings("standard", "quiet", "guarded_live", true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+	if _, err := state.CreateMemoryRecallStub(ctx, input); !errors.Is(err, ErrMemoryTombstoned) {
+		t.Fatalf("schema upgrade lost Forget alias: %v", err)
 	}
 }
 

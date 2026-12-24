@@ -80,6 +80,8 @@ export function createTimelineActions({
         render();
       }
     });
+    state.memoryActionRenderers ??= new WeakMap();
+    state.memoryActionRenderers.set(entry, render);
     container.append(save, status);
     return container;
   }

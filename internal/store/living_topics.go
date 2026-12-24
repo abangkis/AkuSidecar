@@ -197,7 +197,11 @@ func (s *Store) LivingTopic(ctx context.Context, id string) (domain.LivingTopic,
 			return domain.LivingTopic{}, memberErr
 		}
 		annotated := annotateLivingTopicSnapshots(topic, []domain.LivingTopicSnapshot{latest}, memberIDs)
-		topic.LatestSnapshot = &annotated[0]
+		if annotated[0].IsCurrent {
+			topic.LatestSnapshot = &annotated[0]
+		} else if topic.UnderstandingStatus == "current" {
+			topic.UnderstandingStatus = "needs_refresh"
+		}
 	}
 	return topic, nil
 }
@@ -453,7 +457,7 @@ func annotateLivingTopicSnapshots(topic domain.LivingTopic, snapshots []domain.L
 			topic.UnderstandingStatus == "current" &&
 			snapshots[index].ContractVersion == "current-projection-v5" &&
 			snapshots[index].InputDigest == topic.UnderstandingInputDigest &&
-			activeCount > 0
+			snapshots[index].EvidenceAvailability == "available"
 	}
 	return snapshots
 }

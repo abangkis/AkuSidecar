@@ -1,4 +1,4 @@
-import { reviewStillCurrent, savedReviewEffect, savedCopyState, LIBRARY_TAB_CLEANING, LIBRARY_TAB_LIBRARY, LIBRARY_TAB_SAVED, buildLibraryDonePath, buildLibraryForgetPath, buildLibraryKeepPath, buildLibraryReleasePath, buildLibraryRemovePath, buildLibraryRequestPath, buildLibraryStorageRequestPath, buildSavedLibraryRequestPath, formatLibraryStorageBytes, formatLibraryTier, libraryDoneConfirmation, libraryForgetConfirmation, libraryHasFullContent, libraryKeepConfirmation, libraryReleaseConfirmation, libraryRemoveConfirmation, mergeLibraryPage, normalizeLibraryFilters, normalizeLibraryStorageReport, normalizeLibraryTab } from "./library-state.js";
+import { invalidateMemoryViews, reviewStillCurrent, savedReviewEffect, savedCopyState, LIBRARY_TAB_CLEANING, LIBRARY_TAB_LIBRARY, LIBRARY_TAB_SAVED, buildLibraryDonePath, buildLibraryForgetPath, buildLibraryKeepPath, buildLibraryReleasePath, buildLibraryRemovePath, buildLibraryRequestPath, buildLibraryStorageRequestPath, buildSavedLibraryRequestPath, formatLibraryStorageBytes, formatLibraryTier, libraryDoneConfirmation, libraryForgetConfirmation, libraryHasFullContent, libraryKeepConfirmation, libraryReleaseConfirmation, libraryRemoveConfirmation, mergeLibraryPage, normalizeLibraryFilters, normalizeLibraryStorageReport, normalizeLibraryTab } from "./library-state.js";
 
 export function createLibraryUi({
   $, api, buildSourceIcon, configureNativePostLink, formatDate, safeMediaUrl, safeSourceUrl, sourceDescriptors, sourceLabel, state
@@ -928,7 +928,7 @@ export function createLibraryUi({
     try {
       const response = await api(config.path(item.id), { method: config.method });
       if (!config.acknowledged(response) || response.id !== item.id) throw new Error(config.failure);
-      state.timelineContentContext?.clear();
+      invalidateMemoryViews(state, item, response);
       state.library.notice = config.notice;
       if (action === "keep" || action === "done") {
         if (state.library.activeTab === LIBRARY_TAB_SAVED) {
