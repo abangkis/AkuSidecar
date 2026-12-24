@@ -424,8 +424,8 @@ func (s *Store) searchMemoryContextCandidates(ctx context.Context, query content
 	rows, err := tx.QueryContext(ctx, `
 		SELECT mi.id,`+rank+` AS score
 		FROM memory_search_fts
-		JOIN memory_items mi ON mi.id=memory_search_fts.memory_item_id
-		WHERE mi.lifecycle_state='active' AND memory_search_fts MATCH ?
+		JOIN (`+discoverableMemory+`) mi ON mi.id=memory_search_fts.memory_item_id
+		WHERE memory_search_fts MATCH ?
 		ORDER BY `+rank+` ASC,mi.updated_at DESC,mi.id DESC
 		LIMIT ?`, strings.Join(quoted, " OR "), limit)
 	if err != nil {

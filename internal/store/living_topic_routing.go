@@ -115,7 +115,8 @@ func (s *Store) LivingTopicFeedbackExamples(ctx context.Context, limitPerVerdict
 		), bounded AS (
 		 SELECT topic_id,memory_item_id,verdict,
 		 ROW_NUMBER() OVER (PARTITION BY topic_id,verdict ORDER BY created_at DESC,sequence DESC) verdict_rank
-		 FROM latest WHERE pair_rank=1 AND verdict IN ('include','exclude')
+		 FROM latest JOIN (`+discoverableMemory+`) i ON i.id=latest.memory_item_id
+		 WHERE pair_rank=1 AND verdict IN ('include','exclude')
 		)
 		SELECT topic_id,memory_item_id,verdict FROM bounded WHERE verdict_rank<=?`, limitPerVerdict)
 	if err != nil {
@@ -178,6 +179,11 @@ func (s *Store) EligibleRoutingTopics(ctx context.Context, item domain.TimelineI
 	if err != nil {
 		return nil, err
 	}
+	if id != "" {
+		if ok, err := memoryDiscoverable(ctx, tx, id); err != nil || !ok {
+			return nil, err
+		}
+	}
 	var result []domain.LivingTopic
 	for _, topic := range topics {
 		if topic.MemberCount >= LivingTopicMaxMembers {
@@ -224,6 +230,11 @@ func (s *Store) AddAutomaticLivingTopicMember(ctx context.Context, topicID strin
 	memoryID, err := resolveMemoryIdentity(ctx, tx, normalized.Identity)
 	if err != nil {
 		return false, err
+	}
+	if memoryID != "" {
+		if ok, err := memoryDiscoverable(ctx, tx, memoryID); err != nil || !ok {
+			return false, err
+		}
 	}
 	var exists int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM living_topic_memberships WHERE topic_id=? AND memory_item_id=?`, topicID, memoryID).Scan(&exists); err != nil {

@@ -160,7 +160,7 @@ func (s *Store) LivingTopic(ctx context.Context, id string) (domain.LivingTopic,
 		        JOIN memory_items i ON i.id=m.memory_item_id AND i.lifecycle_state='active'
 		        WHERE m.topic_id=t.id),
 		       (SELECT COUNT(*) FROM living_topic_candidate_evaluations c
-		        JOIN memory_items i ON i.id=c.memory_item_id AND i.lifecycle_state='active'
+		        JOIN (`+discoverableMemory+`) i ON i.id=c.memory_item_id
 		        WHERE c.topic_id=t.id AND c.criteria_revision=t.criteria_revision AND c.status='suggested')
 		FROM living_topics t WHERE t.id=?`, strings.TrimSpace(id)).Scan(
 		&topic.ID, &topic.Name, &topic.Description, &topic.CriteriaRevision, &aliases, &topic.IncludeCriteria, &topic.ExcludeCriteria,

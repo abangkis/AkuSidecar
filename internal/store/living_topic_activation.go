@@ -128,9 +128,8 @@ func (s *Store) LivingTopicActivationItems(ctx context.Context, topicID string, 
 		limit = LivingTopicActivationScanLimit
 	}
 	rows, err := s.db.QueryContext(ctx, `
-		SELECT i.id FROM memory_items i
-		WHERE i.lifecycle_state='active'
- AND COALESCE((SELECT verdict FROM living_topic_feedback_events f WHERE f.topic_id=? AND f.memory_item_id=i.id ORDER BY f.created_at DESC,f.rowid DESC LIMIT 1),'')<>'exclude'
+		SELECT i.id FROM (`+discoverableMemory+`) i
+		WHERE COALESCE((SELECT verdict FROM living_topic_feedback_events f WHERE f.topic_id=? AND f.memory_item_id=i.id ORDER BY f.created_at DESC,f.rowid DESC LIMIT 1),'')<>'exclude'
           AND NOT EXISTS (SELECT 1 FROM living_topic_memberships m WHERE m.topic_id=? AND m.memory_item_id=i.id)
 		ORDER BY i.updated_at DESC,i.id DESC LIMIT ?`, topicID, topicID, limit)
 	if err != nil {
@@ -167,11 +166,11 @@ func (s *Store) SaveLivingTopicCandidateDecision(ctx context.Context, topic doma
 	now := memoryNow(s)
 	_, err := s.db.ExecContext(ctx, `
 		INSERT INTO living_topic_candidate_evaluations(topic_id,memory_item_id,criteria_revision,status,engine_version,match_mode,confidence,reason,created_at,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?)
+		SELECT ?,?,?,?,?,?,?,?,?,? FROM (`+discoverableMemory+`) WHERE id=?
 		ON CONFLICT(topic_id,memory_item_id,criteria_revision) DO UPDATE SET
 		 status=CASE WHEN living_topic_candidate_evaluations.status IN ('accepted','rejected') THEN living_topic_candidate_evaluations.status ELSE excluded.status END,
 		 engine_version=excluded.engine_version,match_mode=excluded.match_mode,confidence=excluded.confidence,reason=excluded.reason,updated_at=excluded.updated_at`,
-		topic.ID, item.ID, topic.CriteriaRevision, status, LivingTopicActivationEngineVersion, decision.Mode, decision.Confidence, strings.TrimSpace(decision.Reason), now, now)
+		topic.ID, item.ID, topic.CriteriaRevision, status, LivingTopicActivationEngineVersion, decision.Mode, decision.Confidence, strings.TrimSpace(decision.Reason), now, now, item.ID)
 	return err
 }
 
@@ -182,7 +181,7 @@ func (s *Store) LivingTopicCandidates(ctx context.Context, topicID string, crite
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT c.topic_id,c.memory_item_id,c.criteria_revision,c.status,c.match_mode,c.confidence,c.reason,c.created_at,c.updated_at,COALESCE(c.reviewed_at,'')
 		FROM living_topic_candidate_evaluations c
-		JOIN memory_items i ON i.id=c.memory_item_id AND i.lifecycle_state='active'
+		JOIN (`+discoverableMemory+`) i ON i.id=c.memory_item_id
 		WHERE c.topic_id=? AND c.criteria_revision=? AND c.status IN ('suggested','accepted','rejected')
 		ORDER BY CASE c.status WHEN 'suggested' THEN 0 ELSE 1 END,c.confidence DESC,c.updated_at DESC,c.memory_item_id
 		LIMIT ?`, topicID, criteriaRevision, limit)
@@ -227,7 +226,10 @@ func (s *Store) ReviewLivingTopicCandidate(ctx context.Context, topicID, memoryI
 	defer tx.Rollback()
 	var status, mode, reason string
 	var confidence float64
-	err = tx.QueryRowContext(ctx, `SELECT status,match_mode,confidence,reason FROM living_topic_candidate_evaluations WHERE topic_id=? AND memory_item_id=? AND criteria_revision=?`, topic.ID, strings.TrimSpace(memoryID), topic.CriteriaRevision).Scan(&status, &mode, &confidence, &reason)
+	memoryID = strings.TrimSpace(memoryID)
+	err = tx.QueryRowContext(ctx, `SELECT status,match_mode,confidence,reason FROM living_topic_candidate_evaluations c
+		JOIN (`+discoverableMemory+`) i ON i.id=c.memory_item_id
+		WHERE topic_id=? AND memory_item_id=? AND criteria_revision=?`, topic.ID, memoryID, topic.CriteriaRevision).Scan(&status, &mode, &confidence, &reason)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.LivingTopicDetail{}, ErrLivingTopicCandidateNotFound
 	}
@@ -239,13 +241,6 @@ func (s *Store) ReviewLivingTopicCandidate(ctx context.Context, topicID, memoryI
 	case "accept":
 		if status != "suggested" && status != "rejected" {
 			return domain.LivingTopicDetail{}, ErrLivingTopicCandidateReview
-		}
-		var active int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_items WHERE id=? AND lifecycle_state='active'`, memoryID).Scan(&active); err != nil || active != 1 {
-			if err != nil {
-				return domain.LivingTopicDetail{}, err
-			}
-			return domain.LivingTopicDetail{}, ErrMemoryNotFound
 		}
 		var count int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM living_topic_memberships WHERE topic_id=?`, topic.ID).Scan(&count); err != nil {
