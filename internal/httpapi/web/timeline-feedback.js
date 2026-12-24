@@ -9,9 +9,10 @@ export function createTimelineFeedbackUI({
     feedback.className = "feedback-actions";
     const more = feedbackButton("More like this");
     const less = feedbackButton("Less like this");
-    for (const button of [more, less]) {
-      button.setAttribute("aria-description", "Rates this post immediately and can influence similar posts. No topic rule is created.");
-    }
+    const moreEffect = "More can raise the priority of similar posts. In a completed or partial batch, it also adds a local Personal Memory reference. More cannot restore a post you explicitly forgot.";
+    const lessEffect = "Less can lower priority without hiding this post. Switching from More to Less removes the reference if it came only from this rating.";
+    more.setAttribute("aria-description", moreEffect);
+    less.setAttribute("aria-description", lessEffect);
     const renderDirection = () => {
       const direction = entry.feedback?.direction;
       const calibrationChoice = entry.feedback?.origin === "calibration" ? "Chosen during onboarding calibration" : "";
@@ -143,6 +144,14 @@ export function createTimelineFeedbackUI({
       detail.append(summary, hint, topic, reason, notice, apply, cancel, undo);
       feedback.append(detail);
     }
+    const help = document.createElement("details");
+    help.className = "feedback-memory-help";
+    const label = document.createElement("summary");
+    label.textContent = "Feedback & Personal Memory";
+    help.append(label, moreEffect, " ", lessEffect,
+      " Saved items, full copies and references with independent reasons to stay are kept. More can restore a retracted reference.",
+      " Hide post only hides this card in this tab until reload. Undo restores it in place. These actions do not send feedback to the social network.");
+    feedback.append(help);
     return feedback;
   }
 

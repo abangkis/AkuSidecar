@@ -1,5 +1,6 @@
 import { readFrontendAppSource } from "./fixtures/frontend-source.mjs";
 import { isTimelineAd } from "../internal/httpapi/web/timeline-rendering.js";
+import { createTimelineVisibility } from "../internal/httpapi/web/timeline-visibility.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
@@ -85,6 +86,7 @@ function render(items, mode = "drawer") {
     formatTimelineCheckSummary: () => "2 updates", formatDate: value => value, renderTimelineActions() {},
     buildTimelineItem: () => element("article"), observeTimelineItem: (_, id) => observed.push(id), syncTimelineContentContextTabs() {}, scheduleBackToTop() {}, scheduleTimelineContentContextPosition() {} };
   context.isTimelineAd = isTimelineAd;
+  context.visibility = createTimelineVisibility({});
   vm.createContext(context);
   vm.runInContext(app.slice(app.indexOf("function routeAIDetectedItems("), app.indexOf("function renderTimeline(items")), context);
   vm.runInContext(app.slice(app.indexOf("function renderTimelineNow("), app.indexOf("function renderTimelineActions(")), context);

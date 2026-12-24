@@ -9,6 +9,7 @@ let browser;
 const results=[];
 try {
  browser=await launchChrome({chromePath,profilePath:join(root,'profile')});const page=await browser.createTemporaryPage();const errors=[];
+ process.stderr.write("Chrome PID " + browser.pid + " profile " + browser.profilePath + "\n");
  page.on(event=>{if(event.method==='Runtime.exceptionThrown')errors.push(event.params.exceptionDetails?.exception?.description||event.params.exceptionDetails?.text||'exception');});
  async function until(expression){for(let i=0;i<180;i++){if(await page.evaluate(expression))return;await new Promise(r=>setTimeout(r,50));}const diagnostic=await page.evaluate(`({notice:document.querySelector('#provider-notice')?.textContent,dialogs:[...document.querySelectorAll('dialog[open]')].map(x=>x.id),buttons:[...document.querySelectorAll('.feedback-actions button')].map(x=>({text:x.textContent,disabled:x.disabled,pressed:x.getAttribute('aria-pressed')}))})`);await shot('failure');throw Error('UI state timeout: '+expression+' exceptions='+JSON.stringify(errors)+' diagnostic='+JSON.stringify(diagnostic));}
  async function settleLayout(){await page.evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))`);}
@@ -31,6 +32,12 @@ try {
   await click(toggle);
   await until(`!!document.querySelector('#result-items .source-layout-card:not(.hidden)')`);
   await shot(label+'-timeline');
+  const hide = '#result-items .hide-timeline-post', undoHide = '#result-items .timeline-post-hidden button';
+  await click(hide);
+  await until(`document.activeElement.matches('${undoHide}') && !document.querySelector('#result-items .presentable-item')`);
+  assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+  await click(undoHide);
+  await until(`document.activeElement.matches('${hide}') && document.querySelector('${more}')?.getAttribute('aria-pressed') === 'true'`);
   await page.send('Page.handleJavaScriptDialog',{accept:true}).catch(()=>{});
   let dialogSeen=false;const unsubscribe=page.on(event=>{if(event.method==='Page.javascriptDialogOpening'){dialogSeen=true;void page.send('Page.handleJavaScriptDialog',{accept:true});}});
   const alreadySaved=await page.evaluate(`document.querySelector('.memory-read-later-button').disabled && document.querySelector('.memory-read-later-button').textContent==='Saved'`);

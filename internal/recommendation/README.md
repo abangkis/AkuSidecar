@@ -81,6 +81,21 @@ is appropriate for the trusted, pure comparison experiment. Use process
 isolation before running code that requires forced termination, guaranteed
 memory reclamation or independent crash containment.
 
+## Post visibility and Personal Memory
+
+Hide post replaces one Timeline card with an Undo control in the current
+document. The same Timeline ID remains hidden across redraws, including in
+AI Signals. Reload, Undo or eviction from the bounded Timeline clears it.
+This is a presentation choice. It does not reclaim a slot, filter future
+captures, update the preference ledger, change Personal Memory or contact
+the source. Ads and automatic AI filtering keep their own controls.
+
+Routine More on a surviving post from a completed or partial batch writes
+a local recall reference in the same transaction as feedback. A forgotten
+identity blocks recreation. Less after More retracts that post's contribution.
+Saved membership, a full copy or other independent retention keeps the item.
+Retraction alone creates no tombstone, so another More can restore a reference.
+
 ## Reader rules in New
 
 Only explicit rules in the local editor and the optional Timeline correction

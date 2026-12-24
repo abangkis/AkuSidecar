@@ -28,6 +28,7 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewp
 <article class="presentable-item"><div class="item-presentation-toolbar">X · Synthetic author · Brief</div><div class="brief-layout" style="padding:18px"><h2>A bounded local update</h2><p>More/Less changes preference feedback while this card stays in place.</p></div></article>
 <p id="notice" role="alert"></p><div style="height:1600px"></div></main><script type="module">
 ${extracted ? 'import { createTimelineFeedbackUI } from "/timeline-feedback.js";' : ""}
+${extracted && !sourcePath ? 'import { createTimelineVisibility } from "/timeline-visibility.js";' : ""}
 const state = { bootstrap: { instanceEpoch: "fixture-epoch" }, sidecarEpochReloading: false };
 window.qa = { errors: [], invalidations: 0, traces: [] };
 function invalidateLibraryStorage() { window.qa.invalidations++; }
@@ -38,7 +39,17 @@ function buildTimelineReadLaterAction() { const b=document.createElement('button
 function buildSemanticCorrectionActions() { throw Error('No semantic correction in this fixture'); }
 ${functions}
 const entry = { id: 'item/one', feedback: { direction: 'more', origin: 'calibration' } };
-document.querySelector('article').append(buildActions(entry));
+if (typeof createTimelineVisibility === "function") {
+  const template = document.querySelector("article").cloneNode(true);
+  const visibility = createTimelineVisibility({ beforeHide() {}, afterReplace() {} });
+  window.qa.visibility = visibility;
+  window.qa.render = () => document.querySelector("article").replaceWith(visibility.render(entry, () => {
+    const article = template.cloneNode(true);
+    article.append(buildActions(entry));
+    return article;
+  }));
+  window.qa.render();
+} else document.querySelector('article').append(buildActions(entry));
 window.qa.entry=entry; window.qa.ready=true;
 window.qa.buildFeedback = item => buildActions(item).querySelector(".feedback-actions");
 </script></body></html>`;
@@ -63,7 +74,7 @@ const server = createServer(async (req, res) => {
       res.end(JSON.stringify(rules));
       return;
     }
-    if (["/styles.css", "/timeline-feedback.js", "/reader-rules.js"].includes(req.url)) {
+    if (["/styles.css", "/timeline-feedback.js", "/reader-rules.js", "/timeline-visibility.js"].includes(req.url)) {
       moduleRequests.push(req.url); res.setHeader("Content-Type", req.url.endsWith(".css") ? "text/css" : "text/javascript");
       res.end(await readFile(join(web, req.url.slice(1)))); return;
     }
@@ -128,6 +139,29 @@ try {
     assert.ok(label === "mobile" ? geometry.feedbackTop >= geometry.primaryBottom : geometry.feedbackLeft >= geometry.primaryRight);
     await shot(label + "-selected");
     if (extracted && !sourcePath) {
+      await click(".feedback-memory-help summary");
+      assert.equal(await page.evaluate("document.querySelector('.feedback-memory-help').open"), true);
+      assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
+      await click(".hide-timeline-post");
+      await until("document.activeElement.matches('.timeline-post-hidden button')");
+      assert.equal(await page.evaluate("document.querySelector('article').textContent.includes('bounded local update')"), false);
+      await page.evaluate("window.qa.render()");
+      await until("!!document.querySelector('.timeline-post-hidden')");
+      assert.equal(await page.evaluate(`(() => {
+        const { visibility, entry } = window.qa;
+        visibility.retain(new Set([entry.id, "other"]));
+        return visibility.isHidden(entry.id) && !visibility.isHidden("other") &&
+          visibility.render({ id: "ad:example" }, () => "ad") === "ad";
+      })()`), true);
+      await click(".timeline-post-hidden button");
+      await until("document.activeElement.matches('.hide-timeline-post')");
+      assert.equal(await page.evaluate("window.qa.entry.feedback.direction"), "more");
+      assert.equal(await page.evaluate("window.qa.invalidations"), 4);
+      await click(".hide-timeline-post");
+      await until("!!document.querySelector('.timeline-post-hidden')");
+      await page.evaluate("window.qa.visibility.retain(new Set()); window.qa.render()");
+      await until("!!document.querySelector('.hide-timeline-post')");
+      assert.equal(requests.length, count + 5);
       await page.evaluate(`(() => {
         const entry = Object.assign(window.qa.entry, {source:"x", assessment:{topicTags:["Local topic", "Second tag"]}});
         document.querySelector(".feedback-actions").replaceWith(window.qa.buildFeedback(entry));

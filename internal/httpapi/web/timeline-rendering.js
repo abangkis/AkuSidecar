@@ -7,6 +7,7 @@ import { setInlineStyle } from "./ui-frame.js";
 import { createTimelineBackgroundRefresh } from "./timeline-background-refresh.js";
 import { createTimelineRefreshCoordinator } from "./timeline-refresh-coordinator.js";
 import { createTimelineRefreshUi, renderWithReadingAnchor } from "./timeline-refresh-ui.js";
+import { createTimelineVisibility } from "./timeline-visibility.js";
 
 // Older LinkedIn captures could retain the disclosure only as attribution.
 // That field also scans body text, so require corroborating company metadata
@@ -44,6 +45,22 @@ export function createTimelineRendering({
   $, AI_DEEP_POLL_INTERVAL_MS, BACK_TO_TOP_THRESHOLD_PX, DEFAULT_TIMELINE_BATCH_GAP_PX, DEFAULT_TIMELINE_BOUNDARY_RETURN_MS, api, buildTimelineItem, closeTimelineContentContextDrawer, formatDate, measureTimelineContentContextTabs, renderAutoUpdateStatus, schedulePassiveMediaEnrichment, scheduleTimelineContentContextPosition, getScrollPerformanceTrace, getScrollUIFrames, showError, showNotice, startVisibleUpdate, state, stopObservingInlineVideoVisibilityWithin, syncRunButtons, syncTimelineContentContextTabs, getTimelineScrollIdle
 }) {
   const backgroundRefresh = createTimelineBackgroundRefresh();
+  const visibility = createTimelineVisibility({
+    beforeHide(card, id) {
+      if (state.timelineContentContextActiveID === id) {
+        closeTimelineContentContextDrawer({ clearActive: true, focusTrigger: false });
+      }
+      stopObservingInlineVideoVisibilityWithin(card);
+      for (const video of card.querySelectorAll("video")) video.pause();
+    },
+    afterReplace(card, restored) {
+      if (restored && card.parentElement === $("#result-items")) observeTimelineItem(card, card.dataset.timelineId);
+      syncTimelineContentContextTabs();
+      scheduleTimelineContentContextPosition();
+      scheduleTimelineSidePanePosition();
+      scheduleBackToTop();
+    },
+  });
   let backgroundApplication = false;
   const refreshUI = createTimelineRefreshUi({
     document: globalThis.document,
@@ -427,6 +444,7 @@ export function createTimelineRendering({
     state.timelineBatches = batchMetadata;
     state.timelineItems = allItems;
     const retainedIDs = new Set(allItems.map((entry) => entry.id));
+    visibility.retain(retainedIDs);
     for (const timelineID of state.passiveMediaEvidenceAttempts.keys()) {
       if (!retainedIDs.has(timelineID)) state.passiveMediaEvidenceAttempts.delete(timelineID);
     }
@@ -445,7 +463,7 @@ export function createTimelineRendering({
     if (state.timelineContentContextActiveID && !retainedIDs.has(state.timelineContentContextActiveID)) {
       closeTimelineContentContextDrawer({ clearActive: true, focusTrigger: false });
     }
-    schedulePassiveMediaEnrichment(allItems);
+    schedulePassiveMediaEnrichment(allItems.filter(entry => !visibility.isHidden(entry.id)));
     const routed = routeAIDetectedItems(items);
     items = routed.inline;
     renderTimelineSidePane(routed.drawer, routed.pending, routed.ads);
@@ -538,21 +556,25 @@ export function createTimelineRendering({
       }
       let previousMemberID;
       for (const member of group.members) {
-        const rendered = buildTimelineItem(member.entry);
-        rendered.dataset.timelineId = member.entry.id;
-        decorateTimelineConversation(rendered, member, group, {
-          documentRef: document,
-          formatDate,
-          checkedAt: value => batchBySession.get(value.sessionId)?.completedAt || value.createdAt,
+        const connected = member.parentID && member.parentID === previousMemberID;
+        const rendered = visibility.render(member.entry, () => {
+          const card = buildTimelineItem(member.entry);
+          card.dataset.timelineId = member.entry.id;
+          decorateTimelineConversation(card, member, group, {
+            documentRef: document,
+            formatDate,
+            checkedAt: value => batchBySession.get(value.sessionId)?.completedAt || value.createdAt,
+          });
+          if (connected) {
+            const connector = document.createElement("span");
+            connector.className = "timeline-reply-connector";
+            connector.setAttribute("aria-hidden", "true");
+            card.append(connector);
+          }
+          return card;
         });
-        if (member.parentID && member.parentID === previousMemberID) {
-          const connector = document.createElement("span");
-          connector.className = "timeline-reply-connector";
-          connector.setAttribute("aria-hidden", "true");
-          rendered.append(connector);
-        }
         container.append(rendered);
-        observeTimelineItem(rendered, member.entry.id);
+        if (!visibility.isHidden(member.entry.id)) observeTimelineItem(rendered, member.entry.id);
         previousMemberID = member.entry.id;
       }
     }
@@ -783,10 +805,13 @@ export function createTimelineRendering({
       return;
     }
     for (const entry of items) {
-      const item = buildTimelineItem(entry, { contentContext: false });
-      item.classList.add("timeline-side-pane-card");
-      item.dataset.timelineId = entry.id;
-      container.append(item);
+      const build = () => {
+        const item = buildTimelineItem(entry, { contentContext: false });
+        item.classList.add("timeline-side-pane-card");
+        item.dataset.timelineId = entry.id;
+        return item;
+      };
+      container.append(ads ? build() : visibility.render(entry, build));
     }
   }
 
