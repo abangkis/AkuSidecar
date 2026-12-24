@@ -638,13 +638,20 @@ export function createLibraryUi({
     return chip;
   }
 
+  function expireLibraryPreview() {
+    state.library.notice = "This item changed after the preview. Check the refreshed list before choosing an action.";
+    resetLibraryStorage();
+    closeLibraryDetail();
+    void loadLibrary();
+  }
+
   function selectLibraryItem(id, fallbackItem = null) {
     const item = state.library.items.find((entry) => entry.id === id)
       || (fallbackItem?.id === id ? fallbackItem : null);
     if (!item) return;
     if (document.activeElement?.closest?.(".library-card")) state.library.detailFocusTarget = document.activeElement;
     state.library.selectedId = id;
-    state.library.selectedItem = fallbackItem ? { ...item, fromPreview: true } : item;
+    state.library.selectedItem = fallbackItem ? { ...fallbackItem, fromPreview: true } : item;
     state.library.detailRequestID += 1;
     const detailRequestID = state.library.detailRequestID;
     state.library.detailLoading = true;
@@ -657,15 +664,16 @@ export function createLibraryUi({
         if (detailRequestID !== state.library.detailRequestID || state.library.selectedId !== id) return;
         if (!response?.item || response.item.id !== id) throw new Error("Library detail was unavailable.");
         if (fallbackItem && !reviewStillCurrent(fallbackItem, response.item)) {
-          state.library.notice = "This item changed after the preview. Review its current state before choosing an action.";
-          resetLibraryStorage();
-          closeLibraryDetail();
-          renderLibrary();
+          expireLibraryPreview();
           return;
         }
         state.library.selectedItem = fallbackItem ? { ...response.item, fromPreview: true } : response.item;
       } catch (error) {
         if (detailRequestID !== state.library.detailRequestID || state.library.selectedId !== id) return;
+        if (fallbackItem && error?.status === 404) {
+          expireLibraryPreview();
+          return;
+        }
         state.library.detailError = error;
       } finally {
         if (detailRequestID !== state.library.detailRequestID || state.library.selectedId !== id) return;
@@ -713,7 +721,7 @@ export function createLibraryUi({
       retry.type = "button";
       retry.className = "secondary-button library-detail-retry";
       retry.textContent = "Retry details";
-      retry.addEventListener("click", () => selectLibraryItem(item.id));
+      retry.addEventListener("click", () => selectLibraryItem(item.id, item.fromPreview ? item : null));
       content.append(retry);
       return;
     }
