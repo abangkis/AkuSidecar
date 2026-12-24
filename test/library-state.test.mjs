@@ -52,7 +52,7 @@ test("Library query state is bounded and encoded without leaking cursor state", 
   assert.equal(libraryFilterKey(filters), libraryFilterKey({ ...filters }));
 
   const knowledgePath = buildLibraryRequestPath({ query: "agent coordination" }, "", false, true);
-  assert.match(knowledgePath, /includeTopicKnowledge=true/);
+  assert.doesNotMatch(knowledgePath, /includeTopicKnowledge=true/);
   assert.doesNotMatch(buildLibraryRequestPath({}, "", false, true), /includeTopicKnowledge/);
   assert.doesNotMatch(buildLibraryRequestPath({ query: "agent coordination" }, "", true, true), /includeTopicKnowledge/);
 });

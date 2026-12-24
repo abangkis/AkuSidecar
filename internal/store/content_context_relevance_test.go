@@ -133,6 +133,9 @@ func TestRelatedContextRequiresSubjectRelationshipThroughFTSWhileLibraryRemainsB
 				if err != nil {
 					t.Fatal(err)
 				}
+				if _, err := state.KeepMemoryContent(ctx, memory.ID, "fixture"); err != nil {
+					t.Fatal(err)
+				}
 				if index == 0 {
 					exact = memory.ID
 				}
@@ -203,6 +206,9 @@ func TestRelatedContextConcreteIssueGateAfterFTSRetrieval(t *testing.T) {
 		input.Tags = []string{"Codex"}
 		memory, err := state.CreateMemoryRecallStub(ctx, input)
 		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := state.KeepMemoryContent(ctx, memory.ID, "fixture"); err != nil {
 			t.Fatal(err)
 		}
 		if index == 0 {

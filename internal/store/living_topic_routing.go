@@ -148,6 +148,57 @@ func (s *Store) LivingTopicFeedbackExamples(ctx context.Context, limitPerVerdict
 	return values, nil
 }
 
+// EligibleRoutingTopics filters before scoring. Membership is checked again
+// inside the write transaction because a model call can outlive this snapshot.
+func (s *Store) EligibleRoutingTopics(ctx context.Context, item domain.TimelineItem, topics []domain.LivingTopic) ([]domain.LivingTopic, error) {
+	ads := make(map[string]timelineAdState)
+	if err := s.classifyTimelineAds(ctx, []string{item.ID}, ads); err != nil {
+		return nil, err
+	}
+	if ads[item.ID].ad {
+		return nil, nil
+	}
+	key, err := s.memoryTombstoneKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	input, err := s.normalizeMemoryInput("topic_member", routineMoreMemoryInput(item))
+	if err != nil {
+		return nil, err
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	if forgotten, err := tombstonedMemoryID(ctx, tx, key, input.Identity); err != nil || forgotten != "" {
+		return nil, err
+	}
+	id, err := resolveMemoryIdentity(ctx, tx, input.Identity)
+	if err != nil {
+		return nil, err
+	}
+	var result []domain.LivingTopic
+	for _, topic := range topics {
+		if topic.MemberCount >= LivingTopicMaxMembers {
+			continue
+		}
+		if id != "" {
+			var blocked bool
+			err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM living_topic_memberships WHERE topic_id=? AND memory_item_id=?)
+    OR COALESCE((SELECT verdict FROM living_topic_feedback_events WHERE topic_id=? AND memory_item_id=? ORDER BY created_at DESC,rowid DESC LIMIT 1),'')='exclude'`, topic.ID, id, topic.ID, id).Scan(&blocked)
+			if err != nil {
+				return nil, err
+			}
+			if blocked {
+				continue
+			}
+		}
+		result = append(result, topic)
+	}
+	return result, nil
+}
+
 func (s *Store) AddAutomaticLivingTopicMember(ctx context.Context, topicID string, item domain.TimelineItem, decision domain.LivingTopicRoutingDecision) (bool, error) {
 	topicID = strings.TrimSpace(topicID)
 	input := routineMoreMemoryInput(item)
@@ -161,27 +212,19 @@ func (s *Store) AddAutomaticLivingTopicMember(ctx context.Context, topicID strin
 	if err != nil {
 		return false, err
 	}
-	lookup, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	key, err := s.memoryTombstoneKey(ctx)
 	if err != nil {
 		return false, err
-	}
-	memoryID, resolveErr := resolveMemoryIdentity(ctx, lookup, normalized.Identity)
-	_ = lookup.Rollback()
-	if resolveErr != nil {
-		return false, resolveErr
-	}
-	if memoryID == "" {
-		memory, createErr := s.UpsertMemoryRecallStub(ctx, input)
-		if createErr != nil {
-			return false, createErr
-		}
-		memoryID = memory.ID
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
+	memoryID, err := resolveMemoryIdentity(ctx, tx, normalized.Identity)
+	if err != nil {
+		return false, err
+	}
 	var exists int
 	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM living_topic_memberships WHERE topic_id=? AND memory_item_id=?`, topicID, memoryID).Scan(&exists); err != nil {
 		return false, err
@@ -204,9 +247,16 @@ func (s *Store) AddAutomaticLivingTopicMember(ctx context.Context, topicID strin
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
+	// Internal topic evidence and membership must commit together. Never overwrite a reader's copy.
+	if memoryID == "" {
+		memoryID, err = s.upsertMemoryRecallStubTx(ctx, tx, key, normalized)
+		if err != nil {
+			return false, err
+		}
+	}
 	now := memoryNow(s)
 	result, err := tx.ExecContext(ctx, `
-		INSERT INTO living_topic_memberships(topic_id,memory_item_id,added_at,origin,match_mode,confidence,reason,new_evidence,new_evidence_at)
+  INSERT INTO living_topic_memberships(topic_id,memory_item_id,added_at,origin,match_mode,confidence,reason,new_evidence,new_evidence_at)
 		VALUES(?,?,?,'automatic',?,?,?,1,?)
 		ON CONFLICT(topic_id,memory_item_id) DO NOTHING`, topicID, memoryID, now, decision.Mode, decision.Confidence, decision.Reason, now)
 	if err != nil {

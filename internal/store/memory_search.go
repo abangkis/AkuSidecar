@@ -256,7 +256,7 @@ func memorySearchTerms(query string) ([]string, error) {
 func memoryLibraryQueryKey(query domain.MemoryLibraryQuery, searchQuery string) string {
 	value := strings.Join([]string{
 		searchQuery,
-		fmt.Sprintf("saved:%t", query.SavedOnly),
+		fmt.Sprintf("explicit-v1-saved:%t", query.SavedOnly),
 		string(query.Source), string(query.Tier), query.PublishedFrom, query.PublishedTo,
 	}, "\x00")
 	sum := sha256.Sum256([]byte(value))
@@ -400,10 +400,15 @@ func (s *Store) queryMemoryLibraryRows(ctx context.Context, q memoryLibraryQuery
 		where = append(where, "mi.retention_tier=?")
 		args = append(args, query.Tier)
 	}
+	claim := memoryClaimKeep
 	if query.SavedOnly {
+		claim = memoryClaimSaved
+	}
+	args = append(args, claim)
+	{
 		where = append(where, `EXISTS (
 			SELECT 1 FROM memory_retention_claims c
-			WHERE c.memory_item_id=mi.id AND c.claim_kind='saved' AND c.resolved_at IS NULL
+			WHERE c.memory_item_id=mi.id AND c.claim_kind=? AND c.resolved_at IS NULL
 		)`)
 	}
 	if query.PublishedFrom != "" {
@@ -472,7 +477,7 @@ func (s *Store) MemoryLibraryItem(ctx context.Context, id string) (domain.Memory
 	if err != nil {
 		return domain.MemoryItem{}, err
 	}
-	if item.LifecycleState != domain.MemoryStateActive {
+	if item.LifecycleState != domain.MemoryStateActive || (!item.Saved && !item.PermanentKeep) {
 		return domain.MemoryItem{}, sql.ErrNoRows
 	}
 	return item, nil

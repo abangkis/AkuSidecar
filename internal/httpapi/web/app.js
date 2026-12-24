@@ -119,7 +119,6 @@ const state = {
     filters: normalizeLibraryFilters(),
     activeTab: LIBRARY_TAB_SAVED,
     items: [],
-    topicKnowledge: [],
     nextCursor: "",
     selectedId: "",
     selectedItem: null,
@@ -319,7 +318,7 @@ const {
   state,
 });
 const {
-  setLibraryTab, renderLibraryTabs, maybeLoadLibraryStorage, handleLibraryTabKeydown, renderLibrarySourceOptions, toggleLibraryFilters, syncLibraryFilterToggle, readLibraryFilters, resetLibraryList, resetLibraryStorage, invalidateLibraryStorage, reloadLibraryStorage, submitLibrarySearch, clearLibrarySearch, refreshLibrary, loadMoreLibrary, loadLibrary, loadLibraryStorage, libraryErrorMessage, libraryStorageErrorMessage, libraryMutationErrorMessage, renderLibrary, renderLibraryTopicKnowledge, buildLibraryTopicKnowledgeCard, renderLibraryStorage, buildLibrarySavedPressure, buildLibraryStorageUsage, formatLibraryStorageCount, libraryStorageMetric, buildLibraryStorageRecommendation, reviewLibraryStorageRecommendation, buildLibrarySavedRecommendation, reviewSavedRecommendation, libraryStateMessage, buildLibraryCard, libraryMetaChip, selectLibraryItem, closeLibraryDetail, renderLibraryDetail, buildLibraryDetail, removeLibraryItem, releaseLibraryItem, forgetLibraryItem, keepSavedItem, doneSavedItem, mutateLibraryItem, appendLibraryDetailField, appendLibraryLabels, appendLibraryMediaMetadata
+  setLibraryTab, renderLibraryTabs, maybeLoadLibraryStorage, handleLibraryTabKeydown, renderLibrarySourceOptions, toggleLibraryFilters, syncLibraryFilterToggle, readLibraryFilters, resetLibraryList, resetLibraryStorage, invalidateLibraryStorage, reloadLibraryStorage, submitLibrarySearch, clearLibrarySearch, refreshLibrary, loadMoreLibrary, loadLibrary, loadLibraryStorage, libraryErrorMessage, libraryStorageErrorMessage, libraryMutationErrorMessage, renderLibrary, renderLibraryStorage, buildLibrarySavedPressure, buildLibraryStorageUsage, formatLibraryStorageCount, libraryStorageMetric, buildLibraryStorageRecommendation, reviewLibraryStorageRecommendation, buildLibrarySavedRecommendation, reviewSavedRecommendation, libraryStateMessage, buildLibraryCard, libraryMetaChip, selectLibraryItem, closeLibraryDetail, renderLibraryDetail, buildLibraryDetail, removeLibraryItem, releaseLibraryItem, forgetLibraryItem, keepSavedItem, doneSavedItem, mutateLibraryItem, appendLibraryDetailField, appendLibraryLabels, appendLibraryMediaMetadata
 } = createLibraryUi({
   $: (...args) => $(...args),
   api,
@@ -1233,9 +1232,7 @@ function onboardingRequiresSetup() {
 
 // Frontend feature: library-ui.js#renderLibrary
 
-// Frontend feature: library-ui.js#renderLibraryTopicKnowledge
 
-// Frontend feature: library-ui.js#buildLibraryTopicKnowledgeCard
 
 // Frontend feature: library-ui.js#renderLibraryStorage
 

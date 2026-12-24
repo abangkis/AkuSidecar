@@ -294,7 +294,7 @@ func TestMemoryKeepReleaseFullCopyAndLogicalStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if usage.ContentBytes != 0 || usage.FullCopyItems != 0 || usage.RecallItems != 1 {
+	if usage.ContentBytes != 0 || usage.FullCopyItems != 0 || usage.RecallItems != 0 {
 		t.Fatalf("usage after release=%+v", usage)
 	}
 }

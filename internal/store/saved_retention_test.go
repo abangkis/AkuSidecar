@@ -182,8 +182,8 @@ func TestDoneReleasesTemporaryReadLaterCopyAndLessUsesCurrentClaims(t *testing.T
 	if _, err := state.AddFeedback(ctx, fixture.Item.ID, domain.Feedback{Direction: "less", Reason: &reason}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := state.MemoryItem(ctx, readLater.ID); !errors.Is(err, ErrMemoryNotFound) {
-		t.Fatalf("Less retained a Done Read later stub: %v", err)
+	if _, err := state.MemoryItem(ctx, readLater.ID); err != nil {
+		t.Fatalf("Less modified independent memory: %v", err)
 	}
 }
 
@@ -212,6 +212,9 @@ func TestLessConsultsCurrentSavedAndKeepClaims(t *testing.T) {
 	if _, err := state.AddFeedback(ctx, keepFixture.Item.ID, domain.Feedback{Direction: "more"}); err != nil {
 		t.Fatal(err)
 	}
+	if _, _, err := state.ReadLaterTimeline(ctx, keepFixture.Item.ID); err != nil {
+		t.Fatal(err)
+	}
 	keptItems, err := state.ListMemoryItems(ctx, false, 10)
 	if err != nil {
 		t.Fatal(err)
@@ -224,7 +227,7 @@ func TestLessConsultsCurrentSavedAndKeepClaims(t *testing.T) {
 		}
 	}
 	if kept.ID == "" {
-		t.Fatal("routine More did not create the keep fixture memory")
+		t.Fatal("Read later did not create the keep fixture memory")
 	}
 	if _, err := state.KeepMemoryFullCopy(ctx, kept.ID, domain.MemoryFullCopyInput{Content: "independently kept"}); err != nil {
 		t.Fatal(err)

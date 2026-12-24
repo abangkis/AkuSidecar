@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -283,9 +284,26 @@ func TestLivingTopicSemanticRouterProjectsFinalTimelineItemAsRecallOnly(t *testi
 	if err := state.FinalizeSession(ctx, session.ID); err != nil {
 		t.Fatal(err)
 	}
+	full, err := runtime.CreateLivingTopicWithCriteria(ctx, "Full fixture", "Capacity check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 30; i++ {
+		id := fmt.Sprintf("fixture-%d", i)
+		m, err := state.CreateMemoryRecallStub(ctx, domain.MemoryItemInput{Identity: domain.MemoryIdentity{Source: domain.SourceX, CanonicalEvidenceKey: "x:" + id, CanonicalPlatformID: id}, Title: id, Reason: "test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = state.AddLivingTopicMember(ctx, full.ID, m.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
 	decisions, changedTopics, err := runtime.routeLivingTopicItem(ctx, item.ID)
 	if err != nil || len(decisions) != 1 || len(changedTopics) != 1 || resolver.routeCalls != 1 {
 		t.Fatalf("decisions=%+v calls=%d err=%v", decisions, resolver.routeCalls, err)
+	}
+	if _, changed, err := runtime.routeLivingTopicItem(ctx, item.ID); err != nil || len(changed) != 0 || resolver.routeCalls != 1 {
+		t.Fatalf("full and duplicate topics must skip AI: %v %d", err, resolver.routeCalls)
 	}
 	detail, err := state.LivingTopicDetail(ctx, topic.ID)
 	if err != nil || len(detail.Members) != 1 || detail.Members[0].RetentionTier != domain.MemoryTierRecall || detail.Members[0].Saved || detail.Members[0].PermanentKeep {

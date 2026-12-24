@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -148,6 +149,16 @@ func TestAutomaticLivingTopicMembershipCreatesOnlyRecallEvidence(t *testing.T) {
 	}
 	item := domain.TimelineItem{ID: "timeline-route", SessionID: "session-route", RunID: "run-route", Source: domain.SourceX, EvidenceKey: "x:route-astra", Item: domain.ReasonedItem{Source: domain.SourceX, EvidenceKey: "x:route-astra", WhatChanged: "GPT Astra preview expanded", WhyItMatters: "New agent capability", SourceURL: "https://x.com/example/status/991", Author: "Example"}, Assessment: domain.CandidateAssessment{TopicTags: []string{"Astra"}}}
 	decision := domain.LivingTopicRoutingDecision{TopicID: topic.ID, Match: true, Confidence: 0.88, Mode: "deterministic", Reason: "Criteria matched"}
+	if _, err := state.db.Exec("CREATE TRIGGER fail_member BEFORE INSERT ON living_topic_memberships BEGIN SELECT RAISE(ABORT,'reject'); END"); err != nil {
+		t.Fatal(err)
+	}
+	before := storeFeatureCount(t, state, "SELECT count(*) FROM memory_items")
+	if _, err := state.AddAutomaticLivingTopicMember(ctx, topic.ID, item, decision); err == nil || before != storeFeatureCount(t, state, "SELECT count(*) FROM memory_items") {
+		t.Fatal("failed membership left evidence")
+	}
+	if _, err := state.db.Exec("DROP TRIGGER fail_member"); err != nil {
+		t.Fatal(err)
+	}
 	if added, err := state.AddAutomaticLivingTopicMember(ctx, topic.ID, item, decision); err != nil || !added {
 		t.Fatal(err)
 	}
@@ -292,4 +303,85 @@ func TestCandidateReviewPreservesIndependentManualMembership(t *testing.T) {
 	if err := state.db.QueryRow(`SELECT COUNT(*) FROM living_topic_candidate_evaluations WHERE memory_item_id=?`, item.ID).Scan(&candidateRows); err != nil || candidateRows != 0 {
 		t.Fatalf("forgotten item retained candidate receipts: count=%d err=%v", candidateRows, err)
 	}
+}
+
+func TestAutomaticTopicFinalSlot(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t)
+	topic, err := s.CreateLivingTopic(ctx, "Last slot")
+	if err != nil {
+		t.Fatal(err)
+	}
+	add := func(i int) error {
+		key := fmt.Sprintf("x:slot:%d", i)
+		item := domain.TimelineItem{ID: key, Source: domain.SourceX, EvidenceKey: key, Item: domain.ReasonedItem{Source: domain.SourceX, EvidenceKey: key, WhatChanged: key, SourceURL: fmt.Sprintf("https://x.com/example/status/%d", 9000+i)}}
+		ok, err := s.AddAutomaticLivingTopicMember(ctx, topic.ID, item, domain.LivingTopicRoutingDecision{TopicID: topic.ID, Match: true, Mode: "llm", Confidence: 0.95, Reason: "match"})
+		if !ok && err == nil {
+			return errors.New("unexpected duplicate")
+		}
+		return err
+	}
+	for i := 0; i < LivingTopicMaxMembers-1; i++ {
+		if err := add(i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ch := make(chan error, 2)
+	for i := 100; i < 102; i++ {
+		go func(n int) { ch <- add(n) }(i)
+	}
+	a, b := <-ch, <-ch
+	if (a == nil) == (b == nil) {
+		t.Fatalf("expected one success: %v %v", a, b)
+	}
+	if err := add(103); !errors.Is(err, ErrLivingTopicMemberMax) {
+		t.Fatal(err)
+	}
+	for _, table := range []string{"living_topic_memberships", "memory_items", "memory_search_fts"} {
+		if n := storeFeatureCount(t, s, "SELECT count(*) FROM "+table); n != LivingTopicMaxMembers {
+			t.Fatal(table, n)
+		}
+	}
+}
+
+func TestTopicRoutingPreflightBlocksAdsAndExclusions(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t)
+	item := createRoutineMemoryTimelineFixture(t, s, ctx, "completed", "x:routine-memory:5544").Item
+	topic, err := s.CreateLivingTopic(ctx, "Ignore")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want int) {
+		t.Helper()
+		topics, err := s.EligibleRoutingTopics(ctx, item, []domain.LivingTopic{topic})
+		if err != nil || len(topics) != want {
+			t.Fatal(err, len(topics), want)
+		}
+	}
+	check(1)
+	// Exercise the retained snapshot path after operational observations expire.
+	if _, err = s.db.Exec("DELETE FROM observations WHERE run_id=?", item.RunID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.db.Exec(`UPDATE timeline_items SET evidence_snapshot_json='{"presentation":{"adEvidence":{"kind":"platform_ad_label","source":"x","label":"Ad"}}}' WHERE id=?`, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	if _, err = s.db.Exec(`UPDATE timeline_items SET evidence_snapshot_json='{}' WHERE id=?`, item.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	mem, err := s.CreateMemoryRecallStub(ctx, routineMoreMemoryInput(item))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.AddLivingTopicMember(ctx, topic.ID, mem.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	if _, err = s.RemoveLivingTopicMember(ctx, topic.ID, mem.ID); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
 }

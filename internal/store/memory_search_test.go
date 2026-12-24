@@ -44,6 +44,11 @@ func TestMemoryLibrarySearchRanksFiltersAndPaginatesDeterministically(t *testing
 		t.Fatal(err)
 	}
 
+	for _, id := range []string{first.ID, second.ID} {
+		if _, err := state.KeepMemoryContent(ctx, id, "explicit copy"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	page, err := state.SearchMemoryLibrary(ctx, domain.MemoryLibraryQuery{Query: "concurrency", Limit: 1})
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +92,9 @@ func TestMemoryLibraryPaginationStableCursorForEqualTimestamps(t *testing.T) {
 	ctx := context.Background()
 	state := openTestStore(t)
 	for _, id := range []string{"2251", "2252", "2253"} {
-		if _, err := state.CreateMemoryRecallStub(ctx, libraryInput(id, domain.SourceX, "Stable cursor "+id, "Equal timestamp pagination", "2026-08-10T00:00:00Z")); err != nil {
+		if item, err := state.CreateMemoryRecallStub(ctx, libraryInput(id, domain.SourceX, "Stable cursor "+id, "Equal timestamp pagination", "2026-08-10T00:00:00Z")); err != nil {
+			t.Fatal(err)
+		} else if _, err := state.KeepMemoryContent(ctx, item.ID, "explicit copy"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -182,6 +189,9 @@ func TestMemorySearchIndexLifecycleAndRestartPersistence(t *testing.T) {
 		state.Close()
 		t.Fatal(err)
 	}
+	if _, err := state.KeepMemoryContent(ctx, persisted.ID, "explicit copy"); err != nil {
+		t.Fatal(err)
+	}
 	if err := state.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -220,8 +230,12 @@ func TestSchema12MigrationBackfillsMemorySearchIndex(t *testing.T) {
 	}
 	defer state.Close()
 	result, err := state.SearchMemoryLibrary(ctx, domain.MemoryLibraryQuery{Query: "backfilled searchable", Limit: 10})
-	if err != nil || len(result.Items) != 1 || result.Items[0].ID != "memory_migration" {
+	if err != nil || len(result.Items) != 0 {
 		t.Fatalf("migration search=%+v err=%v", result, err)
+	}
+	var indexed int
+	if err := state.db.QueryRow("SELECT count(*) FROM memory_search_fts WHERE memory_item_id='memory_migration'").Scan(&indexed); err != nil || indexed != 1 {
+		t.Fatalf("internal search index missing %v", err)
 	}
 	var version string
 	if err := state.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key='schema_version'`).Scan(&version); err != nil || version != schemaVersion {
@@ -288,5 +302,42 @@ func TestMemoryLibraryBoundsAndTombstoneDetail(t *testing.T) {
 		if _, err := state.ListMemoryLibrary(ctx, query); err == nil {
 			t.Fatalf("unbounded/invalid library query unexpectedly succeeded: %+v", query)
 		}
+	}
+}
+
+func TestExplicitLibraryIsolation(t *testing.T) {
+	ctx := context.Background()
+	s := openTestStore(t)
+	for _, id := range []string{"aa", "bb", "cc", "dd"} {
+		in := libraryInput(id, domain.SourceX, "shared title", "note", "2026-08-01T00:00:00Z")
+		in.Reason = "routine_more"
+		item, err := s.CreateMemoryRecallStub(ctx, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.MemoryLibraryItem(ctx, item.ID); !errors.Is(err, sql.ErrNoRows) {
+			t.Fatal("implicit detail", err)
+		}
+		if id == "aa" || id == "cc" {
+			if _, err = s.KeepMemoryContent(ctx, item.ID, "explicit"); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, q := range []string{"", "shared"} {
+		query := domain.MemoryLibraryQuery{Query: q, Limit: 1, Source: domain.SourceX}
+		seen := map[string]bool{}
+		for i := 0; i < 2; i++ {
+			p, err := s.ListMemoryLibrary(ctx, query)
+			if err != nil || len(p.Items) != 1 || !p.Items[0].PermanentKeep || seen[p.Items[0].ID] || (p.NextCursor == "") != (i == 1) {
+				t.Fatalf("page %d %+v %v", i, p, err)
+			}
+			seen[p.Items[0].ID] = true
+			query.Cursor = p.NextCursor
+		}
+	}
+	report, err := s.MemoryStorageUsage(ctx)
+	if err != nil || report.ActiveItems != 2 || report.RecallItems != 0 {
+		t.Fatal(report, err)
 	}
 }

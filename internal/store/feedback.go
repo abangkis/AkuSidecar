@@ -2,13 +2,11 @@ package store
 
 import (
 	"context"
-	"database/sql"
-	"errors"
+
 	"fmt"
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
-	"github.com/abangkis/AkuSidecar/internal/personalmemory"
 )
 
 // FeedbackTiming records the stages of one routine Timeline feedback request.
@@ -43,22 +41,18 @@ func (s *Store) AddFeedback(ctx context.Context, timelineID string, input domain
 			timing.PoolWaitDurationDelta = after.WaitDuration - before.WaitDuration
 		}()
 	}
-	var sessionID, runID, evidenceKey, sessionStatus string
+	var sessionID, runID, evidenceKey string
 	lookupStarted := time.Now()
 	err := s.db.QueryRowContext(ctx, `
-		SELECT t.session_id,t.run_id,t.evidence_key,COALESCE(s.status,t.origin_status)
-		FROM timeline_items t LEFT JOIN sessions s ON s.id=t.session_id
-		WHERE t.id=?`, timelineID).Scan(&sessionID, &runID, &evidenceKey, &sessionStatus)
+		SELECT t.session_id,t.run_id,t.evidence_key
+		FROM timeline_items t
+		WHERE t.id=?`, timelineID).Scan(&sessionID, &runID, &evidenceKey)
 	if timing != nil {
 		timing.Lookup = time.Since(lookupStarted)
 	}
 	if err != nil {
 		return domain.Feedback{}, err
 	}
-	// AddFeedback is the authoritative routine Timeline action. Origin is
-	// normalized below so a stale or forged client hint cannot suppress the
-	// guaranteed recall projection. Calibration and selection corrections use
-	// their distinct canonical store paths and never call AddFeedback.
 	input.ID = domain.NewID("feedback")
 	input.TimelineID = timelineID
 	input.SessionID = sessionID
@@ -68,39 +62,6 @@ func (s *Store) AddFeedback(ctx context.Context, timelineID string, input domain
 	input.CreatedAt = domain.Now()
 	if err = input.Validate(); err != nil {
 		return domain.Feedback{}, err
-	}
-
-	// A Timeline row only becomes a Personal Memory candidate once it belongs
-	// to a terminal, visible session. ComposeSession already removes
-	// non-survivors; the existence check above therefore forms the survivor
-	// boundary while the terminal status prevents projection during capture or
-	// reasoning.
-	projectMemory := input.Direction == "more" &&
-		(sessionStatus == "completed" || sessionStatus == "partial")
-	retractMemory := false
-	var timelineItem domain.TimelineItem
-	if projectMemory || (input.Direction == "less" && (sessionStatus == "completed" || sessionStatus == "partial")) {
-		hydrationStarted := time.Now()
-		timelineItem, err = s.TimelineItem(ctx, timelineID)
-		if timing != nil {
-			timing.Hydration = time.Since(hydrationStarted)
-		}
-		if err != nil {
-			return domain.Feedback{}, err
-		}
-	}
-	var normalized personalmemory.NormalizedInput
-	var tombstoneKey []byte
-	if projectMemory {
-		memoryInput := routineMoreMemoryInput(timelineItem)
-		normalized, err = s.normalizeMemoryInput("feedback", memoryInput)
-		if err != nil {
-			return domain.Feedback{}, fmt.Errorf("prepare routine More memory projection: %w", err)
-		}
-		tombstoneKey, err = s.memoryTombstoneKey(ctx)
-		if err != nil {
-			return domain.Feedback{}, err
-		}
 	}
 
 	beginStarted := time.Now()
@@ -116,34 +77,11 @@ func (s *Store) AddFeedback(ctx context.Context, timelineID string, input domain
 		defer func() { timing.Transaction = time.Since(transactionStarted) }()
 	}
 	defer tx.Rollback()
-	if input.Direction == "less" && timelineItem.ID != "" {
-		var previousDirection string
-		err = tx.QueryRowContext(ctx, `
-			SELECT direction FROM feedback_events
-			WHERE timeline_id=? ORDER BY created_at DESC,id DESC LIMIT 1`, timelineID).Scan(&previousDirection)
-		if errors.Is(err, sql.ErrNoRows) {
-			previousDirection = ""
-		} else if err != nil {
-			return domain.Feedback{}, fmt.Errorf("read previous routine feedback: %w", err)
-		}
-		retractMemory = previousDirection == "more"
-	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO feedback_events(id,timeline_id,session_id,run_id,evidence_key,direction,reason,created_at) VALUES(?,?,?,?,?,?,?,?)`, input.ID, input.TimelineID, input.SessionID, input.RunID, input.EvidenceKey, input.Direction, input.Reason, input.CreatedAt); err != nil {
 		return domain.Feedback{}, err
 	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO preference_learning_ledger(event_id,source,evidence_key,direction,reason,origin,created_at,assessment_json,active) SELECT ?,source,evidence_key,?,?,'routine',?,assessment_json,1 FROM timeline_items WHERE id=?`, input.ID, input.Direction, input.Reason, input.CreatedAt, timelineID); err != nil {
 		return domain.Feedback{}, fmt.Errorf("persist routine preference learning: %w", err)
-	}
-	if projectMemory {
-		if _, err = s.upsertMemoryRecallStubTx(ctx, tx, tombstoneKey, normalized); err != nil {
-			// The feedback row and projection intentionally roll back together.
-			return domain.Feedback{}, fmt.Errorf("project routine More memory: %w", err)
-		}
-	}
-	if retractMemory {
-		if _, err := s.retractRoutineMoreMemoryTx(ctx, tx, timelineItem); err != nil {
-			return domain.Feedback{}, fmt.Errorf("retract routine More memory: %w", err)
-		}
 	}
 	commitStarted := time.Now()
 	err = tx.Commit()

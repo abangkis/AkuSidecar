@@ -117,7 +117,7 @@ func TestLibraryReadOnlyHTTPListDetailAndPrivacy(t *testing.T) {
 	}
 }
 
-func TestLibrarySearchCanIncludeCurrentLivingTopicKnowledge(t *testing.T) {
+func TestLibrarySearchExcludesInternalLivingTopicKnowledge(t *testing.T) {
 	server, state := openLibraryHTTPFixture(t)
 	ctx := context.Background()
 	topic, err := state.CreateLivingTopic(ctx, "OpenAI GPT Astra")
@@ -173,6 +173,16 @@ func TestLibrarySearchCanIncludeCurrentLivingTopicKnowledge(t *testing.T) {
 	}
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
 		t.Fatal(err)
+	}
+	if len(payload.TopicKnowledge) != 0 {
+		t.Fatal("internal knowledge leaked into Library")
+	}
+	insights, err := server.engine.LibraryTopicKnowledge(ctx, "agent coordination", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, insight := range insights {
+		payload.TopicKnowledge = append(payload.TopicKnowledge, publicLibraryTopicKnowledge(insight))
 	}
 	if len(payload.TopicKnowledge) != 1 {
 		t.Fatalf("topic knowledge=%+v", payload.TopicKnowledge)

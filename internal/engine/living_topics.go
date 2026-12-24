@@ -645,6 +645,10 @@ func (e *Engine) activateLivingTopic(ctx context.Context, job domain.LivingTopic
 	if err != nil {
 		return result, err
 	}
+	if topic.MemberCount >= store.LivingTopicMaxMembers {
+		result["full"] = 1
+		return result, nil
+	}
 	if topic.CriteriaRevision != job.CriteriaRevision {
 		result["stale"] = 1
 		return result, nil
@@ -793,12 +797,23 @@ func (e *Engine) routeLivingTopicItem(ctx context.Context, timelineID string) ([
 	if err != nil || len(topics) == 0 {
 		return nil, nil, err
 	}
+	topics, err = e.store.EligibleRoutingTopics(ctx, item, topics)
+	if err != nil || len(topics) == 0 {
+		return nil, nil, err
+	}
+	eligible := make(map[string]bool, len(topics))
+	for _, topic := range topics {
+		eligible[topic.ID] = true
+	}
 	storedExamples, err := e.store.LivingTopicFeedbackExamples(ctx, 3)
 	if err != nil {
 		return nil, nil, err
 	}
 	examples := make([]domain.LivingTopicRoutingExample, 0, len(storedExamples))
 	for _, value := range storedExamples {
+		if !eligible[value.TopicID] {
+			continue
+		}
 		examples = append(examples, domain.LivingTopicRoutingExample{TopicID: value.TopicID, Verdict: value.Verdict, Item: value.Item})
 	}
 	decisions := make([]domain.LivingTopicRoutingDecision, 0, len(topics))
@@ -830,7 +845,7 @@ func (e *Engine) routeLivingTopicItem(ctx context.Context, timelineID string) ([
 	}
 	changedTopics := make([]string, 0)
 	for _, decision := range decisions {
-		if !decision.Match || decision.Confidence < 0.65 {
+		if !eligible[decision.TopicID] || !decision.Match || decision.Confidence < 0.65 {
 			continue
 		}
 		added, addErr := e.store.AddAutomaticLivingTopicMember(ctx, decision.TopicID, item, decision)

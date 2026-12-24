@@ -9,8 +9,8 @@ export function createTimelineFeedbackUI({
     feedback.className = "feedback-actions";
     const more = feedbackButton("More like this");
     const less = feedbackButton("Less like this");
-    const moreEffect = "More can raise the priority of similar posts. In a completed or partial batch, it also adds a local Personal Memory reference. More cannot restore a post you explicitly forgot.";
-    const lessEffect = "Less can lower priority without hiding this post. Switching from More to Less removes the reference if it came only from this rating.";
+    const moreEffect = "More can raise the priority of similar posts. It does not save a post.";
+    const lessEffect = "Less can lower priority without hiding this post. It leaves saved items unchanged.";
     more.setAttribute("aria-description", moreEffect);
     less.setAttribute("aria-description", lessEffect);
     const renderDirection = () => {
@@ -149,7 +149,7 @@ export function createTimelineFeedbackUI({
     const label = document.createElement("summary");
     label.textContent = "Feedback & Personal Memory";
     help.append(label, moreEffect, " ", lessEffect,
-      " Saved items, full copies and references with independent reasons to stay are kept. More can restore a retracted reference.",
+      " Use Read later to save a post and Keep in Library to retain it.",
       " Hide post only hides this card in this tab until reload. Undo restores it in place. These actions do not send feedback to the social network.");
     feedback.append(help);
     return feedback;

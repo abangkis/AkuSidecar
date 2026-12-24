@@ -68,7 +68,7 @@ func TestStoreFeatureCharacterizationFeedback(t *testing.T) {
 				t.Fatal("timing wrapper dropped context values")
 			}
 			input := domain.Feedback{Direction: "more"}
-			wantFeedback, wantMemory, wantLedger := 1, 1, 1
+			wantFeedback, wantMemory, wantLedger := 1, 0, 1
 			id := f.Item.ID
 			switch mode {
 			case "less":
@@ -98,14 +98,14 @@ func TestStoreFeatureCharacterizationFeedback(t *testing.T) {
 				cancel()
 			}
 			feedback, err := s.AddFeedback(ctx, id, input)
-			failure := mode != "more" && mode != "less" && mode != "client-origin"
+			failure := mode != "memory-failure" && mode != "more" && mode != "less" && mode != "client-origin"
 			if failure {
 				if err == nil || !reflect.DeepEqual(feedback, domain.Feedback{}) {
 					t.Fatal("feedback failure returned success", feedback, err)
 				}
 				wantFeedback, wantMemory, wantLedger = 0, 0, 0
 				if mode == "less-failure" {
-					wantFeedback, wantMemory, wantLedger = 1, 1, 1
+					wantFeedback, wantMemory, wantLedger = 1, 0, 1
 				}
 				if mode == "cancelled" && !errors.Is(err, context.Canceled) || mode == "lookup" && !errors.Is(err, sql.ErrNoRows) {
 					t.Fatal("feedback context/missing-row error changed", err)
@@ -124,7 +124,7 @@ func TestStoreFeatureCharacterizationFeedback(t *testing.T) {
 				if timing.Hydration != -1 || timing.BeginTx != -1 || timing.Transaction != -1 || timing.Commit != -1 {
 					t.Fatal("early failure reached a later timed stage", timing)
 				}
-			} else if timing.Hydration < 0 || timing.BeginTx < 0 || timing.Transaction < 0 {
+			} else if timing.Hydration != -1 || timing.BeginTx < 0 || timing.Transaction < 0 {
 				t.Fatal("transaction timing stages were skipped", timing)
 			}
 			if storeFeatureCount(t, s, `SELECT COUNT(*) FROM feedback_events`) != wantFeedback || storeFeatureCount(t, s, `SELECT COUNT(*) FROM memory_items WHERE lifecycle_state='active'`) != wantMemory || storeFeatureCount(t, s, `SELECT COUNT(*) FROM preference_learning_ledger`) != wantLedger {

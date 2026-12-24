@@ -130,8 +130,9 @@ func (s *Store) LivingTopicActivationItems(ctx context.Context, topicID string, 
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT i.id FROM memory_items i
 		WHERE i.lifecycle_state='active'
-		  AND NOT EXISTS (SELECT 1 FROM living_topic_memberships m WHERE m.topic_id=? AND m.memory_item_id=i.id)
-		ORDER BY i.updated_at DESC,i.id DESC LIMIT ?`, topicID, limit)
+ AND COALESCE((SELECT verdict FROM living_topic_feedback_events f WHERE f.topic_id=? AND f.memory_item_id=i.id ORDER BY f.created_at DESC,f.rowid DESC LIMIT 1),'')<>'exclude'
+          AND NOT EXISTS (SELECT 1 FROM living_topic_memberships m WHERE m.topic_id=? AND m.memory_item_id=i.id)
+		ORDER BY i.updated_at DESC,i.id DESC LIMIT ?`, topicID, topicID, limit)
 	if err != nil {
 		return nil, err
 	}

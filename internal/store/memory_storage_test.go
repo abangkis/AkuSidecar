@@ -121,7 +121,7 @@ func TestMemoryStorageRecommendationsAreBoundedDeterministicAndPrivate(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if usage.Tombstones != 1 || usage.FullCopyItems != 2 || usage.RecallItems != 1 {
+	if usage.Tombstones != 1 || usage.FullCopyItems != 2 || usage.RecallItems != 0 {
 		t.Fatalf("usage=%+v", usage)
 	}
 	_ = recall

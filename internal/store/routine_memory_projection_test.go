@@ -98,107 +98,43 @@ func createRoutineMemoryTimelineFixture(t *testing.T, state *Store, ctx context.
 	return routineMemoryTimelineFixture{Session: session, Run: run, Item: loaded}
 }
 
-func TestRoutineMoreProjectsFinalTimelineSurvivorAndIsIdempotent(t *testing.T) {
-	ctx := context.Background()
-	state := openTestStore(t)
-	fixture := createRoutineMemoryTimelineFixture(t, state, ctx, "completed", "x:routine-memory:1001")
-
-	first, err := state.AddFeedback(ctx, fixture.Item.ID, domain.Feedback{Direction: "more"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if first.Origin != "routine" {
-		t.Fatalf("feedback origin=%q", first.Origin)
-	}
-	items, err := state.ListMemoryItems(ctx, false, 10)
-	if err != nil || len(items) != 1 {
-		t.Fatalf("memory items=%+v err=%v", items, err)
-	}
-	memory := items[0]
-	if memory.RetentionTier != domain.MemoryTierRecall || memory.FullContent != nil || memory.Title != "A bounded source update." || memory.Summary != "It is useful to the user's workflow." {
-		t.Fatalf("memory projection=%+v", memory)
-	}
-	if memory.CanonicalEvidenceKey != fixture.Item.EvidenceKey || memory.CanonicalPermalink != "https://x.com/example/status/1001" || memory.Author != "Example Author" || len(memory.Media) != 1 {
-		t.Fatalf("memory identity/metadata=%+v", memory)
-	}
-	if memory.Media[0].URL != "https://pbs.twimg.com/media/example-1001.jpg" || memory.Media[0].AltText != "bounded preview" {
-		t.Fatalf("memory media=%+v", memory.Media)
-	}
-	var provenance, actions, aliases int
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_provenance WHERE memory_item_id=?`, memory.ID).Scan(&provenance); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_actions WHERE memory_item_id=?`, memory.ID).Scan(&actions); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_identity_aliases WHERE memory_item_id=?`, memory.ID).Scan(&aliases); err != nil {
-		t.Fatal(err)
-	}
-	if provenance != 1 || actions != 1 || aliases < 3 {
-		t.Fatalf("initial audit provenance=%d actions=%d aliases=%d", provenance, actions, aliases)
-	}
-
-	repeat, err := state.AddFeedback(ctx, fixture.Item.ID, domain.Feedback{Direction: "more"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	items, err = state.ListMemoryItems(ctx, false, 10)
-	if err != nil || len(items) != 1 || items[0].ID != memory.ID {
-		t.Fatalf("repeat memory items=%+v err=%v", items, err)
-	}
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_provenance WHERE memory_item_id=?`, memory.ID).Scan(&provenance); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_actions WHERE memory_item_id=?`, memory.ID).Scan(&actions); err != nil {
-		t.Fatal(err)
-	}
-	if provenance != 2 || actions != 2 {
-		t.Fatalf("repeat audit provenance=%d actions=%d", provenance, actions)
-	}
-
-	reason := "not_interested"
-	less, err := state.AddFeedback(ctx, fixture.Item.ID, domain.Feedback{Direction: "less", Reason: &reason})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.db.ExecContext(ctx, `UPDATE feedback_events SET created_at=CASE id WHEN ? THEN '2026-08-29T10:00:00.000000001Z' WHEN ? THEN '2026-08-29T10:00:00.000000002Z' WHEN ? THEN '2026-08-29T10:00:00.000000003Z' END WHERE id IN (?,?,?)`, first.ID, repeat.ID, less.ID, first.ID, repeat.ID, less.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.MemoryItem(ctx, memory.ID); !errors.Is(err, ErrMemoryNotFound) {
-		t.Fatalf("Less did not retract the routine More stub: %v", err)
-	}
-	items, err = state.ListMemoryItems(ctx, false, 10)
-	if err != nil || len(items) != 0 {
-		t.Fatalf("retracted memory remains listed: items=%+v err=%v", items, err)
-	}
-	var tombstones int
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_tombstone_aliases`).Scan(&tombstones); err != nil {
-		t.Fatal(err)
-	}
-	if tombstones != 0 {
-		t.Fatalf("routine Less created permanent tombstones=%d", tombstones)
-	}
-	signals, err := state.PreferenceSignals(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(signals) != 1 || signals[0].Direction != "less" || signals[0].Origin != "routine" {
-		t.Fatalf("preference authority=%+v", signals)
-	}
-	if _, err := state.AddFeedback(ctx, fixture.Item.ID, domain.Feedback{Direction: "more"}); err != nil {
-		t.Fatal(err)
-	}
-	items, err = state.ListMemoryItems(ctx, false, 10)
-	if err != nil || len(items) != 1 || items[0].ID == memory.ID {
-		t.Fatalf("later More did not recreate a fresh recall stub: items=%+v err=%v", items, err)
+func TestRoutineMoreNeverOwnsMemory(t *testing.T) {
+	for _, status := range []string{"completed", "partial", "running"} {
+		ctx := context.Background()
+		state := openTestStore(t)
+		f := createRoutineMemoryTimelineFixture(t, state, ctx, status, "x:routine-memory:1001")
+		for _, direction := range []string{"more", "more", "less", "more"} {
+			input := domain.Feedback{Direction: direction, Origin: "calibration"}
+			if direction == "less" {
+				input.Reason = stringPointer("not_interested")
+			}
+			feedback, err := state.AddFeedback(ctx, f.Item.ID, input)
+			if err != nil || feedback.Origin != "routine" {
+				t.Fatal(feedback, err)
+			}
+			if n := storeFeatureCount(t, state, "SELECT count(*) FROM memory_items"); n != 0 {
+				t.Fatal("implicit save", n)
+			}
+		}
+		if n := storeFeatureCount(t, state, "SELECT count(*) FROM preference_learning_ledger"); n != 4 {
+			t.Fatal(n)
+		}
+		if status != "running" {
+			saved, _, err := state.ReadLaterTimeline(ctx, f.Item.ID)
+			if err != nil || !saved.Saved || saved.PermanentKeep {
+				t.Fatal("explicit save after More", err)
+			}
+		}
 	}
 }
-
 func TestRoutineLessPreservesFullCopyAndIndependentMemory(t *testing.T) {
 	ctx := context.Background()
 	state := openTestStore(t)
 	fullCopyFixture := createRoutineMemoryTimelineFixture(t, state, ctx, "completed", "x:routine-memory:1010")
 	if _, err := state.AddFeedback(ctx, fullCopyFixture.Item.ID, domain.Feedback{Direction: "more"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := state.CreateMemoryRecallStub(ctx, routineMoreMemoryInput(fullCopyFixture.Item)); err != nil {
 		t.Fatal(err)
 	}
 	items, err := state.ListMemoryItems(ctx, false, 10)
@@ -220,12 +156,15 @@ func TestRoutineLessPreservesFullCopyAndIndependentMemory(t *testing.T) {
 	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_provenance WHERE memory_item_id=?`, fullCopyID).Scan(&provenance); err != nil {
 		t.Fatal(err)
 	}
-	if provenance != 0 {
-		t.Fatalf("Less left routine More provenance on full copy=%d", provenance)
+	if provenance != 1 {
+		t.Fatalf("Less changed historical provenance on full copy=%d", provenance)
 	}
 
 	independentFixture := createRoutineMemoryTimelineFixture(t, state, ctx, "completed", "x:routine-memory:1011")
 	if _, err := state.AddFeedback(ctx, independentFixture.Item.ID, domain.Feedback{Direction: "more"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := state.CreateMemoryRecallStub(ctx, routineMoreMemoryInput(independentFixture.Item)); err != nil {
 		t.Fatal(err)
 	}
 	items, err = state.ListMemoryItems(ctx, false, 10)
@@ -257,113 +196,8 @@ func TestRoutineLessPreservesFullCopyAndIndependentMemory(t *testing.T) {
 	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_provenance WHERE memory_item_id=?`, independentID).Scan(&provenance); err != nil {
 		t.Fatal(err)
 	}
-	if provenance != 1 {
-		t.Fatalf("Less removed independent provenance=%d", provenance)
-	}
-}
-
-func TestRoutineLessRetractionTracksSharedTimelineProvenance(t *testing.T) {
-	ctx := context.Background()
-	state := openTestStore(t)
-	first := createRoutineMemoryTimelineFixture(t, state, ctx, "completed", "x:routine-memory:1020")
-	second := createRoutineMemoryTimelineFixture(t, state, ctx, "completed", "x:routine-memory:1021")
-
-	// Make two distinct Timeline rows resolve to one canonical memory without
-	// changing their Timeline identity. This mirrors a source record that is
-	// surfaced in more than one final update.
-	itemRaw, err := json.Marshal(first.Item.Item)
-	if err != nil {
-		t.Fatal(err)
-	}
-	assessmentRaw, err := json.Marshal(first.Item.Assessment)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.db.ExecContext(ctx, `
-		UPDATE timeline_items
-		SET evidence_key=?,item_json=?,assessment_json=?
-		WHERE id=?`, first.Item.EvidenceKey, string(itemRaw), string(assessmentRaw), second.Item.ID); err != nil {
-		t.Fatal(err)
-	}
-	second.Item, err = state.TimelineItem(ctx, second.Item.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if second.Item.EvidenceKey != first.Item.EvidenceKey {
-		t.Fatalf("shared Timeline evidence key=%q want %q", second.Item.EvidenceKey, first.Item.EvidenceKey)
-	}
-
-	if _, err := state.AddFeedback(ctx, first.Item.ID, domain.Feedback{Direction: "more"}); err != nil {
-		t.Fatal(err)
-	}
-	items, err := state.ListMemoryItems(ctx, false, 10)
-	if err != nil || len(items) != 1 {
-		t.Fatalf("first shared memory projection=%+v err=%v", items, err)
-	}
-	memoryID := items[0].ID
-	if _, err := state.AddFeedback(ctx, second.Item.ID, domain.Feedback{Direction: "more"}); err != nil {
-		t.Fatal(err)
-	}
-	items, err = state.ListMemoryItems(ctx, false, 10)
-	if err != nil || len(items) != 1 || items[0].ID != memoryID {
-		t.Fatalf("shared memory was not reused=%+v err=%v", items, err)
-	}
-	var provenance int
-	if err := state.db.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM memory_provenance
-		WHERE memory_item_id=? AND provenance_kind='explicit_feedback' AND reason='routine_more'`, memoryID).Scan(&provenance); err != nil {
-		t.Fatal(err)
-	}
 	if provenance != 2 {
-		t.Fatalf("shared routine More provenance=%d want 2", provenance)
-	}
-
-	if _, err := state.AddFeedback(ctx, first.Item.ID, domain.Feedback{Direction: "less", Reason: stringPointer("not_interested")}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.MemoryItem(ctx, memoryID); err != nil {
-		t.Fatalf("Less on first Timeline removed shared memory: %v", err)
-	}
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_provenance WHERE memory_item_id=?`, memoryID).Scan(&provenance); err != nil {
-		t.Fatal(err)
-	}
-	if provenance != 1 {
-		t.Fatalf("first Less removed wrong provenance count=%d want 1", provenance)
-	}
-	var remainingTimeline string
-	if err := state.db.QueryRowContext(ctx, `
-		SELECT json_extract(capture_context_json,'$.timelineId')
-		FROM memory_provenance WHERE memory_item_id=? LIMIT 1`, memoryID).Scan(&remainingTimeline); err != nil {
-		t.Fatal(err)
-	}
-	if remainingTimeline != second.Item.ID {
-		t.Fatalf("remaining provenance belongs to %q want %q", remainingTimeline, second.Item.ID)
-	}
-
-	if _, err := state.AddFeedback(ctx, second.Item.ID, domain.Feedback{Direction: "less", Reason: stringPointer("not_interested")}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.MemoryItem(ctx, memoryID); !errors.Is(err, ErrMemoryNotFound) {
-		t.Fatalf("Less on second Timeline did not remove final shared stub: %v", err)
-	}
-	items, err = state.ListMemoryItems(ctx, false, 10)
-	if err != nil || len(items) != 0 {
-		t.Fatalf("shared memory remains listed after both Less actions=%+v err=%v", items, err)
-	}
-	var tombstones int
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_tombstone_aliases`).Scan(&tombstones); err != nil {
-		t.Fatal(err)
-	}
-	if tombstones != 0 {
-		t.Fatalf("shared routine Less created permanent tombstones=%d", tombstones)
-	}
-
-	if _, err := state.AddFeedback(ctx, first.Item.ID, domain.Feedback{Direction: "more"}); err != nil {
-		t.Fatal(err)
-	}
-	items, err = state.ListMemoryItems(ctx, false, 10)
-	if err != nil || len(items) != 1 || items[0].ID == memoryID {
-		t.Fatalf("later More did not recreate shared recall stub=%+v err=%v", items, err)
+		t.Fatalf("Less removed independent provenance=%d", provenance)
 	}
 }
 
@@ -488,6 +322,9 @@ func TestTimelineKeepFullCopyRejectsNonFinalBlankAndForgottenEvidence(t *testing
 	if _, err := state.AddFeedback(ctx, forgotten.Item.ID, domain.Feedback{Direction: "more"}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := state.CreateMemoryRecallStub(ctx, routineMoreMemoryInput(forgotten.Item)); err != nil {
+		t.Fatal(err)
+	}
 	items, err := state.ListMemoryItems(ctx, false, 10)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("forgotten fixture projection=%+v err=%v", items, err)
@@ -498,96 +335,6 @@ func TestTimelineKeepFullCopyRejectsNonFinalBlankAndForgottenEvidence(t *testing
 	}
 	if _, _, err := state.KeepTimelineFullCopy(ctx, forgotten.Item.ID); !errors.Is(err, ErrMemoryTombstoned) {
 		t.Fatalf("forgotten Keep err=%v", err)
-	}
-}
-
-func TestRoutineMoreSkipsNonFinalButIgnoresClientOrigin(t *testing.T) {
-	ctx := context.Background()
-	state := openTestStore(t)
-	notFinal := createRoutineMemoryTimelineFixture(t, state, ctx, "running", "x:routine-memory:1002")
-	if _, err := state.AddFeedback(ctx, notFinal.Item.ID, domain.Feedback{Direction: "more"}); err != nil {
-		t.Fatal(err)
-	}
-	var count int
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_items`).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 0 {
-		t.Fatalf("non-final item projected memory count=%d", count)
-	}
-	if _, err := state.db.ExecContext(ctx, `UPDATE runs SET status='completed',stage='completed',completed_at=? WHERE id=?`, domain.Now(), notFinal.Run.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.db.ExecContext(ctx, `UPDATE sessions SET status='completed',completed_at=? WHERE id=?`, domain.Now(), notFinal.Session.ID); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.AddFeedback(ctx, notFinal.Item.ID, domain.Feedback{Direction: "more"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_items`).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 {
-		t.Fatalf("final survivor was not projected count=%d", count)
-	}
-	nonRoutine := createRoutineMemoryTimelineFixture(t, state, ctx, "completed", "x:routine-memory:1003")
-	if _, err := state.AddFeedback(ctx, nonRoutine.Item.ID, domain.Feedback{Direction: "more", Origin: "calibration"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_items`).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 2 {
-		t.Fatalf("client origin suppressed authoritative routine projection count=%d", count)
-	}
-	if _, err := state.AddFeedback(ctx, nonRoutine.Item.ID, domain.Feedback{Direction: "less", Reason: stringPointer("not_interested")}); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_items`).Scan(&count); err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 {
-		t.Fatalf("Less did not retract the routine More memory count=%d", count)
-	}
-}
-
-func TestRoutineMoreProjectionRollsBackAndRecovers(t *testing.T) {
-	ctx := context.Background()
-	state := openTestStore(t)
-	fixture := createRoutineMemoryTimelineFixture(t, state, ctx, "completed", "x:routine-memory:1004")
-	if _, err := state.db.ExecContext(ctx, `
-		CREATE TRIGGER routine_memory_projection_failure
-		BEFORE INSERT ON memory_items
-		BEGIN SELECT RAISE(ABORT, 'injected memory projection failure'); END`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.AddFeedback(ctx, fixture.Item.ID, domain.Feedback{Direction: "more"}); err == nil {
-		t.Fatal("injected projection failure unexpectedly succeeded")
-	}
-	var feedbacks, memories int
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM feedback_events WHERE timeline_id=?`, fixture.Item.ID).Scan(&feedbacks); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_items`).Scan(&memories); err != nil {
-		t.Fatal(err)
-	}
-	if feedbacks != 0 || memories != 0 {
-		t.Fatalf("failed projection left feedbacks=%d memories=%d", feedbacks, memories)
-	}
-	if _, err := state.db.ExecContext(ctx, `DROP TRIGGER routine_memory_projection_failure`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := state.AddFeedback(ctx, fixture.Item.ID, domain.Feedback{Direction: "more"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM feedback_events WHERE timeline_id=?`, fixture.Item.ID).Scan(&feedbacks); err != nil {
-		t.Fatal(err)
-	}
-	if err := state.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_items`).Scan(&memories); err != nil {
-		t.Fatal(err)
-	}
-	if feedbacks != 1 || memories != 1 {
-		t.Fatalf("recovery feedbacks=%d memories=%d", feedbacks, memories)
 	}
 }
 
@@ -610,11 +357,14 @@ func TestRoutineMoreRejectsDeletedSurvivorWithoutCreatingMemory(t *testing.T) {
 	}
 }
 
-func TestRoutineMoreMemorySurvivesOperationalRetention(t *testing.T) {
+func TestLegacyRecallSurvivesOperationalRetention(t *testing.T) {
 	ctx := context.Background()
 	state := openTestStore(t)
 	retained := createRoutineMemoryTimelineFixture(t, state, ctx, "completed", "x:routine-memory:1006")
 	if _, err := state.AddFeedback(ctx, retained.Item.ID, domain.Feedback{Direction: "more"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := state.CreateMemoryRecallStub(ctx, routineMoreMemoryInput(retained.Item)); err != nil {
 		t.Fatal(err)
 	}
 	memoryItems, err := state.ListMemoryItems(ctx, false, 10)

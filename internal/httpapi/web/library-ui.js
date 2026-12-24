@@ -130,7 +130,6 @@ export function createLibraryUi({
     state.library.loading = false;
     state.library.loadingMore = false;
     state.library.items = [];
-    state.library.topicKnowledge = [];
     state.library.nextCursor = "";
     state.library.error = null;
     state.library.detailRequestID += 1;
@@ -215,18 +214,13 @@ export function createLibraryUi({
           state.library.filters,
           append ? state.library.nextCursor : "",
           false,
-          true,
+          false,
         );
       const response = await api(requestPath, { signal: controller.signal });
       if (requestID !== state.library.requestID) return;
       const merged = mergeLibraryPage(state.library.items, response, append);
       state.library.items = merged.items;
       state.library.nextCursor = merged.nextCursor;
-      if (!append) {
-        state.library.topicKnowledge = state.library.activeTab === LIBRARY_TAB_LIBRARY && Array.isArray(response?.topicKnowledge)
-          ? response.topicKnowledge.slice(0, 3)
-          : [];
-      }
       if (state.library.selectedId) {
         const selected = state.library.items.find((item) => item.id === state.library.selectedId);
         if (!selected) closeLibraryDetail();
@@ -311,7 +305,6 @@ export function createLibraryUi({
     const meta = $("#library-meta");
     const layout = $("#library-layout");
     if (!results || !loadMore || !status || !meta) return;
-    renderLibraryTopicKnowledge();
 
     layout?.classList.toggle("has-selection", Boolean(state.library.selectedId));
 
@@ -326,9 +319,8 @@ export function createLibraryUi({
       status.textContent = libraryErrorMessage(state.library.error);
     } else if (state.library.notice) {
       status.textContent = state.library.notice;
-    } else if (state.library.items.length || state.library.topicKnowledge.length) {
+    } else if (state.library.items.length) {
       const parts = [];
-      if (state.library.topicKnowledge.length) parts.push(`${state.library.topicKnowledge.length} topic understanding${state.library.topicKnowledge.length === 1 ? "" : "s"}`);
       if (state.library.items.length) parts.push(`${state.library.items.length} memor${state.library.items.length === 1 ? "y" : "ies"}${state.library.nextCursor ? " · more available" : ""}`);
       status.textContent = parts.join(" · ");
     } else {
@@ -338,7 +330,7 @@ export function createLibraryUi({
       ? "This local view is read-only. No provider was contacted."
       : state.library.activeTab === LIBRARY_TAB_SAVED
         ? "Items currently Saved for later. Saved reads never call a provider."
-        : "Search local memories and current Living Topic knowledge. Library reads never call a provider.";
+        : "Search items you chose to keep. Library reads never call a provider.";
 
     if (state.library.loading && !state.library.items.length) {
       results.append(libraryStateMessage("Loading local memories…"));
@@ -347,68 +339,13 @@ export function createLibraryUi({
     } else if (!state.library.items.length) {
       results.append(libraryStateMessage(state.library.activeTab === LIBRARY_TAB_SAVED
         ? "Nothing is currently Saved for later. Choose Read later on a Timeline item to add one."
-        : state.library.topicKnowledge.length
-          ? "No individual Memory items match these filters. Current Living Topic knowledge is shown above."
-          : "No local memories or current topic knowledge match these filters. Try a broader search or run a Timeline check first."));
+        : "No matching kept items. Choose Keep in Library from Saved."));
     } else {
       results.append(...state.library.items.map(buildLibraryCard));
     }
     loadMore.classList.toggle("hidden", !state.library.nextCursor);
     loadMore.disabled = state.library.loading;
     loadMore.textContent = state.library.loadingMore ? "Loading…" : "Load more";
-  }
-
-  function renderLibraryTopicKnowledge() {
-    const section = $("#library-topic-knowledge");
-    const results = $("#library-topic-knowledge-results");
-    if (!section || !results) return;
-    const visible = state.library.activeTab === LIBRARY_TAB_LIBRARY
-      && Boolean(state.library.filters.query)
-      && state.library.topicKnowledge.length > 0;
-    section.classList.toggle("hidden", !visible);
-    if (!visible) {
-      results.replaceChildren();
-      return;
-    }
-    results.replaceChildren(...state.library.topicKnowledge.map(buildLibraryTopicKnowledgeCard));
-  }
-
-  function buildLibraryTopicKnowledgeCard(knowledge) {
-    const card = document.createElement("article");
-    card.className = "library-topic-knowledge-card";
-    card.setAttribute("role", "listitem");
-    const header = document.createElement("header");
-    const title = document.createElement("strong");
-    title.textContent = knowledge?.topicName || "Living Topic";
-    const current = document.createElement("span");
-    current.textContent = "Current supported";
-    header.append(title, current);
-    const overview = document.createElement("p");
-    overview.textContent = knowledge?.overview || "Current supported understanding.";
-    const claims = document.createElement("ul");
-    const topicClaims = (Array.isArray(knowledge?.claims) ? knowledge.claims : [])
-      .filter((claim) => claim?.assessment === "supported" && claim?.temporalStatus === "current")
-      .slice(0, 3);
-    for (const claim of topicClaims) {
-      const item = document.createElement("li");
-      item.textContent = claim?.text || "";
-      if (item.textContent) claims.append(item);
-    }
-    const meta = document.createElement("small");
-    meta.className = "library-topic-knowledge-meta";
-    meta.textContent = [
-      `${Number(knowledge?.evidenceCount || 0)} active evidence`,
-      knowledge?.snapshotVersion ? `snapshot ${knowledge.snapshotVersion}` : null,
-      knowledge?.evidenceAsOf ? `evidence through ${formatDate(knowledge.evidenceAsOf)}` : "evidence date unknown",
-      knowledge?.updatedAt ? `regenerated ${formatDate(knowledge.updatedAt)}` : null,
-    ].filter(Boolean).join(" · ");
-    const reason = document.createElement("small");
-    reason.className = "library-topic-knowledge-reason";
-    reason.textContent = knowledge?.matchReason || "Matched current Living Topic understanding.";
-    card.append(header, overview);
-    if (claims.children.length) card.append(claims);
-    card.append(meta, reason);
-    return card;
   }
 
   function renderLibraryStorage() {
@@ -843,7 +780,7 @@ export function createLibraryUi({
     releaseNote.id = "library-release-note";
     releaseNote.textContent = item.saved
       ? "Choose Keep in Library or Done before changing the stored copy for this Saved item."
-      : "Release removes only the stored full text. The searchable recall metadata and identity stay in Library.";
+      : "Release removes only the stored full text. The item leaves Library. Any independent Saved claim is preserved.";
     const release = document.createElement("button");
     release.type = "button";
     release.className = "secondary-button library-detail-release";
@@ -943,7 +880,7 @@ export function createLibraryUi({
           confirm: libraryReleaseConfirmation,
           acknowledged: (response) => response?.released === true && response?.retentionTier === "recall",
           failure: "Library did not confirm the full-copy release.",
-          notice: "Full copy released. Recall metadata remains in Library.",
+          notice: "Full copy released. Item removed from Library.",
         }
       : {
         method: "DELETE",
@@ -964,15 +901,7 @@ export function createLibraryUi({
       const response = await api(config.path(item.id), { method: config.method });
       if (!config.acknowledged(response) || response.id !== item.id) throw new Error(config.failure);
       state.library.notice = config.notice;
-      if (action === "release") {
-        state.library.items = state.library.items.map((entry) => entry.id === item.id
-          ? { ...entry, retentionTier: response.retentionTier, permanentKeep: false }
-          : entry);
-        if (state.library.selectedItem?.id === item.id) {
-          const { fullContent: _releasedContent, ...withoutFullContent } = state.library.selectedItem;
-          state.library.selectedItem = { ...withoutFullContent, retentionTier: response.retentionTier, permanentKeep: false };
-        }
-      } else if (action === "keep" || action === "done") {
+      if (action === "keep" || action === "done") {
         if (state.library.activeTab === LIBRARY_TAB_SAVED) {
           state.library.items = state.library.items.filter((entry) => entry.id !== item.id);
           state.library.selectedId = "";
@@ -1074,6 +1003,6 @@ export function createLibraryUi({
   }
 
   return {
-    setLibraryTab, renderLibraryTabs, maybeLoadLibraryStorage, handleLibraryTabKeydown, renderLibrarySourceOptions, toggleLibraryFilters, syncLibraryFilterToggle, readLibraryFilters, resetLibraryList, resetLibraryStorage, invalidateLibraryStorage, reloadLibraryStorage, submitLibrarySearch, clearLibrarySearch, refreshLibrary, loadMoreLibrary, loadLibrary, loadLibraryStorage, libraryErrorMessage, libraryStorageErrorMessage, libraryMutationErrorMessage, renderLibrary, renderLibraryTopicKnowledge, buildLibraryTopicKnowledgeCard, renderLibraryStorage, buildLibrarySavedPressure, buildLibraryStorageUsage, formatLibraryStorageCount, libraryStorageMetric, buildLibraryStorageRecommendation, reviewLibraryStorageRecommendation, buildLibrarySavedRecommendation, reviewSavedRecommendation, libraryStateMessage, buildLibraryCard, libraryMetaChip, selectLibraryItem, closeLibraryDetail, renderLibraryDetail, buildLibraryDetail, removeLibraryItem, releaseLibraryItem, forgetLibraryItem, keepSavedItem, doneSavedItem, mutateLibraryItem, appendLibraryDetailField, appendLibraryLabels, appendLibraryMediaMetadata
+    setLibraryTab, renderLibraryTabs, maybeLoadLibraryStorage, handleLibraryTabKeydown, renderLibrarySourceOptions, toggleLibraryFilters, syncLibraryFilterToggle, readLibraryFilters, resetLibraryList, resetLibraryStorage, invalidateLibraryStorage, reloadLibraryStorage, submitLibrarySearch, clearLibrarySearch, refreshLibrary, loadMoreLibrary, loadLibrary, loadLibraryStorage, libraryErrorMessage, libraryStorageErrorMessage, libraryMutationErrorMessage, renderLibrary, renderLibraryStorage, buildLibrarySavedPressure, buildLibraryStorageUsage, formatLibraryStorageCount, libraryStorageMetric, buildLibraryStorageRecommendation, reviewLibraryStorageRecommendation, buildLibrarySavedRecommendation, reviewSavedRecommendation, libraryStateMessage, buildLibraryCard, libraryMetaChip, selectLibraryItem, closeLibraryDetail, renderLibraryDetail, buildLibraryDetail, removeLibraryItem, releaseLibraryItem, forgetLibraryItem, keepSavedItem, doneSavedItem, mutateLibraryItem, appendLibraryDetailField, appendLibraryLabels, appendLibraryMediaMetadata
   };
 }

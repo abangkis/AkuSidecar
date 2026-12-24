@@ -1126,7 +1126,9 @@ func (s *Store) MemoryStorageUsage(ctx context.Context) (domain.MemoryStorageUsa
 		  COALESCE(SUM(CASE WHEN lifecycle_state='active' AND retention_tier='recall' THEN 1 ELSE 0 END),0),
 		  COALESCE(SUM(CASE WHEN lifecycle_state='active' AND retention_tier='full_copy' THEN 1 ELSE 0 END),0),
 		  COALESCE(SUM(content_bytes),0)
-		FROM memory_items`).Scan(
+		FROM memory_items WHERE lifecycle_state='tombstone' OR EXISTS (
+ SELECT 1 FROM memory_retention_claims c WHERE c.memory_item_id=memory_items.id
+ AND c.claim_kind IN ('keep','saved') AND c.resolved_at IS NULL)`).Scan(
 		&usage.ActiveItems, &usage.Tombstones, &usage.RecallItems,
 		&usage.FullCopyItems, &usage.ContentBytes); err != nil {
 		return domain.MemoryStorageUsage{}, fmt.Errorf("inspect memory item storage: %w", err)
@@ -1198,7 +1200,8 @@ func (s *Store) MemoryStorageRecommendations(ctx context.Context, limit int) ([]
 		SELECT id,source,title,author,content_bytes,updated_at
 		FROM memory_items
 		WHERE lifecycle_state='active' AND retention_tier='full_copy' AND content_bytes > 0
-		  AND NOT EXISTS (
+          AND EXISTS (SELECT 1 FROM memory_retention_claims c WHERE c.memory_item_id=memory_items.id AND c.claim_kind='keep' AND c.resolved_at IS NULL)
+          AND NOT EXISTS (
 			SELECT 1 FROM memory_retention_claims c
 			WHERE c.memory_item_id=memory_items.id AND c.claim_kind='saved' AND c.resolved_at IS NULL
 		  )
@@ -1443,145 +1446,6 @@ func routineMoreMemoryInput(item domain.TimelineItem) domain.MemoryItemInput {
 			Reason: "routine_more",
 		}},
 	}
-}
-
-// retractRoutineMoreMemoryTx removes a recall stub that exists solely because
-// this Timeline item previously received routine More. It deliberately does
-// not use DeleteMemory: Less is a preference correction, not a user request
-// to suppress the source forever. A later More can therefore recreate the
-// item. Any full copy, independent provenance, or independent retention
-// action keeps the memory alive.
-func (s *Store) retractRoutineMoreMemoryTx(ctx context.Context, tx *sql.Tx, item domain.TimelineItem) (bool, error) {
-	normalized, err := s.normalizeMemoryInput("retract_feedback", routineMoreMemoryInput(item))
-	if err != nil {
-		return false, fmt.Errorf("prepare routine Less memory retraction: %w", err)
-	}
-	memoryID, err := resolveMemoryIdentity(ctx, tx, normalized.Identity)
-	if err != nil {
-		return false, err
-	}
-	if memoryID == "" {
-		return false, nil
-	}
-	stored, err := memoryStoredByID(ctx, tx, memoryID)
-	if err != nil {
-		return false, err
-	}
-	if stored.item.LifecycleState != domain.MemoryStateActive {
-		return false, nil
-	}
-
-	provenanceRows, err := tx.QueryContext(ctx, `
-		SELECT id,provenance_kind,capture_context_json,reason
-		FROM memory_provenance WHERE memory_item_id=?`, memoryID)
-	if err != nil {
-		return false, fmt.Errorf("read memory provenance for routine Less: %w", err)
-	}
-	var routineMoreIDs []string
-	remainingProvenance := false
-	for provenanceRows.Next() {
-		var id, kind, captureContext, reason string
-		if err := provenanceRows.Scan(&id, &kind, &captureContext, &reason); err != nil {
-			provenanceRows.Close()
-			return false, err
-		}
-		if kind == "explicit_feedback" && reason == "routine_more" && memoryProvenanceHasTimeline(captureContext, item.ID) {
-			routineMoreIDs = append(routineMoreIDs, id)
-			continue
-		}
-		// Read later is represented by current Saved membership, not by a
-		// historical provenance row. Once Done resolves that claim, the
-		// provenance must not make Less preserve the item forever.
-		if kind == "manual" && reason == "timeline_read_later" && memoryProvenanceHasTimeline(captureContext, item.ID) {
-			continue
-		}
-		remainingProvenance = true
-	}
-	if err := provenanceRows.Err(); err != nil {
-		provenanceRows.Close()
-		return false, err
-	}
-	if err := provenanceRows.Close(); err != nil {
-		return false, err
-	}
-	if len(routineMoreIDs) == 0 {
-		return false, nil
-	}
-
-	// Remove every routine More provenance row owned by this Timeline before
-	// deciding whether the shared memory still has an independent reason to
-	// live. A canonical identity may be shared by several Timeline rows, so a
-	// different Timeline's routine More remains in remainingProvenance and
-	// protects the recall stub until that Timeline is also changed to Less.
-	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(routineMoreIDs)), ",")
-	args := make([]any, 0, len(routineMoreIDs)+1)
-	args = append(args, memoryID)
-	for _, provenanceID := range routineMoreIDs {
-		args = append(args, provenanceID)
-	}
-	if _, err := tx.ExecContext(ctx, `
-		DELETE FROM memory_provenance
-		WHERE memory_item_id=? AND id IN (`+placeholders+`)`, args...); err != nil {
-		return false, fmt.Errorf("remove routine More provenance: %w", err)
-	}
-
-	// The current routine provenance is gone even when another retention or
-	// provenance source keeps the item alive. Return after this point only
-	// once all preservation rules have been evaluated.
-	savedActive, err := memoryClaimStateTx(ctx, tx, memoryID, memoryClaimSaved)
-	if err != nil {
-		return false, err
-	}
-	keepActive, err := memoryClaimStateTx(ctx, tx, memoryID, memoryClaimKeep)
-	if err != nil {
-		return false, err
-	}
-	if savedActive || keepActive || remainingProvenance {
-		return true, nil
-	}
-
-	var independentAction string
-	err = tx.QueryRowContext(ctx, `
-		SELECT action FROM memory_actions
-		WHERE memory_item_id=? AND action IN ('import')
-		LIMIT 1`, memoryID).Scan(&independentAction)
-	if err == nil {
-		return true, nil
-	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return false, fmt.Errorf("read memory actions for routine Less: %w", err)
-	}
-
-	// This is a true retraction, so remove the searchable row and all durable
-	// rows for the stub. No tombstone alias is written; the source identity is
-	// intentionally eligible for a future routine More projection.
-	for _, removal := range []struct {
-		statement string
-		label     string
-	}{
-		{`DELETE FROM memory_search_fts WHERE memory_item_id=?`, "search index"},
-		{`DELETE FROM living_topic_candidate_evaluations WHERE memory_item_id=?`, "living topic candidates"},
-		{`DELETE FROM memory_actions WHERE memory_item_id=?`, "actions"},
-		{`DELETE FROM memory_retention_claims WHERE memory_item_id=?`, "retention claims"},
-		{`DELETE FROM memory_provenance WHERE memory_item_id=?`, "provenance"},
-		{`DELETE FROM memory_content_versions WHERE memory_item_id=?`, "content versions"},
-		{`DELETE FROM memory_identity_aliases WHERE memory_item_id=?`, "identity aliases"},
-		{`DELETE FROM memory_items WHERE id=? AND lifecycle_state='active'`, "memory item"},
-	} {
-		if _, err := tx.ExecContext(ctx, removal.statement, memoryID); err != nil {
-			return false, fmt.Errorf("remove routine More %s: %w", removal.label, err)
-		}
-	}
-	return true, nil
-}
-
-func memoryProvenanceHasTimeline(raw, timelineID string) bool {
-	var context map[string]any
-	if err := json.Unmarshal([]byte(raw), &context); err != nil {
-		return false
-	}
-	value, ok := context["timelineId"].(string)
-	return ok && value == timelineID
 }
 
 func firstMemoryString(values ...string) string {

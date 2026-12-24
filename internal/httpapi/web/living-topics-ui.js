@@ -492,7 +492,7 @@ export function createLivingTopicsUi({
     $("#living-topic-includes").value = topic.includeCriteria || "";
     $("#living-topic-excludes").value = topic.excludeCriteria || "";
     $("#living-topic-rename-form").querySelector("button").disabled = topicsState.mutationLoading;
-    $("#living-topic-member-count").textContent = `${detail.members.length} / ${LIVING_TOPIC_MAX_MEMBERS}`;
+    $("#living-topic-member-count").textContent = `${detail.members.length} / ${LIVING_TOPIC_MAX_MEMBERS}${detail.members.length >= LIVING_TOPIC_MAX_MEMBERS ? " (full, new evidence paused)" : ""} | Last updated: ${topic.updatedAt || "unknown"}`;
     const snapshotButton = $("#living-topic-snapshot-button");
     const understandingBusy = ["pending", "running"].includes(topic.understandingStatus);
     snapshotButton.disabled = topicsState.mutationLoading || understandingBusy;
