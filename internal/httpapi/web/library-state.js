@@ -120,24 +120,42 @@ export function libraryKeepConfirmation(item = {}) {
   return `Keep “${title}” in Library? This keeps the locally available full copy after it leaves Saved.`;
 }
 
+export function savedCopyState(item = {}) {
+  if (item.permanentKeep) return {
+    canKeep: false,
+    note: "Already in Library. Done removes it from Saved and keeps the Library copy.",
+    effect: "The Library copy stays available.",
+  };
+  if (item.retentionTier === "full_copy" && libraryHasFullContent(item)) return {
+    canKeep: true,
+    note: "Keep moves the local text to Library. Done releases the temporary text.",
+    effect: "Done permanently releases the temporary local text. Choose Keep in Library instead to retain it.",
+  };
+  return {
+    canKeep: false,
+    note: "Only a source reference is available. Keep requires local text. Done removes the reference from Saved.",
+    effect: "There is no local text to keep.",
+  };
+}
+
 export function libraryDoneConfirmation(item = {}) {
   const title = String(item?.title ?? "").trim() || "this memory";
-  return `Done reading “${title}”? It will leave Saved; any permanent Library copy stays available.`;
+  return `Done reading “${title}”? It will leave Saved. ${savedCopyState(item).effect}`;
 }
 
 export function libraryRemoveConfirmation(item = {}) {
   const title = String(item?.title ?? "").trim() || "this memory";
-  return `Remove “${title}” from Personal Memory on this device? This deletes the local Library copy. A later More may add it again.`;
+  return `Remove “${title}” from Personal Memory on this device? This removes the local Library copy, Saved entry and linked topic evidence. You can save it again.`;
 }
 
 export function libraryForgetConfirmation(item = {}) {
   const title = String(item?.title ?? "").trim() || "this memory";
-  return `Forget “${title}” permanently? This deletes the local Library copy and blocks automatic recapture of the same source item. This cannot be undone without a reset.`;
+  return `Forget “${title}” permanently? This removes the Saved entry, Library copy and linked topic evidence and blocks automatic recapture of the same source item. This cannot be undone without a reset.`;
 }
 
 export function libraryReleaseConfirmation(item = {}) {
   const title = String(item?.title ?? "").trim() || "this memory";
-  return `Release the full copy for “${title}”? This permanently removes the stored text from this device and keeps only its recall metadata.`;
+  return `Release the full copy for “${title}”? This removes the item from Library and permanently deletes the stored text. Only recall metadata stays on this device.`;
 }
 
 export function libraryFilterKey(filters = {}) {
@@ -161,10 +179,11 @@ export function mergeLibraryPage(existingItems = [], page = {}, append = false) 
   };
 }
 
-export function formatLibraryTier(tier) {
+export function formatLibraryTier(tier, item = {}) {
+  if (tier === "full_copy" && item.saved && !item.permanentKeep) return "Temporary text";
   return tier === "full_copy" ? "Full copy kept" : "Recall stub";
 }
 
 export function libraryHasFullContent(item) {
-  return typeof item?.fullContent === "string" && item.fullContent.length > 0;
+  return typeof item?.fullContent === "string" && item.fullContent.trim().length > 0;
 }

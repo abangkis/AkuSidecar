@@ -1,4 +1,4 @@
-import { LIBRARY_TAB_CLEANING, LIBRARY_TAB_LIBRARY, LIBRARY_TAB_SAVED, buildLibraryDonePath, buildLibraryForgetPath, buildLibraryKeepPath, buildLibraryReleasePath, buildLibraryRemovePath, buildLibraryRequestPath, buildLibraryStorageRequestPath, buildSavedLibraryRequestPath, formatLibraryStorageBytes, formatLibraryTier, libraryDoneConfirmation, libraryForgetConfirmation, libraryHasFullContent, libraryKeepConfirmation, libraryReleaseConfirmation, libraryRemoveConfirmation, mergeLibraryPage, normalizeLibraryFilters, normalizeLibraryStorageReport, normalizeLibraryTab } from "./library-state.js";
+import { savedCopyState, LIBRARY_TAB_CLEANING, LIBRARY_TAB_LIBRARY, LIBRARY_TAB_SAVED, buildLibraryDonePath, buildLibraryForgetPath, buildLibraryKeepPath, buildLibraryReleasePath, buildLibraryRemovePath, buildLibraryRequestPath, buildLibraryStorageRequestPath, buildSavedLibraryRequestPath, formatLibraryStorageBytes, formatLibraryTier, libraryDoneConfirmation, libraryForgetConfirmation, libraryHasFullContent, libraryKeepConfirmation, libraryReleaseConfirmation, libraryRemoveConfirmation, mergeLibraryPage, normalizeLibraryFilters, normalizeLibraryStorageReport, normalizeLibraryTab } from "./library-state.js";
 
 export function createLibraryUi({
   $, api, buildSourceIcon, configureNativePostLink, formatDate, safeMediaUrl, safeSourceUrl, sourceDescriptors, sourceLabel, state
@@ -596,7 +596,7 @@ export function createLibraryUi({
     identity.append(title, source);
     const tier = document.createElement("span");
     tier.className = "library-tier-badge";
-    tier.textContent = formatLibraryTier(item.retentionTier);
+    tier.textContent = formatLibraryTier(item.retentionTier, item);
     header.append(identity, tier);
 
     const summary = document.createElement("p");
@@ -703,7 +703,7 @@ export function createLibraryUi({
     const metadata = document.createElement("dl");
     metadata.className = "library-detail-metadata";
     appendLibraryDetailField(metadata, "Source", sourceLabel(item.source));
-    appendLibraryDetailField(metadata, "Tier", formatLibraryTier(item.retentionTier));
+    appendLibraryDetailField(metadata, "Tier", formatLibraryTier(item.retentionTier, item));
     if (item.author) appendLibraryDetailField(metadata, "Author", item.author);
     if (item.publishedAt) appendLibraryDetailField(metadata, "Published", formatDate(item.publishedAt) || item.publishedAt);
     if (item.updatedAt) appendLibraryDetailField(metadata, "Updated", formatDate(item.updatedAt) || item.updatedAt);
@@ -739,13 +739,16 @@ export function createLibraryUi({
       savedHeading.textContent = "Saved for later";
       const savedNote = document.createElement("p");
       savedNote.className = "library-detail-action-note";
-      savedNote.textContent = "Choose what happens after reading: keep the local copy in Library, or mark it Done.";
+      const copyState = savedCopyState(item);
+      savedNote.textContent = copyState.note;
+      savedNote.id = "saved-copy-note";
       const keep = document.createElement("button");
       keep.type = "button";
       keep.className = "primary-button library-detail-keep";
       keep.textContent = state.library.mutationLoading && state.library.mutationAction === "keep"
         ? "Keeping…" : "Keep in Library";
-      keep.disabled = state.library.mutationLoading;
+      keep.disabled = state.library.mutationLoading || !copyState.canKeep;
+      keep.setAttribute("aria-describedby", savedNote.id);
       keep.addEventListener("click", () => keepSavedItem(item));
       const done = document.createElement("button");
       done.type = "button";
@@ -754,14 +757,16 @@ export function createLibraryUi({
         ? "Finishing…" : "Done";
       done.disabled = state.library.mutationLoading;
       done.addEventListener("click", () => doneSavedItem(item));
-      savedActions.append(savedHeading, savedNote, keep, done);
+      savedActions.append(savedHeading, savedNote);
+      if (!item.permanentKeep) savedActions.append(keep);
+      savedActions.append(done);
       fragment.append(savedActions);
     }
 
     const fullCopy = document.createElement("section");
     fullCopy.className = "library-detail-copy";
     const copyHeading = document.createElement("h4");
-    copyHeading.textContent = libraryHasFullContent(item) ? "Kept full text" : "Recall stub only";
+    copyHeading.textContent = libraryHasFullContent(item) ? (item.permanentKeep ? "Library copy" : "Temporary local text") : "Source reference only";
     fullCopy.append(copyHeading);
     const copy = document.createElement("pre");
     copy.className = "library-detail-full-content";
@@ -779,7 +784,7 @@ export function createLibraryUi({
     releaseNote.className = "library-detail-action-note";
     releaseNote.id = "library-release-note";
     releaseNote.textContent = item.saved
-      ? "Choose Keep in Library or Done before changing the stored copy for this Saved item."
+      ? "Finish reviewing this item in Saved before releasing a Library copy."
       : "Release removes only the stored full text. The item leaves Library. Any independent Saved claim is preserved.";
     const release = document.createElement("button");
     release.type = "button";
@@ -791,11 +796,11 @@ export function createLibraryUi({
     const removeNote = document.createElement("p");
     removeNote.className = "library-detail-action-note";
     removeNote.id = "library-remove-note";
-    removeNote.textContent = "Remove deletes only this local Library copy. A later More may add the source item again.";
+    removeNote.textContent = "Remove clears this item from Saved, Library and linked topics. You can save it again.";
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "secondary-button";
-    remove.textContent = state.library.mutationLoading && state.library.mutationAction === "remove" ? "Removing…" : "Remove from Library";
+    remove.textContent = state.library.mutationLoading && state.library.mutationAction === "remove" ? "Removing…" : item.saved ? "Remove from device" : "Remove from Library";
     remove.disabled = state.library.mutationLoading;
     remove.setAttribute("aria-describedby", removeNote.id);
     remove.addEventListener("click", () => removeLibraryItem(item));
@@ -846,6 +851,7 @@ export function createLibraryUi({
 
   async function mutateLibraryItem(item, action) {
     if (!item?.id || state.library.mutationLoading) return;
+    if (action === "keep" && (!item.saved || !savedCopyState(item).canKeep)) return;
     const config = action === "keep"
       ? {
         method: "POST",
@@ -888,7 +894,7 @@ export function createLibraryUi({
         confirm: libraryRemoveConfirmation,
         acknowledged: (response) => response?.removed === true,
         failure: "Library did not confirm the local removal.",
-        notice: "Memory removed locally. A future More can add it again.",
+        notice: "Removed locally. You can save this item again.",
       };
     if (config.confirm && !window.confirm(config.confirm(item))) return;
     state.library.mutationLoading = true;
@@ -900,6 +906,7 @@ export function createLibraryUi({
     try {
       const response = await api(config.path(item.id), { method: config.method });
       if (!config.acknowledged(response) || response.id !== item.id) throw new Error(config.failure);
+      state.timelineContentContext?.clear();
       state.library.notice = config.notice;
       if (action === "keep" || action === "done") {
         if (state.library.activeTab === LIBRARY_TAB_SAVED) {
@@ -921,7 +928,7 @@ export function createLibraryUi({
               permanentKeep: response.permanentKeep,
               retentionTier: response.retentionTier,
             };
-            if (action === "keep" && libraryHasFullContent(item)) state.library.selectedItem.fullContent = item.fullContent;
+            if (response.permanentKeep && response.retentionTier === "full_copy" && libraryHasFullContent(item)) state.library.selectedItem.fullContent = item.fullContent;
           }
         }
       } else {

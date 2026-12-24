@@ -5,7 +5,7 @@ export function buildTimelineReadLaterPath(id) {
 
 export function timelineReadLaterConfirmation(item = {}) {
   const title = String(item?.item?.whatChanged ?? item?.item?.whyItMatters ?? "this Timeline item").trim() || "this Timeline item";
-  return `Read later “${title}”? This keeps the best locally available text or source reference in Saved.`;
+  return `Read later “${title}”? This keeps the best locally available text or source reference in Saved. Library membership stays unchanged.`;
 }
 
 // Compatibility helpers for clients that have not yet adopted Read later.

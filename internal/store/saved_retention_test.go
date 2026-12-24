@@ -187,6 +187,44 @@ func TestDoneReleasesTemporaryReadLaterCopyAndLessUsesCurrentClaims(t *testing.T
 	}
 }
 
+func TestSavedReleaseAndDoneAreIdempotentWithDualClaims(t *testing.T) {
+	ctx := context.Background()
+	state := openTestStore(t)
+	fixture := createRoutineMemoryTimelineFixture(t, state, ctx, "completed", "x:routine-memory:dual")
+	entry, _, err := state.ReadLaterTimeline(ctx, fixture.Item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = state.KeepMemoryInLibrary(ctx, entry.ID); err != nil {
+		t.Fatal(err)
+	}
+	both, _, err := state.ReadLaterTimeline(ctx, fixture.Item.ID)
+	if err != nil || !both.Saved || !both.PermanentKeep {
+		t.Fatalf("dual claims: %+v %v", both, err)
+	}
+	for i := 0; i < 2; i++ {
+		got, err := state.ReleaseMemoryFullCopy(ctx, entry.ID)
+		if err != nil || !got.Saved || got.PermanentKeep || got.FullContent != nil {
+			t.Fatalf("release %d: %+v %v", i, got, err)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		got, err := state.DoneSavedMemory(ctx, entry.ID)
+		if err != nil || got.Saved || got.PermanentKeep || got.FullContent != nil {
+			t.Fatalf("done %d: %+v %v", i, got, err)
+		}
+	}
+	if _, err := state.MemoryLibraryItem(ctx, entry.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("detail after done: %v", err)
+	}
+	for _, saved := range []bool{true, false} {
+		list, err := state.ListMemoryLibrary(ctx, domain.MemoryLibraryQuery{SavedOnly: saved})
+		if err != nil || len(list.Items) != 0 {
+			t.Fatalf("membership leaked: %+v %v", list, err)
+		}
+	}
+}
+
 func TestLessConsultsCurrentSavedAndKeepClaims(t *testing.T) {
 	ctx := context.Background()
 	state := openTestStore(t)

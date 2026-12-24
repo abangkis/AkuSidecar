@@ -22,6 +22,7 @@ import {
   libraryDoneConfirmation,
   libraryKeepConfirmation,
   libraryReleaseConfirmation,
+  savedCopyState,
   libraryRemoveConfirmation,
   libraryHasFullContent,
   mergeLibraryPage,
@@ -105,6 +106,19 @@ test("Saved Library requests and actions expose bounded current membership", () 
   assert.match(doneConfirmation, /leave Saved/);
 });
 
+test("Saved actions describe the exact consequence for each claim", () => {
+  const saved = { saved: true, retentionTier: "full_copy", fullContent: "temporary" };
+  assert.equal(savedCopyState(saved).canKeep, true);
+  assert.match(libraryDoneConfirmation(saved), /permanently releases/);
+  for (const fullContent of [undefined, "", "  "]) {
+    assert.equal(savedCopyState({ ...saved, fullContent }).canKeep, false);
+  }
+  const both = { ...saved, permanentKeep: true };
+  assert.equal(savedCopyState(both).canKeep, false);
+  assert.match(libraryDoneConfirmation(both), /Library copy stays/);
+  assert.doesNotMatch(libraryDoneConfirmation(both), /releases/);
+});
+
 test("Library page merging is append-idempotent and cursor-driven", () => {
   const first = mergeLibraryPage([], {
     items: [{ id: "one" }, { id: "two" }],
@@ -122,6 +136,7 @@ test("Library page merging is append-idempotent and cursor-driven", () => {
 });
 
 test("Library tier and detail helpers preserve the read-only payload boundary", () => {
+  assert.equal(formatLibraryTier("full_copy", { saved: true }), "Temporary text");
   assert.equal(formatLibraryTier("recall"), "Recall stub");
   assert.equal(formatLibraryTier("full_copy"), "Full copy kept");
   assert.equal(libraryHasFullContent({ fullContent: "kept locally" }), true);
@@ -139,7 +154,8 @@ test("Library Remove and Forget use distinct narrow actions and confirmations", 
   const removeConfirmation = libraryRemoveConfirmation({ title: "A private marker" });
   assert.match(removeConfirmation, /A private marker/);
   assert.match(removeConfirmation, /local Library copy/);
-  assert.match(removeConfirmation, /later More may add/);
+  assert.match(removeConfirmation, /save it again/);
+  assert.doesNotMatch(removeConfirmation, /More/);
   assert.doesNotMatch(removeConfirmation, /blocks automatic recapture/);
   const forgetConfirmation = libraryForgetConfirmation({ title: "A private marker" });
   assert.match(forgetConfirmation, /A private marker/);
