@@ -13,3 +13,29 @@ export function searchTerms(prompt) {
 export function localQuery(prompt, posts, allowed) {
   return { queries: searchTerms(prompt), sources: allowed, seeds: posts.map(post => ({kind:"timeline", id:post.id})) };
 }
+
+export function classify(title) {
+  if (/\b(roundup|list of|lists? (ten|\d+)|daftar program|kumpulan)\b/i.test(title)) return "Roundup";
+  if (/\b(raised|closed (a|its|the)|funding rounds?|secured|meraih pendanaan|telah ditutup|applications closed)\b/i.test(title)) return "Background";
+  if (/\b(apply|applications? (are )?open|accepts? applications?|invites? founders|pendaftaran dibuka|mendaftar)\b/i.test(title)) return "Application mentioned";
+  if (/\b(grants?|offers? funding|hibah|equity.free)\b/i.test(title)) return "Possible offer";
+  return "Other match";
+}
+
+const fingerprint = title => title.toLowerCase().replace(/^(rt|repost)\s*(@\w+)?[:\s]+/, "")
+  .replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+export function groupMatches(hits, query) {
+  const groups = new Map();
+  hits.forEach((hit, i) => {
+    const title = hit.title || "Untitled";
+    const id = fingerprint(title) || String(i);
+    const terms = query.queries.filter(q => q.split(" ").every(w => title.toLowerCase().includes(w)));
+    const seed = hit.ref.kind === "timeline" && query.seeds.some(s => s.id === hit.ref.id);
+    const reason = seed ? "Starting post" : terms.join(", ") || "Matched local metadata";
+    const row = { ...hit, title, reason, number:i+1, kind:classify(title) };
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(row);
+  });
+  return [...groups.values()];
+}

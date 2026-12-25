@@ -19,3 +19,17 @@ test("a question, one post and multiple posts need no topic", () => {
   assert.match(startQuestion("", [post, post]), /related posts/);
   assert.equal(startQuestion("My edit", [post]), "My edit");
 });
+
+import { classify, groupMatches, localQuery } from "../internal/httpapi/web/discovery-model.js";
+test("offers, roundups and funding news retain reasons, reposts and different deadlines", () => {
+  assert.equal(classify("A startup raised $3M"), "Background");
+  assert.equal(classify("Applications closed"), "Background");
+  assert.equal(classify("A list of grants"), "Roundup");
+  assert.equal(classify("Apply for a grant"), "Application mentioned");
+  const q = localQuery("startup funding", [{id:"0"}], ["candidate"]);
+  const groups = groupMatches(["Grant by May 1","RT: Grant by May 1","Grant by May 5"].map((title,i) =>
+    ({title,ref:{kind:"timeline",id:String(i)}})),q);
+  assert.deepEqual(groups.map(g=>g.length), [2,1]);
+  assert.equal(groups[0][0].reason,"Starting post");
+  assert.equal(groups[1][0].reason,"grant");
+});

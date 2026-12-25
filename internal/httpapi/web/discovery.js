@@ -1,4 +1,5 @@
-import { localQuery } from "./discovery-model.js";
+import { localQuery, groupMatches } from "./discovery-model.js";
+import { renderMatches } from "./discovery-view.js";
 
 export function startQuestion(text, posts) {
   const typed = text.trim();
@@ -93,11 +94,8 @@ export function createDiscovery({ $, state, api }) {
       const { hits } = await api("/api/living-topics/discover", { method:"POST", body, signal });
       if (signal.aborted || !dialog.open) return;
       status.textContent = hits.length + " local matches · " + body.queries.join(" / ");
-      for (const hit of hits) {
-        const card = document.createElement("article");
-        card.textContent = hit.ref.kind + " · " + hit.title;
-        results.append(card);
-      }
+      const groups = groupMatches(hits, body);
+      renderMatches(results, groups);
     } catch {
       if (!signal.aborted) status.textContent = "Search unavailable. Try again or narrow the sources.";
     }
