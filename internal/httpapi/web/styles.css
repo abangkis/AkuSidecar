@@ -1501,3 +1501,38 @@ h3 { letter-spacing: -0.02em; }
 @media(prefers-reduced-motion:reduce) {
   #timeline-panel *, #discovery *, .timeline-content-context-drawer * { transition:none !important; animation:none !important; scroll-behavior:auto !important; }
 }
+
+/* Reading layout. Preserve narrower reader preferences and reserve dock space. */
+body[data-stream-width="comfortable"] #timeline-panel { --stream-width:clamp(760px,72vw,1140px); }
+body[data-stream-width="wide"] #timeline-panel { --stream-width:clamp(920px,86vw,1380px); }
+.shell:has(#timeline-panel:not(.hidden)) {
+  width:100%; padding:0 clamp(12px,2vw,40px) 80px;
+  & .topbar { width:100%; padding:0; gap:clamp(12px,3vw,56px); }
+  & .view-switch { background:none; box-shadow:none; border:0; padding:0; gap:clamp(6px,1.6vw,30px); }
+  & .view-button { background:none; border:none; border-bottom:4px solid transparent; border-radius:0; padding:8px 4px; min-height:60px; color:var(--muted); font-size:1rem; }
+  & .view-button:is(:hover,.selected) { color:var(--text); border-color:var(--accent); }
+  & .runtime-details summary { padding-inline:0; }
+}
+@media(min-width:900px) {
+  .shell:has(#timeline-panel:not(.hidden)) .topbar-actions { flex:1; justify-content:space-between; }
+  #timeline-panel .timeline-heading-row > div:first-child { display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  #timeline-panel .timeline-heading-row { min-height:64px; }
+}
+#timeline-panel { padding-top:0; }
+#timeline-panel .timeline-heading-row { width:100%; padding:10px 0; overflow:visible; }
+#timeline-post-count { color:var(--muted); }
+#timeline-panel #timeline-side-tabs { width:100%; align-items:center; gap:8px; }
+#timeline-meta { margin:0 auto 0 0; font-size:.93rem; }
+#timeline-panel .timeline-batch-marker:first-child { margin:0; padding:0; border:0; font-size:.81rem; }
+@media(max-width:899px) {
+  .shell:has(#timeline-panel:not(.hidden)) .topbar { padding:10px 0 0; display:grid; grid-template-columns:1fr auto; gap:4px; }
+  .shell:has(#timeline-panel:not(.hidden)) .topbar-actions { display:contents; }
+  .shell:has(#timeline-panel:not(.hidden)) .view-switch { grid-column:1/-1; flex-wrap:wrap; gap:2px; }
+  .shell:has(#timeline-panel:not(.hidden)) .view-button { min-height:38px; font-size:.83rem; padding-inline:3px; }
+  .topbar .runtime-details { grid-area:1/2; }
+  #timeline-heading { display:inline; margin-right:8px; }
+}
+@media(min-width:1200px) {
+ body:has(#discovery.from-post[open]) .topbar .view-button { font-size:.84rem; min-height:38px; }
+ body:has(#discovery.from-post[open]) .shell .topbar { flex-wrap:wrap; gap:10px; }
+}

@@ -517,6 +517,8 @@ export function createTimelineRendering({
     } else {
       $("#timeline-meta").textContent = "No completed check yet.";
     }
+    const count = $("#timeline-post-count");
+    if (count) count.textContent = items.length + (items.length === 1 ? " post" : " posts");
     state.inlineIDs = items.map(item => item.id);
     renderTimelineActions();
     if (!items.length) {
