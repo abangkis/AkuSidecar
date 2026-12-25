@@ -7,9 +7,10 @@ type TopicEvidenceRef struct {
 	Candidate string `json:"candidate,omitempty"`
 }
 type DiscoveryQuery struct {
-	Queries []string           `json:"queries"`
-	Sources []string           `json:"sources"`
-	Seeds   []TopicEvidenceRef `json:"seeds"`
+	StartupFunding bool               `json:"startupFunding,omitempty"`
+	Queries        []string           `json:"queries"`
+	Sources        []string           `json:"sources"`
+	Seeds          []TopicEvidenceRef `json:"seeds"`
 }
 
 type TopicHit struct {

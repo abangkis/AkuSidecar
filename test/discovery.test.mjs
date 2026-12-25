@@ -21,6 +21,19 @@ test("a question, one post and multiple posts need no topic", () => {
 });
 
 import { classify, groupMatches, localQuery } from "../internal/httpapi/web/discovery-model.js";
+test("only automatic startup funding searches request contextual results", () => {
+  const prompt = "Startup Funding Opportunities";
+  const auto = localQuery(prompt, [{id:"seed"}], ["timeline"]);
+  assert.equal(auto.startupFunding, true);
+  assert.deepEqual(auto.queries, ["funding", "grant", "equity-free"]);
+  assert.deepEqual(auto.seeds, [{kind:"timeline",id:"seed"}]);
+  assert.deepEqual(auto.sources, ["timeline"]);
+  assert.deepEqual(localQuery("Hibah untuk startup", [], []).queries, ["pendanaan","hibah","funding"]);
+  assert.equal(localQuery("Research grants", [], []).startupFunding, undefined);
+  assert.deepEqual(localQuery(prompt, [], ["candidate"], ["grant"]), {
+    queries:["grant"], sources:["candidate"], seeds:[]
+  });
+});
 test("offers, roundups and funding news retain reasons, reposts and different deadlines", () => {
   assert.equal(classify("A startup raised $3M"), "Background");
   assert.equal(classify("Applications closed"), "Background");

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 
@@ -23,6 +24,10 @@ type investigationItem struct {
 func (s *Store) SearchTopicEvidence(ctx context.Context, query string) ([]domain.TopicHit, error) {
 	return s.Discover(ctx, domain.DiscoveryQuery{Queries: []string{query}, Sources: []string{"timeline", "memory", "candidate"}})
 }
+
+var startupContext = regexp.MustCompile(`(?i)\b(start-?ups?|founders?|builders?|entrepreneurs?|entrepreneurship|accelerators?|incubators?|pre-seed|perusahaan rintisan|pendiri|akselerator|inkubator|wirausaha)\b`)
+var fundingContext = regexp.MustCompile(`(?i)\b(funding|grants?|equity-free|pendanaan|hibah)\b`)
+var opportunityContext = regexp.MustCompile(`(?i)\b(apply|applications?|offers? (startup )?funding|offering|funding opportunit(?:y|ies)|equity-free|accelerators?|no.strings.attached|eligible founders?|investing up to|mendaftar|pendaftaran|menawarkan|peluang pendanaan)\b`)
 
 // Discover merges searches before limiting each source. Explicit seeds are
 // rehydrated from the store, never accepted as client-provided post text.
@@ -54,14 +59,23 @@ func (s *Store) Discover(ctx context.Context, q domain.DiscoveryQuery) ([]domain
 	if err != nil {
 		return nil, err
 	}
-	const text = "lower(coalesce(json_extract(item_json,'$.whatChanged'),'')||' '||coalesce(json_extract(item_json,'$.whyItMatters'),'')||' '||coalesce(json_extract(item_json,'$.author'),''))"
+	const summaryText = "coalesce(json_extract(item_json,'$.whatChanged'),'')||' '||coalesce(json_extract(item_json,'$.whyItMatters'),'')"
+	const text = "lower(" + summaryText + "||' '||coalesce(json_extract(item_json,'$.author'),''))"
+	const perSource = 12
+	// Automatic searches check content without author metadata before applying
+	// the source quota. Manual searches retain their original SQL limit.
+	itemProjection, memoryProjection, scanLimit := "''", "''", perSource
+	if q.StartupFunding {
+		// Bound the shortlist even for a very common term in a long history.
+		itemProjection, memoryProjection, scanLimit = summaryText, "title||' '||summary", 8*perSource
+	}
 	sources := []struct {
 		kind, stmt, field, order string
 		args                     []any
 	}{
-		{"timeline", "SELECT id,'' FROM timeline_items WHERE " + organicTimelineSQL, text, "created_at DESC,id", []any{ads}},
-		{"memory", "SELECT id,'' FROM memory_items WHERE id IN (SELECT id FROM (" + discoverableMemory + "))", "lower(title||' '||summary||' '||author)", "updated_at DESC,id", nil},
-		{"candidate", `SELECT a.run_id,a.evidence_key FROM candidate_assessments a JOIN runs r ON r.id=a.run_id
+		{"timeline", "SELECT " + itemProjection + ",id,'' FROM timeline_items WHERE " + organicTimelineSQL, text, "created_at DESC,id", []any{ads}},
+		{"memory", "SELECT " + memoryProjection + ",id,'' FROM memory_items WHERE id IN (SELECT id FROM (" + discoverableMemory + "))", "lower(title||' '||summary||' '||author)", "updated_at DESC,id", nil},
+		{"candidate", "SELECT " + itemProjection + `,a.run_id,a.evidence_key FROM candidate_assessments a JOIN runs r ON r.id=a.run_id
  WHERE a.selected=0 AND r.status='completed' AND json_valid(a.item_json)
  AND NOT EXISTS(SELECT 1 FROM timeline_items t WHERE t.run_id=a.run_id AND t.evidence_key=a.evidence_key)`, text, "a.created_at DESC,a.run_id,a.evidence_key", nil},
 	}
@@ -80,22 +94,35 @@ func (s *Store) Discover(ctx context.Context, q domain.DiscoveryQuery) ([]domain
 			alternatives = append(alternatives, "("+strings.Join(predicates, " AND ")+")")
 		}
 		src.stmt += " AND (" + strings.Join(alternatives, " OR ") + ")"
-		rows, err := s.db.QueryContext(ctx, src.stmt+" ORDER BY "+src.order+" LIMIT 12", src.args...)
+		src.args = append(src.args, scanLimit)
+		rows, err := s.db.QueryContext(ctx, src.stmt+" ORDER BY "+src.order+" LIMIT ?", src.args...)
 		if err != nil {
 			return nil, err
 		}
-		for rows.Next() {
+		start := len(refs)
+		var background []domain.TopicEvidenceRef
+		for len(refs)-start < perSource && rows.Next() {
 			ref := domain.TopicEvidenceRef{Kind: src.kind}
-			var key string
-			if err := rows.Scan(&ref.ID, &key); err != nil {
+			var key, summary string
+			if err := rows.Scan(&summary, &ref.ID, &key); err != nil {
 				rows.Close()
 				return nil, err
+			}
+			if q.StartupFunding && (!startupContext.MatchString(summary) || !fundingContext.MatchString(summary)) {
+				continue
 			}
 			if key != "" {
 				ref.Candidate = candidateRef(ref.ID, key)
 			}
+			if q.StartupFunding && !opportunityContext.MatchString(summary) {
+				if len(background) < perSource {
+					background = append(background, ref)
+				}
+				continue
+			}
 			refs = append(refs, ref)
 		}
+		refs = append(refs, background[:min(len(background), perSource-(len(refs)-start))]...)
 		rows.Close()
 		if err := rows.Err(); err != nil {
 			return nil, err

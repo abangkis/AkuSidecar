@@ -115,13 +115,12 @@ export function createDiscovery({ $, state, api, onAdded }) {
     verify = null;
     const allowed = sources();
     question.value = prompt;
-    const body = localQuery(prompt, posts, allowed);
     const terms = ui("terms").value.split(",").map(s=>s.trim()).filter(Boolean);
     if (terms.length > 3 || terms.some(s=>s.split(/\s+/).length > 8)) {
       status.textContent = "Use up to three searches with at most eight words each.";
       return;
     }
-    if (terms.length) body.queries = terms;
+    const body = localQuery(prompt, posts, allowed, terms);
     if (!body.queries.length && !body.seeds.length) {
       status.textContent = "Add a subject to your question.";
       return;
@@ -131,7 +130,7 @@ export function createDiscovery({ $, state, api, onAdded }) {
     try {
       const { hits } = await api("/api/living-topics/discover", { method:"POST", body, signal });
       if (signal.aborted || !dialog.open) return;
-      status.textContent = hits.length + " local matches · " + body.queries.join(" / ");
+      status.textContent = hits.length + " local matches · " + (body.startupFunding ? "Startup context · " : "") + body.queries.join(" / ");
       const groups = groupMatches(hits, body);
       let checking = false;
       verify = async () => {

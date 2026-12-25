@@ -10,8 +10,16 @@ export function searchTerms(prompt) {
     .map(q => q.slice(0, 180)))];
 }
 
-export function localQuery(prompt, posts, allowed) {
-  return { queries: searchTerms(prompt), sources: allowed, seeds: posts.map(post => ({kind:"timeline", id:post.id})) };
+export function localQuery(prompt, posts, allowed, manual = []) {
+  const base = {sources: allowed, seeds: posts.map(post => ({kind:"timeline", id:post.id}))};
+  if (manual.length) return {...base, queries: manual};
+  if (/\b(?:start-?ups?|founders?|perusahaan rintisan)\b/i.test(prompt) &&
+      /\b(?:funding|grants?|pendanaan|hibah)\b/i.test(prompt)) {
+    const queries = /\b(?:hibah|pendanaan)\b/i.test(prompt)
+      ? ["pendanaan", "hibah", "funding"] : ["funding", "grant", "equity-free"];
+    return {...base, queries, startupFunding: true};
+  }
+  return {...base, queries: searchTerms(prompt)};
 }
 
 export function classify(title) {

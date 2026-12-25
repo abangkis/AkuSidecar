@@ -9,6 +9,61 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+func TestDiscoveryStartupFunding(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	var seed string
+	for i := 0; i < 28; i++ {
+		id := createRoutineMemoryTimelineFixture(t, s, ctx, "completed", fmt.Sprintf("x:routine-memory:%d", 9100+i)).Item.ID
+		title := "Startup funding rounds"
+		if i == 15 {
+			title = "Startup funding scarcity offers a perspective on a weak opportunity"
+		}
+		switch {
+		case i == 0:
+			title = "Apply for startup grants"
+		case i == 1:
+			title = "No-strings-attached grant for AI builders"
+		case i == 2:
+			title = "Pendaftaran hibah untuk pendiri startup"
+		case i == 3:
+			title = "Investment program offers startup funding"
+		case i >= 16:
+			title = []string{"Workload Authorization Grant", "Startup granted access", "Vagrant for founders", "Startup engineering"}[i%4]
+			seed = id
+		}
+		_, err := s.db.Exec("UPDATE timeline_items SET item_json=json_set(item_json,'$.whatChanged',?,'$.whyItMatters','','$.author','Grant Slatton'),created_at=? WHERE id=?", title, fmt.Sprintf("2026-12-%02dT00:00:00Z", i+1), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := domain.DiscoveryQuery{Queries: []string{"funding", "grant", "hibah"}, Sources: []string{"timeline"}, StartupFunding: true}
+	h, err := s.Discover(ctx, q)
+	if err != nil || len(h) != 12 {
+		t.Fatal(len(h), err)
+	}
+	for i, want := range []string{
+		"Investment program offers startup funding",
+		"Pendaftaran hibah untuk pendiri startup",
+		"No-strings-attached grant for AI builders",
+		"Apply for startup grants",
+		"Startup funding scarcity offers a perspective on a weak opportunity",
+	} {
+		if h[i].Title != want {
+			t.Errorf("rank %d: %s", i, h[i].Title)
+		}
+	}
+	q.Seeds = []domain.TopicEvidenceRef{{Kind: "timeline", ID: seed}}
+	if h, err = s.Discover(ctx, q); err != nil || len(h) != 13 || h[0].Ref.ID != seed {
+		t.Fatal("explicit seed", len(h), err)
+	}
+	q.StartupFunding = false
+	q.Seeds = nil
+	if h, err = s.Discover(ctx, q); err != nil || len(h) != 12 || h[0].Ref.ID != seed {
+		t.Fatal("manual search", len(h), err)
+	}
+}
+
 func TestDiscoveryStudy(t *testing.T) {
 	s := openTestStore(t)
 	ctx := context.Background()
