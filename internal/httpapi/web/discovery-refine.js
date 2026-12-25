@@ -40,7 +40,7 @@ export function refinePanel(results, groups, onChange) {
       const change = old < 0 ? "Restored" : old === i ? "" : "Moved from " + (old + 1) + " to " + (i + 1);
       return group.map(hit => ({...hit, priority:[change,reason].filter(Boolean).join(" · ")}));
     }),rules.map(r=>({...r})));
-    previous = shown.map(g=>g[0].number);
+    previous = shown.map(({ group }) => group[0].number);
     results.closest("dialog").scrollTop += input.getBoundingClientRect().top - anchor;
   };
   undo.onclick = () => { rules.pop(); refresh(); };

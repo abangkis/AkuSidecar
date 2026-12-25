@@ -50,3 +50,43 @@ test("funding priorities retain unknowns and only explicit strict rules filter",
   assert.match(rows[1].reason,/Check Indonesia/);
   assert.equal(rank(groups,[{...soft,strict:true}])[1].excluded,true);
 });
+
+import { refinePanel } from "../internal/httpapi/web/discovery-refine.js";
+
+test("refinement and Undo compare against the last visible ranking and restore the scroll anchor", t => {
+  const nodes = [];
+  const dialog = { scrollTop: 100 };
+  const previous = globalThis.document;
+  t.after(() => {
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  let top = 100;
+  globalThis.document = {
+    createElement(tag) {
+      const node = {
+        tag, append() {}, prepend() {}, replaceChildren() {}, setCustomValidity() {}, setAttribute() {},
+        getBoundingClientRect: () => ({ top }),
+      };
+      nodes.push(node);
+      return node;
+    },
+  };
+  const groups = ["Grant", "Grant in Indonesia"].map((title, i) => [{ title, number: i + 1 }]);
+  const results = { append() {}, closest: () => dialog };
+  let rendered;
+  refinePanel(results, groups, rows => { rendered = rows.flat(); top += 20; });
+  const input = nodes.find(n => n.tag === "textarea");
+  const apply = nodes.find(n => n.textContent === "Update findings");
+  const undo = nodes.find(n => n.textContent === "Undo refinement");
+  input.value = "Indonesia";
+  apply.onclick();
+  assert.deepEqual(rendered.map(hit => hit.number), [2, 1]);
+  assert.match(rendered[0].priority, /Moved from 2 to 1/);
+  assert.equal(dialog.scrollTop, 120);
+  undo.onclick();
+  assert.deepEqual(rendered.map(hit => hit.number), [1, 2]);
+  assert.match(rendered[0].priority, /Moved from 2 to 1/);
+  assert.equal(dialog.scrollTop, 140);
+  assert.equal(undo.disabled, true);
+});
