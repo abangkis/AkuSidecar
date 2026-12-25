@@ -1,4 +1,4 @@
-import { bridgeCaptureBusy, bridgeHeartbeatLabel, bridgeRecoveryState, bridgeReloadVerified } from "./bridge-recovery-state.js";
+import { bridgeCaptureBusy, bridgeHeartbeatLabel, bridgeRecoveryState, bridgeReloadVerified, renderBridgeNotice } from "./bridge-recovery-state.js";
 import { browserCollectorProbeAllowed, collectionModeState } from "./collection-mode.js";
 import { failedSourceSessionObservations, sourceAccessReadinessState } from "./onboarding-source-readiness.js";
 import { nativePostWaitReason, syncNativePostAvailability } from "./native-post-availability.js";
@@ -394,6 +394,7 @@ export function createCaptureUi({
 
   function renderBridge(bridge, passive = false) {
     if (state.bootstrap) state.bootstrap.bridge = bridge;
+    if (state.bridgeNotice) renderBridgeNotice(state, $, bridge);
     if (state.bootstrap?.collectionRuntime?.effective === "headless") {
       setPill("#bridge-status", "Headless collection ready", "ok");
       $("#bridge-status").title = "";
@@ -541,6 +542,8 @@ export function createCaptureUi({
           throw new Error("AkuBridge reloaded without the expected compatible runtime revision.");
         }
         button.textContent = "AkuBridge reloaded";
+        state.bridgeNotice = null;
+        $("#bridge-notice").classList.toggle("hidden", true);
         return;
       }
       throw new Error("AkuBridge reload timed out. Keep this AkuBrowser page open and try again.");

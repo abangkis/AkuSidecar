@@ -1,3 +1,4 @@
+import { bridgeNotice, renderBridgeNotice } from "../internal/httpapi/web/bridge-recovery-state.js";
 import { readFrontendAppSource } from "./fixtures/frontend-source.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -24,7 +25,7 @@ function fixture(health = healthy(), action = {}) {
   const requests = [];
   const uiTimers = [];
   const state = { bootstrap: { deployment: { mode: "development" }, settings: { activeSources: ["x"] } } };
-  const context = { state, bridgeRecoveryState, bridgeReloadVerified, bridgeCaptureBusy, bridgeHeartbeatLabel, $: element,
+  const context = { state, bridgeRecoveryState, bridgeReloadVerified, bridgeCaptureBusy, bridgeHeartbeatLabel, renderBridgeNotice, $: element,
     bridgeSourceReadiness: () => [{ source: "x", ready: true }],
     setPill: (id, text, tone) => { element(id).textContent = text; element(id).tone = tone; },
     configureBackgroundBridge() {}, renderBrowserConnection() {}, syncRunButtons() {}, renderSourceSettingsValues() {}, updateOnboardingSummary() {}, schedulePassiveMediaEnrichment() {},
@@ -72,6 +73,38 @@ test("same build with missing or stale imported policy exposes reload and cannot
   }
   assert.equal(bridgeReloadVerified(healthy(), { ...completed(), observedSurfacePolicy: "b".repeat(64) }), false);
 });
+test("only a newer fresh matching heartbeat resolves a fenced startup notice", () => {
+  const app = fixture();
+  const first = healthy();
+  first.actual.receivedAt = "2026-12-25T01:00:00Z";
+  first.connection = { phase: "fresh" };
+  app.element("#sidecar-status").textContent = "AkuSidecar offline";
+  app.element("#provider-notice").textContent = "Other failure";
+  app.state.bridgeNotice = bridgeNotice({ operation: "ping", code: "reload_fenced" }, first);
+  app.render(first);
+  const next = structuredClone(first);
+  next.actual.receivedAt = "2026-12-25T01:00:01Z";
+  app.render({ ...next, connection: { phase: "stale" } });
+  app.render({ ...next, compatible: false });
+  app.render({ ...next, actual: { ...next.actual, buildId: "wrong" } });
+  assert.ok(app.state.bridgeNotice);
+  app.context.renderBridge(next, true);
+  assert.equal(app.state.bridgeNotice, null);
+  assert.equal(app.element("#bridge-notice").classList.contains("hidden"), true);
+  assert.equal(app.element("#sidecar-status").textContent, "AkuSidecar offline");
+  assert.equal(app.element("#provider-notice").textContent, "Other failure");
+});
+
+test("failed reload stays distinct from healthy connection until a verified retry", async () => {
+  const app = fixture(healthy(), completed());
+  assert.equal(bridgeNotice({ operation: "ping", message: "other failure" }), null);
+  app.state.bridgeNotice = bridgeNotice({ operation: "reload_self", message: "cleanup pending" });
+  app.render({ ...healthy(), connection: { phase: "fresh" } });
+  assert.match(app.element("#bridge-notice-text").textContent, /cleanup pending.*healthy/);
+  await app.reload();
+  assert.equal(app.state.bridgeNotice, null);
+});
+
 test("reload succeeds only after expected heartbeat and exact compatible identity readback", async () => {
   const app = fixture(healthy(), completed()); app.render(drifted()); await app.reload();
   assert.equal(app.element("#bridge-reload").textContent, "AkuBridge reloaded");

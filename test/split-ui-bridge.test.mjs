@@ -7,6 +7,15 @@ import { webDiagnosticsScripts as diagnosticsScript } from "./fixtures/web-diagn
 const script = fs.readFileSync(new URL("../internal/httpapi/split_ui_bridge.js", import.meta.url), "utf8");
 const origin = "http://127.0.0.1:11122";
 
+test("relay distinguishes blocked probes from rejected reload requests", async () => {
+  for (const [type, operation] of [["AKU_BROWSER_BRIDGE_PING", "ping"], ["AKU_BROWSER_BRIDGE_RELOAD_SELF", "reload_self"]]) {
+    const f = fixture({ ok: false, error: "reload_fenced", message: "wait" });
+    await f.send({ type });
+    assert.equal(f.messages.at(-1).operation, operation);
+    assert.equal(f.messages.at(-1).code, "reload_fenced");
+  }
+});
+
 test("capture journal confirmation sends the exact preview to the authenticated capture owner", async () => {
   const journal = { outcome: "archived", capacityBlocked: false, archivedRecords: 120 };
   const f = fixture({ ok: true, result: { journal } });

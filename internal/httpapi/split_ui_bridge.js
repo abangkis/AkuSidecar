@@ -185,7 +185,11 @@
         window.postMessage({ ...correlation, type: "AKU_BROWSER_PASSIVE_PROBE_SKIPPED", operation: operation[0] }, origin);
         return;
       }
-      if (!response.ok || !reply.ok) throw new Error(reply.message || "Capture process action failed.");
+      if (!response.ok || !reply.ok) {
+        const error = new Error(reply.message || "Capture process action failed.");
+        if (reply.error === "reload_fenced") error.code = reply.error;
+        throw error;
+      }
       if (operation[1]) window.postMessage({
         ...correlation, ...(reply.result ?? {}),
         type: operation[0] === "open_source" && reply.result?.state === "permission_required"
@@ -200,7 +204,9 @@
         errorKind: window.akuNativePostDiagnostics?.errorKind(error) ?? "other",
       });
       bootstrapPromise = undefined;
-      window.postMessage({ ...correlation, type: operation[2], message: String(error?.message ?? error) }, origin);
+      const bridgeError = operation[2] === "AKU_BROWSER_BRIDGE_ERROR"
+        ? { operation: operation[0], code: error?.code } : {};
+      window.postMessage({ ...correlation, ...bridgeError, type: operation[2], message: String(error?.message ?? error) }, origin);
     }
   });
   probeReaderBroker();

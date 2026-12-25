@@ -1,3 +1,4 @@
+import { bridgeNotice, renderBridgeNotice } from "./bridge-recovery-state.js";
 import { createTimelineFeedbackUI } from "./timeline-feedback.js";
 import { createDirtyStateTracker } from "./settings-dirty-state.js";
 import { normalizePage, renderPageNavigation, focusPageHeading } from "./page-navigation.js";
@@ -739,6 +740,12 @@ window.addEventListener("message", (event) => {
   }
   if (event.data.type === "AKU_BROWSER_BRIDGE_ERROR") {
     if (recoverInvalidatedBridgeContext(event.data.message)) return;
+    const notice = bridgeNotice(event.data, state.bootstrap?.bridge);
+    if (notice) {
+      if (!notice.temporary || !state.bridgeNotice || state.bridgeNotice.temporary) state.bridgeNotice = notice;
+      renderBridgeNotice(state, $, state.bootstrap?.bridge);
+      return;
+    }
     showError(new Error(event.data.message));
   }
   if (event.data.type === "AKU_BROWSER_PASSIVE_PROBE_SKIPPED" && event.data.operation === "probe_source_sessions") {
@@ -909,6 +916,10 @@ $("#timeline-boundary-return-ms").addEventListener("input", () => applyTimelineB
 $("#reset-timeline-boundary-return").addEventListener("click", resetTimelineBoundaryReturnDuration);
 $("#edit-onboarding-profile").addEventListener("click", () => showOnboarding(true));
 $("#open-chrome-extensions").addEventListener("click", openChromeExtensions);
+$("#bridge-notice-dismiss").addEventListener("click", () => {
+  state.bridgeNotice = null;
+  $("#bridge-notice").classList.toggle("hidden", true);
+});
 $("#bridge-reload").addEventListener("click", reloadIncompatibleBridge);
 $("#onboarding-form").addEventListener("submit", saveOnboarding);
 $("#onboarding-cancel").addEventListener("click", () => setView("settings"));

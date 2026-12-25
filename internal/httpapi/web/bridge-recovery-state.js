@@ -51,6 +51,33 @@ export function bridgeReloadVerified(bridge, action) {
     && bridge?.compatible === true && bridgeRecoveryState(bridge).parity;
 }
 
+// A heartbeat can supersede a skipped startup probe, never a failed reload.
+export function bridgeNotice(data, bridge) {
+  const temporary = data.code === "reload_fenced" && ["ping", "configure_background"].includes(data.operation);
+  if (!temporary && data.operation !== "reload_self") return null;
+  return {
+    temporary, receivedAt: bridge?.actual?.receivedAt,
+    message: temporary ? "AkuBridge is reloading. Waiting for a new heartbeat."
+      : "AkuBridge reload did not complete. " + data.message,
+  };
+}
+
+export function renderBridgeNotice(state, $, bridge) {
+  const notice = state.bridgeNotice;
+  if (!notice) return;
+  const connected = bridge?.connection?.phase === "fresh" && bridge.compatible === true && bridgeRecoveryState(bridge).parity;
+  const current = Date.parse(bridge?.actual?.receivedAt);
+  if (notice.temporary && connected && Number.isFinite(current) &&
+      (!notice.receivedAt || current > Date.parse(notice.receivedAt))) {
+    state.bridgeNotice = null;
+    $("#bridge-notice").classList.toggle("hidden", true);
+    return;
+  }
+  $("#bridge-notice-text").textContent = notice.message +
+    (connected && !notice.temporary ? " The current connection is healthy." : "");
+  $("#bridge-notice").classList.toggle("hidden", false);
+}
+
 export function bridgeCaptureBusy(session) {
   return Boolean(session?.runs?.some((run) => run.status === "waiting_for_bridge" && run.bridgeCommandStatus === "claimed"));
 }
