@@ -78,7 +78,7 @@ export function renderBrief(results, groups, query, entries = opportunities(grou
       brief.append(p, element("small", fundingDetails(hit.title)));
     }
   } else {
-    brief.append(element("p", "No clear application invitation detected. Review the source wording."));
+    brief.append(element("p", query.startupFunding ? "No clear application invitation detected. Review the source wording." : "Review these local sources for context."));
     for (const [hit] of groups.slice(0, 3)) brief.append(citation(hit.number));
   }
   for (const {hit,related,conflicts} of entries) {
@@ -197,12 +197,15 @@ export function renderPreview(parent, entries, query) {
   const hits = previewHits(entries, query);
   if (!hits.length) return;
   parent.className = "discovery-preview";
-  parent.append(element("h3", "Local results · " + entries.length));
+  parent.append(element("h3", "Local results · " + hits.length + " of " + entries.length + " groups"));
   for (const hit of hits) {
     const row = element("button");
     row.type = "button";
     row.className = "discovery-hit";
-    const platform = element("span", hit.source || "Local");
+    const source = hit.source?.toLowerCase();
+    const platform = element("span", ({linkedin:"in", instagram:"IG", x:"X"})[source] || hit.source || "Local");
+    platform.dataset.platform = source || "local";
+    platform.setAttribute("aria-label",hit.source || "Local");
     const title = element("strong", hit.title);
     const date = hit.publishedAt ? new Date(hit.publishedAt) : null;
     const time = date && Number.isFinite(date.valueOf()) ? date.toLocaleDateString(undefined, {month:"short",day:"numeric",year:"numeric"}) : "Date unknown";

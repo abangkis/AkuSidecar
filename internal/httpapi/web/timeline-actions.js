@@ -32,6 +32,8 @@ export function createTimelineActions({
         const explore = investigate.cloneNode(false);
         explore.textContent = "Investigate";
         explore.classList.add("investigate-post");
+        explore.setAttribute("aria-controls", "discovery");
+        explore.setAttribute("aria-expanded", "false");
         explore.onclick = () => openDiscovery(entry, explore);
         primary.append(explore);
       }

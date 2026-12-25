@@ -51,6 +51,7 @@ export function createDiscovery({ $, state, api, onAdded }) {
   function update() {
     ui("posts").querySelector("summary").textContent = "Starting posts · " + selection.size + " selected";
     ui("go").disabled = !selection.size && (!question.value.trim() || !sources().length);
+    ui("apply").disabled = ui("go").disabled;
   }
   const desktop = window.matchMedia("(min-width: 1200px)");
   let origin = null;
@@ -101,9 +102,16 @@ export function createDiscovery({ $, state, api, onAdded }) {
     ui("terms").closest("details").open = false;
     ui("scope").open = !origin;
     ui("local").hidden = !origin;
+    ui("advanced").hidden = !origin;
+    ui("advanced").open = false;
+    if (origin) ui("controls").append(ui("posts"),ui("terms").closest("details"),ui("scope"));
+    question.labels[0].textContent = origin ? "From this post" : "Your question";
     ui("end").textContent = origin ? "Back to post" : "End without saving";
+    if (origin) ui("end").before(ui("title"));
+    else dialog.querySelector("header").after(ui("title"));
     ui("title").textContent = origin ? "Investigate" : "What would you like to find out?";
     ui("go").textContent = origin ? "Search again" : "Investigate";
+    if (origin) trigger?.setAttribute("aria-expanded","true");
     update();
     present();
     dialog.scrollTop = 0;
@@ -117,10 +125,17 @@ export function createDiscovery({ $, state, api, onAdded }) {
     verify = null;
     guard.cancel();
     results.replaceChildren();
+    ui("tools").replaceChildren();
     status.textContent = "";
     update();
   }
   question.oninput = ui("terms").oninput = ui("sources").oninput = ui("posts").oninput = invalidate;
+  ui("apply").onclick = () => {
+    if (ui("go").disabled) return;
+    ui("advanced").open = false;
+    ui("go").focus();
+    ui("form").requestSubmit();
+  };
   ui("end").onclick = () => dialog.close();
   dialog.oncancel = event => { if (saving) event.preventDefault(); };
   async function confirm(request, error) {
@@ -145,6 +160,8 @@ export function createDiscovery({ $, state, api, onAdded }) {
     verify = null;
     guard.cancel();
     selection.clear();
+    ui("go").before(...ui("controls").children);
+    ui("tools").replaceChildren();
     ui("form").reset();
     question.value = status.textContent = "";
     results.replaceChildren();
@@ -154,6 +171,7 @@ export function createDiscovery({ $, state, api, onAdded }) {
   dialog.onclose = () => {
     if (dialog.open) return;
     const back = origin;
+    back?.trigger?.setAttribute("aria-expanded","false");
     origin = null;
     discard();
     dialog.classList.remove("from-post");
@@ -189,12 +207,20 @@ export function createDiscovery({ $, state, api, onAdded }) {
       return;
     }
     results.replaceChildren();
+    ui("tools").replaceChildren();
+    if (origin) dialog.scrollTop = 0;
     status.textContent = "Searching local history…";
     try {
       const { hits } = await api("/api/living-topics/discover", { method:"POST", body, signal });
       if (signal.aborted || !dialog.open) return;
       status.textContent = hits.length + (hits.length === 1 ? " local match · " : " local matches · ") + (body.startupFunding ? "Startup context · " : "") + body.queries.join(" / ");
       const groups = groupMatches(hits, body);
+      if (origin) {
+        const terms = document.createElement("p");
+        terms.textContent = status.textContent;
+        ui("tools").append(terms);
+        status.textContent = groups.length ? "" : "No local results. Try different terms or sources.";
+      }
       let checking = false;
       verify = async () => {
         if (signal.aborted || checking) return;
@@ -210,6 +236,7 @@ export function createDiscovery({ $, state, api, onAdded }) {
         if (!signal.aborted && dialog.open && !saving) {
           guard.cancel();
           verify = null;
+          ui("tools").replaceChildren();
           preview.replaceChildren();
           summary.replaceChildren();
           evidence.replaceChildren();
@@ -225,28 +252,41 @@ export function createDiscovery({ $, state, api, onAdded }) {
       const all = document.createElement("details");
       const label = document.createElement("summary");
       all.append(label, evidence);
-      if (origin) results.append(preview, follow, all, summary);
+      const optional = document.createElement("section");
+      const findings = document.createElement("details");
+      const heading = document.createElement("summary");
+      heading.textContent = "Local findings";
+      findings.append(heading, summary);
+      if (origin) {
+        results.append(preview, follow, all, findings);
+        preview.setAttribute("aria-live","polite");
+      }
       else results.append(summary,follow);
       const analysis = sessionGuard();
       signal.addEventListener("abort", analysis.cancel, {once:true});
       const show = (rows, rules) => {
         const revision = analysis.begin();
         summary.replaceChildren();
+        optional.replaceChildren();
+        findings.hidden = !rows.length;
         evidence.replaceChildren();
         const entries = opportunities(rows, body);
         if (origin) {
           renderPreview(preview, entries, body);
-          label.textContent = "All evidence (" + rows.length + ")";
+          status.textContent = rows.length ? "" : rules.length ? "No matches after refinement. Undo or adjust your filters." : "No local results. Try different terms or sources.";
+          const count = rows.reduce((total, group) => total + group.length, 0);
+          label.textContent = "All evidence · " + count + (count === 1 ? " post" : " posts");
           all.hidden = !rows.length;
         }
         renderBrief(summary, rows, body, entries);
         const refined = [prompt, ...rules.map(r=>r.text)].join(" / ");
-        offerAnalysis(summary, state.bootstrap?.provider, api, body, rows, refined, revision, entries);
+        offerAnalysis(origin ? optional : summary, state.bootstrap?.provider, api, body, rows, refined, revision, entries);
         renderMatches(evidence, rows);
         follow.replaceChildren();
         reviewFollow(follow,{fromPost:!!origin,startupFunding:body.startupFunding,question:prompt,groups:rows,rules,api,signal:revision,confirm});
       };
-      if (groups.length) refinePanel(results, groups, show);
+      if (groups.length) refinePanel(origin ? ui("tools") : results, groups, show);
+      if (origin) ui("tools").append(optional);
       if (!origin) results.append(evidence);
       show(groups, []);
     } catch {
