@@ -400,7 +400,8 @@ export function createSessionUi({
     $("#timeline-runner-button").disabled = disabled && !canRetryBootstrap;
     $("#timeline-prepared-button").disabled = Boolean(preparedReason);
     $("#done-button").disabled = prepared > 0 ? Boolean(preparedReason) : disabled;
-    setSettingsText($("#timeline-runner-button"), canRetryBootstrap ? "Retry connection" : "Update now");
+    setSettingsText($("#timeline-runner-button"), canRetryBootstrap ? "Retry connection" : state.session ? "Preparing updates…" : "Check for updates");
+    if (!prepared) setSettingsText($("#done-button"), state.session ? "Preparing updates…" : "Check for updates");
     $("#timeline-runner-button").title = canRetryBootstrap ? "Retry restoring the Timeline and active check." : reason;
     $("#timeline-prepared-button").title = preparedReason;
     $("#done-button").title = prepared > 0 ? preparedReason : reason;

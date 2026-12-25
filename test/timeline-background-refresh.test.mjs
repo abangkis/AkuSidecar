@@ -563,3 +563,19 @@ test("a committed reveal with no page retries only the read and clears the queue
   assert.deepEqual(h.cards().map(x=>x.dataset.timelineId),["post-1"]);
   assert.deepEqual(h.errors, []);
 });
+
+test("queue changes update both actions and the finish count without replacing cards", t => {
+  const data = fixture(), h = harness(t, data);
+  h.ui.renderTimelineNow(data.items, data.latestCheck, data.timelineBatches);
+  const card = h.cards()[0];
+  for (const n of [1, 0, 2]) {
+    h.state.bootstrap.autoUpdate.preparedBatches = Array(n).fill({sessionId:"ready"});
+    h.ui.renderTimelineActions();
+    assert.equal(h.$("#timeline-prepared-button").classList.contains("hidden"), !n);
+    assert.equal(h.$("#finish-stats").textContent.includes("ready"), !!n);
+    assert.equal(h.$("#done-button").textContent.includes("Continue below"), !!n);
+    assert.equal(h.cards()[0], card);
+  }
+  h.ui.renderTimelineNow([], null, []);
+  assert.ok(h.$("#finish-line").classList.contains("hidden"));
+});

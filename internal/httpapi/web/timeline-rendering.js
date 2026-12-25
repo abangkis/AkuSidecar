@@ -341,8 +341,9 @@ export function createTimelineRendering({
   }
 
   async function handleFinishLineAction() {
+    if (!state.bootstrap?.autoUpdate?.preparedBatches?.length) return startVisibleUpdate();
     const revealed = await revealPreparedBatch("continue");
-    if (!revealed) await startVisibleUpdate();
+    if (!revealed) syncRunButtons();
   }
 
   async function revealPreparedBatch(presentation) {
@@ -470,7 +471,6 @@ export function createTimelineRendering({
   }
 
   function renderTimelineNow(items, latestCheck, timelineBatches = null, highlightSessionID = "") {
-    $("#finish-line").classList.remove("hidden");
     const allItems = Array.isArray(items) ? items : [];
     const batchMetadata = Array.isArray(timelineBatches)
       ? timelineBatches
@@ -516,17 +516,8 @@ export function createTimelineRendering({
     } else {
       $("#timeline-meta").textContent = "No completed check yet.";
     }
-    $("#finish-stats").textContent = items.length
-      ? `Shown: ${items.length} · bounded local evidence · personalized across sources`
-      : "Check active sources to establish the finite timeline.";
-    if (items.length || routed.ads.length || routed.drawer.length || routed.hidden.length) {
-      $("#finish-stats").textContent = `Shown: ${items.length} · ${routed.ads.length} in Ads · ${routed.drawer.length} in AI Signals · ${routed.hidden.length} hidden · bounded local evidence`;
-    }
-    const prepared = state.bootstrap?.autoUpdate?.preparedBatches?.length ?? 0;
+    state.inlineCount = items.length;
     renderTimelineActions();
-    if (prepared > 0) {
-      $("#finish-stats").textContent += ` · ${prepared} prepared`;
-    }
     if (!items.length) {
       const empty = document.createElement("section");
       empty.className = "finish-line";
@@ -539,7 +530,7 @@ export function createTimelineRendering({
         ? "Strong AI-origin signals are available in the AI Signals side pane."
         : routed.hidden.length
           ? "The active high-risk Hide policy removed Deep-confirmed or directly labeled posts from this view."
-          : "AkuBrowser will place evaluated, source-backed items here after the next bounded check.";
+          : "Use the controls above to load posts or check for updates.";
       empty.append(title, detail);
       container.append(empty);
       syncTimelineContentContextTabs();
@@ -622,18 +613,17 @@ export function createTimelineRendering({
     const primary = $("#timeline-runner-button");
     const preparedButton = $("#timeline-prepared-button");
     const finish = $("#done-button");
-    primary.textContent = "Update now";
+    const count = state.inlineCount ?? 0;
+    $("#finish-line").classList.toggle("hidden", !count);
+    $("#finish-stats").textContent = [
+      count + (count === 1 ? " post shown" : " posts shown"),
+      prepared ? prepared + (prepared === 1 ? " batch ready" : " batches ready") : "",
+    ].filter(Boolean).join(" · ");
+    preparedButton.textContent = "Load next batch (" + prepared + ")";
+    preparedButton.classList.toggle("hidden", !prepared);
+    finish.textContent = prepared ? "Continue below (" + prepared + ")" : "Check for updates";
     primary.classList.remove("hidden");
-    if (prepared > 0) {
-      preparedButton.textContent = `Load next batch (${prepared})`;
-      preparedButton.classList.remove("hidden");
-      finish.textContent = `Continue with next batch (${prepared})`;
-      finish.classList.remove("hidden");
-      return;
-    }
-    preparedButton.classList.add("hidden");
-    finish.textContent = "Update now";
-    finish.classList.remove("hidden");
+    syncRunButtons();
   }
 
   function observeTimelineItem(element, timelineId) {
