@@ -47,10 +47,36 @@ test("offers, roundups and funding news retain reasons, reposts and different de
   assert.equal(groups[1][0].reason,"grant");
 });
 
-import { uncertainties } from "../internal/httpapi/web/discovery-model.js";
+import { fundingDetails, deadlines } from "../internal/httpapi/web/discovery-funding.js";
 test("publication dates never imply deadlines and conflicts stay visible", () => {
-  assert.match(uncertainties([[{title:"Grant",publishedAt:"today"}]]),/No clear/);
-  assert.match(uncertainties([[{title:"Apply by May 1"}],[{title:"Deadline: May 5"}]]),/may 1.*may 5/);
+  assert.deepEqual(deadlines("Grant published May 1, 2027"), []);
+  assert.match(fundingDetails("Apply by May 1. Deadline: May 5"),/May 1.*May 5/);
+});
+
+test("deadline extraction requires a calendar date and keeps availability uncertain", () => {
+  const now = new Date("2026-12-25T09:00:00Z");
+  const sage = fundingDetails("Grants to eligible social- or environmental-impact startups in France, Germany and Spain. A January 15, 2027 deadline and lists eligibility.", now);
+  assert.match(sage,/January 15, 2027.*France, Germany and Spain/);
+  assert.doesNotMatch(sage,/and lists|passed|still open/i);
+  assert.match(fundingDetails("Applications close December 24", now),/year unknown/);
+  assert.match(fundingDetails("Batas akhir 24 Desember 2026", now),/date passed/);
+  assert.match(fundingDetails("Five days remain to apply", now),/exact date unknown/);
+  assert.match(fundingDetails("Rolling global applications", now),/Rolling/);
+  assert.match(fundingDetails("For a proof of concept or MVP and a GROW track of up to $5.5 million for businesses operating at least three years."), /\$5\.5 million.*three years/);
+  assert.doesNotMatch(fundingDetails("Applicants need no traction, and lists enterpr"), /enterpr/);
+  for (const text of ["deadline and lists","deadline: 2026-02-29","due tomorrow","apply by February 30"]) {
+    assert.deepEqual(deadlines(text), []);
+  }
+});
+
+test("funding leads exclude commentary and separate lists from applications", () => {
+  for (const text of ["Grant Slatton on software", "Workload Authorization Grant", "Questions whether a nonprofit grant is appropriate", "Applications are closed", "Lists ten funding rounds"]) {
+    assert.ok(["Background","Other match"].includes(classify(text)));
+  }
+  assert.equal(classify("43 grants, hackathons, and accelerators"), "Roundup");
+  assert.equal(classify("Qatar offers startup funding"), "Possible offer");
+  assert.equal(classify("Fund applications for startups"), "Application mentioned");
+  assert.equal(classify("AI builders can receive a $20,000 grant"), "Possible offer");
 });
 
 import { priority, rank } from "../internal/httpapi/web/discovery-model.js";

@@ -23,10 +23,12 @@ export function localQuery(prompt, posts, allowed, manual = []) {
 }
 
 export function classify(title) {
-  if (/\b(roundup|list of|lists? (ten|\d+)|daftar program|kumpulan)\b/i.test(title)) return "Roundup";
-  if (/\b(raised|closed (a|its|the)|funding rounds?|secured|meraih pendanaan|telah ditutup|applications closed)\b/i.test(title)) return "Background";
-  if (/\b(apply|applications? (are )?open|accepts? applications?|invites? founders|pendaftaran dibuka|mendaftar)\b/i.test(title)) return "Application mentioned";
-  if (/\b(grants?|offers? funding|hibah|equity.free)\b/i.test(title)) return "Possible offer";
+  if (/\b(raised|closed (a|its|the)|funding rounds?|secured|meraih pendanaan|telah ditutup|applications (?:are )?closed|no longer accepting|questions? whether|allegations?|no specific program terms or offer)\b/i.test(title)) return "Background";
+  if (/\b(roundup|list of|lists? (ten|\d+)|\d+ grants(?=,)|daftar program|kumpulan)\b/i.test(title)) return "Roundup";
+  if (/\b(apply|applications? (?:are )?(?:open|close)|accepts? applications?|rolling (?:global )?applications|fund applications|pendaftaran dibuka|mendaftar)\b/i.test(title)) return "Application mentioned";
+  if (/\b(offers? (?:startup )?funding|funding opportunity|investing up to|provide funding|hibah|equity.free)\b/i.test(title)) return "Possible offer";
+  if (/\bgrants?\b/i.test(title) && !/\b(?:authorization grant|grant access|grant permissions?)\b/i.test(title) &&
+      /[$€£]|\b(?:eligible|offers?|program|founders?|funding|builders?)\b/i.test(title)) return "Possible offer";
   return "Other match";
 }
 
@@ -46,17 +48,6 @@ export function groupMatches(hits, query) {
     groups.get(id).push(row);
   });
   return [...groups.values()];
-}
-
-export function uncertainties(groups) {
-  const deadlines = new Set();
-  for (const [hit] of groups) {
-    for (const match of hit.title.matchAll(/(?:deadline|apply by|tenggat|batas akhir)\s*[:–-]?\s*([\w/-]+(?:\s+[\w/-]+)?)/gi)) {
-      deadlines.add(match[1].toLowerCase());
-    }
-  }
-  if (deadlines.size > 1) return "Different deadlines mentioned: " + [...deadlines].join(" · ") + ". Check the original programs and dates.";
-  return deadlines.size ? "Reported deadline: " + [...deadlines][0] + ". Verify the year and availability." : "No clear deadline detected. A post date is not an application deadline.";
 }
 
 export function priority(text, strict) {

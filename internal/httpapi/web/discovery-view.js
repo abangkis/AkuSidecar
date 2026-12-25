@@ -1,4 +1,6 @@
-import { uncertainties } from "./discovery-model.js";
+import { fundingDetails } from "./discovery-funding.js";
+
+const isLead = hit => ["Application mentioned","Possible offer"].includes(hit.kind);
 
 export function element(tag, text) {
   const node = document.createElement(tag);
@@ -11,6 +13,7 @@ export function renderMatches(results, groups) {
   for (const rows of groups) {
     const card = element("article");
     card.append(element("strong", rows[0].kind), element("p", rows[0].title));
+    if (isLead(rows[0])) card.append(element("small", fundingDetails(rows[0].title)));
     if (rows[0].priority) card.append(element("small", rows[0].priority));
     if (rows.length > 1) card.append(element("small", "Repeated wording · counted once"));
     for (const hit of rows) {
@@ -42,7 +45,7 @@ function citation(number) {
 }
 
 export function renderBrief(results, groups) {
-  const leads = groups.map(rows => rows[0]).filter(h => ["Application mentioned","Possible offer"].includes(h.kind));
+  const leads = groups.map(rows => rows[0]).filter(isLead);
   const brief = element("article");
   brief.append(element("h3", "Local findings"));
   if (!groups.length) brief.append(element("p", "No local matches. Try other terms or allow another source."));
@@ -51,13 +54,12 @@ export function renderBrief(results, groups) {
     for (const hit of leads.slice(0, 4)) {
       const p = element("p", hit.title + " ");
       p.append(citation(hit.number));
-      brief.append(p);
+      brief.append(p, element("small", fundingDetails(hit.title)));
     }
   } else {
     brief.append(element("p", "No clear application invitation detected. Review the source wording."));
     for (const [hit] of groups.slice(0, 3)) brief.append(citation(hit.number));
   }
-  if (leads.length) brief.append(element("small", uncertainties(groups)));
   results.append(brief);
 }
 
