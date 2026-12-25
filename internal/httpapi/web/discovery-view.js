@@ -45,15 +45,34 @@ function citation(number) {
   return button;
 }
 
-export function renderBrief(results, groups, query) {
-  const entries = opportunities(groups, query);
+function localSource(post) {
+  const line = element("p");
+  const published = new Date(post.publishedAt).toISOString().slice(0,10);
+  line.append(citation(post.number), element("small"," " + published + " UTC · " + post.source + " "));
+  line.append(document.createTextNode(post.title));
+  return line;
+}
+
+function comparison(hit, related, conflict) {
+  const box = element("details");
+  box.open = true;
+  box.append(element("summary",conflict ? "Different deadline clues · kept separate" :
+    "Possible repeat · " + (hit.author || "same account")));
+  box.append(element("small",conflict ?
+    "Similar posts mention different dates. Check the original terms before comparing programs." :
+    "Same account and amount, with compatible deadline clues. Confirm the program and exact cutoff."));
+  for (const post of [hit,...related]) box.append(localSource(post));
+  return box;
+}
+
+export function renderBrief(results, groups, query, entries = opportunities(groups, query)) {
   const leads = entries.map(e => e.hit).filter(isLead);
   const brief = element("article");
   brief.append(element("h3", "Local findings"));
   if (!groups.length) brief.append(element("p", "No local matches. Try other terms or allow another source."));
   else if (leads.length) {
-    brief.append(element("p", leads.length + " possible leads to check. Eligibility and current availability are unverified."));
-    for (const hit of leads.slice(0, 4)) {
+    brief.append(element("p", leads.length + " possible " + (leads.length===1 ? "lead" : "leads") + " to check. Eligibility and current availability are unverified."));
+    for (const {hit} of entries.filter(e=>isLead(e.hit) && !e.related.length && !e.conflicts.length).slice(0,4)) {
       const p = element("p", hit.title + " ");
       p.append(citation(hit.number));
       brief.append(p, element("small", fundingDetails(hit.title)));
@@ -63,16 +82,9 @@ export function renderBrief(results, groups, query) {
     for (const [hit] of groups.slice(0, 3)) brief.append(citation(hit.number));
   }
   for (const {hit,related,conflicts} of entries) {
-    if (related.length) {
-      const note = element("p","Possibly the same opportunity · same account, amount and compatible deadline clues. Confirm the program. ");
-      for (const post of [hit,...related]) note.append(citation(post.number));
-      brief.append(note);
-    }
-    for (const other of conflicts.filter(other=>other.number>hit.number)) {
-      const warning = element("p","Similar offers with different deadline clues · kept separate. ");
-      warning.append(citation(hit.number),citation(other.number));
-      brief.append(warning);
-    }
+    if (related.length) brief.append(comparison(hit,related,false));
+    const others = conflicts.filter(other=>other.number>hit.number);
+    if (others.length) brief.append(comparison(hit,others,true));
   }
   results.append(brief);
 }
@@ -98,22 +110,24 @@ export function selectEvidence(groups, query, entries = opportunities(groups, qu
   return selected;
 }
 
-export function offerAnalysis(results, provider, api, query, groups, question, signal) {
+export function offerAnalysis(results, provider, api, query, groups, question, signal, entries = opportunities(groups,query)) {
   if (!provider || !groups.length) return;
   const box = element("article"), button = element("button","Analyze once");
   const output = element("div");
-  const entries = opportunities(groups,query);
+  const companions = new Map(entries.filter(e=>e.related.length).map(e=>[e.hit.number,e.related]));
   const selected = selectEvidence(groups,query,entries);
   const reviewed = selected.map(({ref,title,source})=>({ref,title,source}));
   const preview = element("details");
-  preview.append(element("summary","Review question and " + selected.length + " posts"),element("p",question));
+  preview.append(element("summary","Review question and " + selected.length + (selected.length===1 ? " post" : " posts")),element("p",question));
   for (const hit of selected) {
     const line = element("p");
     line.append(citation(hit.number), document.createTextNode(" " + hit.source + " · " + hit.ref.kind + " · " + hit.title));
+    const related = companions.get(hit.number);
+    if (related) line.append(element("small"," · Local only, excluded from AI: " + related.map(p=>"["+p.number+"]").join(", ")));
     preview.append(line);
   }
   box.append(element("p","Optional AI · " + provider), element("p",
-    "Send this question and " + reviewed.length + " selected post titles and platforms to the configured provider. This may use an external service."),preview,button,output);
+    "Send this question with the selected titles and platforms to the configured provider. This may use an external service."),preview,button,output);
   button.onclick = async () => {
     if (button.disabled || signal.aborted) return;
     button.disabled = true;
@@ -131,6 +145,15 @@ export function offerAnalysis(results, provider, api, query, groups, question, s
         output.append(line);
         if (finding.quote) output.append(element("blockquote",finding.quote));
         if (finding.check) output.append(element("small","Still to check · " + finding.check));
+        for (const n of finding.references) {
+          const related = companions.get(n);
+          if (!related) continue;
+          const note = element("aside");
+          note.append(element("strong","Local context · not reviewed by AI"),
+            element("small"," Possibly the same offer as [" + n + "]. Verify before combining terms."));
+          for (const post of related) note.append(localSource(post));
+          output.append(note);
+        }
       }
     } catch {
       if (!signal.aborted) {

@@ -2,6 +2,7 @@ import { reviewFollow } from "./discovery-follow.js";
 import { refinePanel } from "./discovery-refine.js";
 import { localQuery, groupMatches } from "./discovery-model.js";
 import { renderMatches, renderBrief, offerAnalysis } from "./discovery-view.js";
+import { opportunities } from "./discovery-opportunities.js";
 
 export function startQuestion(text, posts) {
   const typed = text.trim();
@@ -164,9 +165,10 @@ export function createDiscovery({ $, state, api, onAdded }) {
         const revision = analysis.begin();
         summary.replaceChildren();
         evidence.replaceChildren();
-        renderBrief(summary, rows, body);
+        const entries = opportunities(rows, body);
+        renderBrief(summary, rows, body, entries);
         const refined = [prompt, ...rules.map(r=>r.text)].join(" / ");
-        offerAnalysis(summary, state.bootstrap?.provider, api, body, rows, refined, revision);
+        offerAnalysis(summary, state.bootstrap?.provider, api, body, rows, refined, revision, entries);
         renderMatches(evidence, rows);
         follow.replaceChildren();
         reviewFollow(follow,{question:prompt,groups:rows,rules,api,signal:revision,confirm});

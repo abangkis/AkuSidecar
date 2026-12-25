@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { selectEvidence } from "../internal/httpapi/web/discovery-view.js";
+import { selectEvidence, offerAnalysis, renderBrief } from "../internal/httpapi/web/discovery-view.js";
 import { opportunities } from "../internal/httpapi/web/discovery-opportunities.js";
 const fundingQuery = {startupFunding:true,seeds:[]};
 function fundingPair() {
@@ -44,6 +44,42 @@ test("conflicting dates remain separate with both references",()=>{
   assert.equal(entries.length,2);
   assert.deepEqual(entries[0].conflicts,groups[1]);
   assert.deepEqual(entries[1].conflicts,groups[0]);
+});
+
+test("local companions stay out of the AI request and retain separate citations", async t=>{
+  const nodes = [];
+  const previous = globalThis.document;
+  t.after(()=>{
+    if (previous === undefined) delete globalThis.document;
+    else globalThis.document = previous;
+  });
+  globalThis.document = {
+    createTextNode: textContent=>({textContent}),
+    createElement(tag) {
+      const node = {tag, children:[], append(...parts){ this.children.push(...parts); }};
+      nodes.push(node);
+      return node;
+    },
+  };
+  const root=document.createElement("section");
+  const groups=fundingPair();
+  let body;
+  const mock=async (_,options)=>{
+    body=options.body;
+    return {findings:[{references:[14],text:"Reported funding",quote:"Five days remain",check:"Confirm date"}]};
+  };
+  renderBrief(root,groups,fundingQuery);
+  offerAnalysis(root,"mock",mock,fundingQuery,groups,"Startup funding",new AbortController().signal);
+  assert.equal(body,undefined);
+  assert.ok(nodes.some(n=>n.textContent?.startsWith("1 possible lead to check")));
+  await nodes.find(n=>n.textContent==="Analyze once").onclick();
+  assert.deepEqual(body.positions,[14]);
+  assert.equal(body.reviewed.length,1);
+  assert.doesNotMatch(JSON.stringify(body),/December 24/);
+  const aside=nodes.find(n=>n.tag==="aside");
+  assert.match(aside.children[0].textContent,/not reviewed by AI/);
+  assert.equal(aside.children[2].children[0].textContent,"[15]");
+  assert.match(aside.children[2].children.at(-1).textContent,/December 24/);
 });
 test("review balances visible sources and preserves seeds, priorities and original references", () => {
   const groups = Array.from({length:24},(_,i)=>[{
