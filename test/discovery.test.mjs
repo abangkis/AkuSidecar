@@ -282,3 +282,16 @@ test("a scout post can start a local funding search without overriding edits", (
   assert.equal(startQuestion("",[{item:{whatChanged:"Alex reports that SQLite improves indexing. More soon"}}]),"What can I learn about \"SQLite improves indexing\"?");
   assert.doesNotMatch(startQuestion("",[{item:{whatChanged:"Research grants for universities"}}]),/startup/i);
 });
+
+import { previewHits } from "../internal/httpapi/web/discovery-view.js";
+test("preview favors leads, respects refinement and leaves the provider order alone", () => {
+  const seed = {number:1, reason:"Starting post"}, other = {number:2}, lead = {number:3,kind:"Possible offer"}, lead2 = {number:4,kind:"Application mentioned"};
+  const entries = [seed,other,lead,lead2].map(hit=>({hit}));
+  assert.deepEqual(previewHits(entries,fundingQuery),[lead,lead2,other]);
+  assert.equal(entries[0].hit,seed);
+  other.score = 1;
+  assert.equal(previewHits(entries,fundingQuery)[0],other);
+  assert.deepEqual(previewHits(opportunities(fundingPair(),fundingQuery),fundingQuery),fundingPair()[0]);
+  assert.deepEqual(previewHits([],fundingQuery),[]);
+  assert.deepEqual(previewHits([{hit:seed}],fundingQuery),[seed]);
+});

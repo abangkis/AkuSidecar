@@ -41,7 +41,7 @@ function citation(number) {
   const button = element("button", "[" + number + "]");
   button.type = "button";
   button.title = "Show evidence " + number;
-  button.onclick = () => document.getElementById("discover-ref-" + number)?.scrollIntoView({ block:"center" });
+  button.onclick = () => showEvidence(number);
   return button;
 }
 
@@ -177,4 +177,48 @@ function appendFindings(target, findings, companions) {
       target.append(note);
     }
   }
+}
+
+
+// The reader preview is independent of the provider's evidence selection.
+export function previewHits(entries, query) {
+  const rank = hit => {
+    if (query.startupFunding && isLead(hit)) return 3;
+    if (query.startupFunding && hit.kind === "Roundup") return 2;
+    return hit.reason === "Starting post" ? 0 : 1;
+  };
+  return entries.map(({hit}) => hit).sort((a,b) =>
+    (b.score || 0) - (a.score || 0) || rank(b) - rank(a) || a.number - b.number
+  ).slice(0,3);
+}
+
+export function renderPreview(parent, entries, query) {
+  parent.replaceChildren();
+  const hits = previewHits(entries, query);
+  if (!hits.length) return;
+  parent.className = "discovery-preview";
+  parent.append(element("h3", "Local results · " + entries.length));
+  for (const hit of hits) {
+    const row = element("button");
+    row.type = "button";
+    row.className = "discovery-hit";
+    const platform = element("span", hit.source || "Local");
+    const title = element("strong", hit.title);
+    const date = hit.publishedAt ? new Date(hit.publishedAt) : null;
+    const time = date && Number.isFinite(date.valueOf()) ? date.toLocaleDateString(undefined, {month:"short",day:"numeric",year:"numeric"}) : "Date unknown";
+    const reason = hit.priority || (query.startupFunding && isLead(hit) ? hit.kind : hit.reason);
+    row.append(platform, title, element("small", [hit.author, time, reason].filter(Boolean).join(" · ")));
+    row.onclick = () => showEvidence(hit.number);
+    parent.append(row);
+  }
+}
+
+function showEvidence(number) {
+  const target = document.getElementById("discover-ref-" + number);
+  if (!target) return;
+  const disclosure = target.closest("details");
+  if (disclosure) disclosure.open = true;
+  target.tabIndex = -1;
+  target.focus({preventScroll:true});
+  target.scrollIntoView({block:"center"});
 }

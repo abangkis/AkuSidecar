@@ -1,7 +1,7 @@
 import { reviewFollow } from "./discovery-follow.js";
 import { refinePanel } from "./discovery-refine.js";
 import { localQuery, groupMatches } from "./discovery-model.js";
-import { renderMatches, renderBrief, offerAnalysis } from "./discovery-view.js";
+import { renderPreview, renderMatches, renderBrief, offerAnalysis } from "./discovery-view.js";
 import { opportunities } from "./discovery-opportunities.js";
 
 export function startQuestion(input, posts) {
@@ -210,6 +210,7 @@ export function createDiscovery({ $, state, api, onAdded }) {
         if (!signal.aborted && dialog.open && !saving) {
           guard.cancel();
           verify = null;
+          preview.replaceChildren();
           summary.replaceChildren();
           evidence.replaceChildren();
           follow.querySelector("details")?.remove();
@@ -220,6 +221,11 @@ export function createDiscovery({ $, state, api, onAdded }) {
       };
       const summary = document.createElement("section"), evidence = document.createElement("section");
       const follow = document.createElement("section");
+      const preview = document.createElement("section");
+      const all = document.createElement("details");
+      const label = document.createElement("summary");
+      all.append(label, evidence);
+      if (origin) results.append(preview, all);
       results.append(summary,follow);
       const analysis = sessionGuard();
       signal.addEventListener("abort", analysis.cancel, {once:true});
@@ -228,6 +234,11 @@ export function createDiscovery({ $, state, api, onAdded }) {
         summary.replaceChildren();
         evidence.replaceChildren();
         const entries = opportunities(rows, body);
+        if (origin) {
+          renderPreview(preview, entries, body);
+          label.textContent = "All evidence (" + rows.length + ")";
+          all.hidden = !rows.length;
+        }
         renderBrief(summary, rows, body, entries);
         const refined = [prompt, ...rules.map(r=>r.text)].join(" / ");
         offerAnalysis(summary, state.bootstrap?.provider, api, body, rows, refined, revision, entries);
@@ -236,7 +247,7 @@ export function createDiscovery({ $, state, api, onAdded }) {
         reviewFollow(follow,{question:prompt,groups:rows,rules,api,signal:revision,confirm});
       };
       if (groups.length) refinePanel(results, groups, show);
-      results.append(evidence);
+      if (!origin) results.append(evidence);
       show(groups, []);
     } catch {
       if (!signal.aborted) status.textContent = "Search unavailable. Try again or narrow the sources.";
