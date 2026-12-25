@@ -295,3 +295,15 @@ test("preview favors leads, respects refinement and leaves the provider order al
   assert.deepEqual(previewHits([],fundingQuery),[]);
   assert.deepEqual(previewHits([{hit:seed}],fundingQuery),[seed]);
 });
+
+import { topicSuggestions } from "../internal/httpapi/web/discovery-follow.js";
+test("topic suggestions use whole phrases, preserve ambiguous choices and avoid unrelated grants",()=>{
+  const a={id:"one",name:"Startup Funding Opportunities",aliases:null};
+  const b={id:"two",name:"Accelerators",aliases:["Startup Funding Opportunities","Speedrun"]};
+  const c={id:"three",name:"Speedrun"};
+  assert.deepEqual(topicSuggestions([b,a],"Peluang pendanaan startup",true),[a,b]);
+  assert.deepEqual(topicSuggestions([b,c],"What happened at SPEEDRUN?",false),[c,b]);
+  assert.deepEqual(topicSuggestions([a,b],"Research grants",false),[]);
+  assert.deepEqual(topicSuggestions([a,b],"Speedrunners",false),[]);
+  assert.deepEqual(topicSuggestions([],"Startup funding",true),[]);
+});

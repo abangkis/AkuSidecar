@@ -225,8 +225,8 @@ export function createDiscovery({ $, state, api, onAdded }) {
       const all = document.createElement("details");
       const label = document.createElement("summary");
       all.append(label, evidence);
-      if (origin) results.append(preview, all);
-      results.append(summary,follow);
+      if (origin) results.append(preview, follow, all, summary);
+      else results.append(summary,follow);
       const analysis = sessionGuard();
       signal.addEventListener("abort", analysis.cancel, {once:true});
       const show = (rows, rules) => {
@@ -244,7 +244,7 @@ export function createDiscovery({ $, state, api, onAdded }) {
         offerAnalysis(summary, state.bootstrap?.provider, api, body, rows, refined, revision, entries);
         renderMatches(evidence, rows);
         follow.replaceChildren();
-        reviewFollow(follow,{question:prompt,groups:rows,rules,api,signal:revision,confirm});
+        reviewFollow(follow,{fromPost:!!origin,startupFunding:body.startupFunding,question:prompt,groups:rows,rules,api,signal:revision,confirm});
       };
       if (groups.length) refinePanel(results, groups, show);
       if (!origin) results.append(evidence);

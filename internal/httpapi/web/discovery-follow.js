@@ -16,13 +16,50 @@ function field(parent, title, value, max, tag = "textarea") {
   return input;
 }
 
-export function reviewFollow(parent, { question, groups, rules, api, signal, confirm }) {
+const normalize = value => String(value || "").normalize("NFKC").toLowerCase()
+  .replace(/[^\p{L}\p{N}]+/gu," ").trim();
+
+export function topicSuggestions(topics, question, startupFunding) {
+  const text = " " + normalize(question) + " ";
+  const intent = startupFunding ? "startup funding opportunities" : "";
+  return topics.map(topic => {
+    const labels = [topic.name, ...(topic.aliases || [])].map(normalize);
+    const score = Math.max(...labels.map((label,i) => {
+      if (!label || label.length < 3) return 0;
+      if (label === text.trim() || label === intent) return i ? 3 : 4;
+      return text.includes(" " + label + " ") ? (i ? 1 : 2) : 0;
+    }));
+    return {topic,score};
+  }).filter(row=>row.score).sort((a,b)=>b.score-a.score).slice(0,3).map(row=>row.topic);
+}
+
+export function reviewFollow(parent, { question, groups, rules, api, signal, confirm, fromPost, startupFunding }) {
   if (!groups.length) return;
   const review = element("button","Review evidence & choose topic");
   const panel = element("article");
   panel.hidden = true;
   parent.append(review,panel);
-  review.onclick = async () => {
+  const suggestions = element("div");
+  suggestions.className = "topic-suggestions";
+  if (fromPost) {
+    parent.prepend(suggestions);
+    // Suggestions are read-only. Recheck the destination before opening a review.
+    api("/api/living-topics",{signal}).then(({topics}) => {
+      if (signal.aborted) return;
+      for (const topic of topicSuggestions(topics,question,startupFunding)) {
+        const row = element("div");
+        const button = element("button","Review evidence");
+        button.type = "button";
+        button.onclick = () => openReview(topic.id);
+        row.append(element("small","Existing Living Topic"),element("strong",topic.name),button);
+        suggestions.append(row);
+      }
+    }).catch(() => { /* Manual review remains available offline. */ });
+  }
+  review.onclick = () => openReview();
+  async function openReview(topicId) {
+    if (review.disabled) return;
+    suggestions.hidden = true;
     review.disabled = true;
     panel.hidden = false;
     panel.textContent = "Checking existing topics…";
@@ -31,13 +68,20 @@ export function reviewFollow(parent, { question, groups, rules, api, signal, con
       ({topics} = await api("/api/living-topics",{signal}));
     } catch {
       panel.textContent = "Could not check existing topics. Try again.";
+      suggestions.hidden = false;
       review.disabled = false;
       return;
     }
     if (signal.aborted) return;
     panel.replaceChildren(element("h3","Follow this investigation?"));
     const name = proposeName(question);
-    const match = topics.find(t => t.name.toLowerCase() === name.toLowerCase());
+    const match = topicId ? topics.find(t => t.id === topicId)
+      : !fromPost && topics.find(t => t.name.toLowerCase() === name.toLowerCase());
+    if (topicId && !match) {
+      panel.textContent = "Topic no longer available. Choose another destination.";
+      review.disabled = false;
+      return;
+    }
     const dest = element("select");
     dest.setAttribute("aria-label","Destination");
     dest.add(new Option("Create separate topic",""));
@@ -101,7 +145,7 @@ export function reviewFollow(parent, { question, groups, rules, api, signal, con
       update();
     };
     dest.onchange();
-    cancel.onclick = () => { panel.replaceChildren(); panel.hidden = true; review.disabled = false; };
+    cancel.onclick = () => { panel.replaceChildren(); panel.hidden = true; suggestions.hidden = false; review.disabled = false; review.focus(); };
     let last;
     submit.onclick = async () => {
       if (submit.disabled || !confirm) return;
@@ -117,6 +161,7 @@ export function reviewFollow(parent, { question, groups, rules, api, signal, con
       last = {payload,id:request.follow.requestId};
       await confirm(request,error);
     };
-    panel.scrollIntoView({block:"nearest"});
-  };
+    dest.focus({preventScroll:true});
+    panel.scrollIntoView({block:"start"});
+  }
 }
