@@ -8,6 +8,7 @@ export function createTimelineRefreshUi({ document, viewport, onApply, isVisible
 
   function blockedReason() {
     if (!isVisible() || document?.visibilityState === "hidden") return "Return to Timeline to apply updates.";
+    if (document?.getElementById?.("discovery")?.open) return "Finish investigating to apply updates.";
     const surfaces = roots();
     if (!surfaces.length) return "";
     if ([...(document.querySelectorAll?.("#result-items video, #timeline-side-pane video") ?? [])]

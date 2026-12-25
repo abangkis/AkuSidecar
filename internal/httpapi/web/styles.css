@@ -1470,3 +1470,25 @@ h3 { letter-spacing: -0.02em; }
 .post-options .feedback-memory-help summary { text-align:left; }
 .post-options [hidden] { display:none; }
 .post-options .local-feedback select { max-width:100%; min-width:0; }
+
+/* Keep the originating post alongside local discovery on wide screens. */
+#discovery.from-post { position:fixed; z-index:95; inset:0 0 0 auto; width:100%; height:100dvh; max-height:none; max-width:none; margin:0; padding:0 20px 36px; border-radius:0; overflow-wrap:anywhere; overscroll-behavior:contain; }
+#discovery.from-post header { position:sticky; top:0; z-index:2; padding:12px 0; background:var(--panel); border-bottom:1px solid var(--line); }
+#discovery.from-post h2 { margin:16px 0 6px; font-size:1.4rem; }
+#discover-local { color:var(--muted); font-size:.84rem; }
+#discovery.from-post :is(details,article,fieldset) { padding:10px; }
+#discovery.from-post :is(button,select,input,textarea) { min-width:0; max-width:100%; white-space:normal; }
+#discover-end, #discover-go { min-height:38px; padding:7px 12px; border-radius:10px; background:var(--panel-raised); border:1px solid var(--line-strong); color:var(--text); }
+#discover-go { background:var(--accent); color:#14210f; }
+@media(min-width:1200px) {
+  body:has(#discovery.from-post[open]) { --investigate-width:min(40vw,560px); padding-right:var(--investigate-width); }
+  #discovery.from-post { width:var(--investigate-width); box-shadow:-8px 0 32px #0003; }
+  body:has(#discovery.from-post[open]) .timeline-content-context-tab { display:none; }
+}
+
+#discovery.from-post textarea { font:inherit; font-size:.94rem; min-height:5.25em; line-height:1.4; padding:8px; }
+#discovery.from-post #discover-form { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+#discovery.from-post #discover-form > :is(textarea,label,details[open]) { flex-basis:100%; }
+#discovery.from-post #discover-form > details { padding:6px; margin:0; font-size:.83rem; }
+#discovery.from-post #discover-status { margin-top:10px; overflow-wrap:anywhere; }
+#discovery.from-post #discover-results button { min-height:32px; }

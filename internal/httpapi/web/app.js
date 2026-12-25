@@ -608,7 +608,7 @@ const {
 const {
   buildActions, buildTimelineReadLaterAction, buildSemanticCorrectionActions, showEventSuggestions, applySemanticCorrection, showCorrectionNotice, buildSourceLink, mediaRecaptureReasonForEntry, buildMediaRecaptureButton, buildForegroundRecaptureOffer, recaptureMedia, dispatchMediaRecapture
 } = createTimelineActions({
-  openDiscovery: entry => discovery.open(entry),
+  openDiscovery: (entry, trigger) => discovery.open(entry, trigger),
   openInvestigation: entry => investigation.open(entry),
   $: (...args) => $(...args),
   api,

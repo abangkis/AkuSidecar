@@ -31,7 +31,8 @@ export function createTimelineActions({
       if (openDiscovery) {
         const explore = investigate.cloneNode(false);
         explore.textContent = "Investigate";
-        explore.onclick = () => openDiscovery(entry);
+        explore.classList.add("investigate-post");
+        explore.onclick = () => openDiscovery(entry, explore);
         primary.append(explore);
       }
     }

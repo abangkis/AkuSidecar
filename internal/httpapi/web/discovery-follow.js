@@ -18,7 +18,7 @@ function field(parent, title, value, max, tag = "textarea") {
 
 export function reviewFollow(parent, { question, groups, rules, api, signal, confirm }) {
   if (!groups.length) return;
-  const review = element("button","Review & follow");
+  const review = element("button","Review evidence & choose topic");
   const panel = element("article");
   panel.hidden = true;
   parent.append(review,panel);

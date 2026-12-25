@@ -40,8 +40,32 @@ export function createDiscovery({ $, state, api, onAdded }) {
     ui("posts").querySelector("summary").textContent = "Starting posts · " + selection.size + " selected";
     ui("go").disabled = !selection.size && (!question.value.trim() || !sources().length);
   }
-  function open(entry) {
-    if (dialog.open || saving) return;
+  const desktop = window.matchMedia("(min-width: 1200px)");
+  let origin = null;
+  function present() {
+    if (origin && desktop.matches) dialog.show();
+    else dialog.showModal();
+  }
+  desktop.addEventListener("change", () => {
+    if (!origin || !dialog.open) return;
+    const focused = document.activeElement;
+    const offset = dialog.scrollTop;
+    dialog.close();
+    present();
+    dialog.scrollTop = offset;
+    if (dialog.contains(focused)) focused.focus({ preventScroll: true });
+  });
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !origin || !dialog.open || dialog.matches(":modal") || document.querySelector("dialog:modal")) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!saving) dialog.close();
+  }, true);
+  function open(entry, trigger) {
+    if (dialog.open || saving) {
+      if (dialog.open) question.focus();
+      return;
+    }
     discard();
     const list = ui("posts").querySelector("div");
     list.replaceChildren();
@@ -59,10 +83,23 @@ export function createDiscovery({ $, state, api, onAdded }) {
       label.append(box, " " + (post.item?.whatChanged || post.evidence?.text?.slice(0, 180) || post.source));
       list.append(label);
     }
-    ui("posts").open = !!entry;
+    origin = entry ? { id:entry.id, trigger, y:window.scrollY, top:trigger?.getBoundingClientRect().top } : null;
+    dialog.classList.toggle("from-post", !!origin);
+    ui("posts").open = false;
+    ui("terms").closest("details").open = false;
+    ui("scope").open = !origin;
+    ui("local").hidden = !origin;
+    ui("end").textContent = origin ? "Back to post" : "End without saving";
+    ui("title").textContent = origin ? "Investigate" : "What would you like to find out?";
+    ui("go").textContent = origin ? "Search again" : "Investigate";
     update();
-    dialog.showModal();
-    question.focus();
+    present();
+    dialog.scrollTop = 0;
+    question.focus({preventScroll:true});
+    if (origin) {
+      if (desktop.matches) trigger?.closest("[data-timeline-id]")?.scrollIntoView({block:"start",behavior:"instant"});
+      ui("form").requestSubmit();
+    }
   }
   function invalidate() {
     verify = null;
@@ -102,7 +139,20 @@ export function createDiscovery({ $, state, api, onAdded }) {
     ui("posts").querySelector("div").replaceChildren();
   }
   // A close event can be delivered after the reader has reopened the dialog.
-  dialog.onclose = () => { if (!dialog.open) discard(); };
+  dialog.onclose = () => {
+    if (dialog.open) return;
+    const back = origin;
+    origin = null;
+    discard();
+    dialog.classList.remove("from-post");
+    if (!back || state.currentView !== "timeline") return;
+    const card = [...document.querySelectorAll("#result-items [data-timeline-id]")].find(el => el.dataset.timelineId === back.id);
+    const trigger = back.trigger?.isConnected ? back.trigger : card?.querySelector(".investigate-post");
+    if (trigger && Number.isFinite(back.top)) {
+      window.scrollBy({top:trigger.getBoundingClientRect().top - back.top,behavior:"instant"});
+    } else window.scrollTo({top:back.y,behavior:"instant"});
+    (trigger ?? $("#timeline-heading")).focus({preventScroll:true});
+  };
   window.addEventListener("pagehide", () => {
     dialog.close();
     discard();
@@ -131,7 +181,7 @@ export function createDiscovery({ $, state, api, onAdded }) {
     try {
       const { hits } = await api("/api/living-topics/discover", { method:"POST", body, signal });
       if (signal.aborted || !dialog.open) return;
-      status.textContent = hits.length + " local matches · " + (body.startupFunding ? "Startup context · " : "") + body.queries.join(" / ");
+      status.textContent = hits.length + (hits.length === 1 ? " local match · " : " local matches · ") + (body.startupFunding ? "Startup context · " : "") + body.queries.join(" / ");
       const groups = groupMatches(hits, body);
       let checking = false;
       verify = async () => {
