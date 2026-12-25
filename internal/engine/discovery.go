@@ -76,44 +76,44 @@ func (e *Engine) AnalyzeDiscovery(ctx context.Context, in DiscoveryAnalysis) ([]
 		return nil, errors.New("investigation unavailable")
 	}
 	answer, usage, duration, err := resolver.Investigate(ctx, in.Question, items, settings.ReasoningEvaluationProfile)
-	report := func(outcome string, findings int) {
+	if err == nil && !answer.Complete(len(items)) {
+		err = livingtopics.ErrEvaluationCoverage
+	}
+	var selected discoverySelection
+	report := func(outcome string) {
 		operational.Report(e.logger, "living_topic_discovery", "analysis", outcome, operational.Fields{
-			"reviewed": len(items), "claims": len(answer.Findings),
-			"validated": findings, "findings": findings,
+			"reviewed": len(items), "evaluated": len(answer.Evaluations), "claims": selected.claims,
+			"validated": selected.validated, "findings": len(selected.findings), "kinds": selected.kinds,
 		})
 	}
 	e.recordLivingTopicModelInvocation("living_topic_understanding", "preview", settings.ReasoningEvaluationProfile, usage, duration, err)
 	if err != nil {
 		switch {
+		case errors.Is(err, livingtopics.ErrEvaluationCoverage):
+			report("invalid_coverage")
 		case errors.Is(err, context.DeadlineExceeded):
-			report("timeout", 0)
+			report("timeout")
 		case errors.Is(err, context.Canceled):
-			report("cancelled", 0)
+			report("cancelled")
 		default:
-			report("resolver_error", 0)
+			report("resolver_error")
 		}
 		return nil, err
 	}
 	if _, err = validate(); err != nil {
-		report("revalidation_failed", 0)
+		report("revalidation_failed")
 		return nil, err
 	}
-	out := []DiscoveryFinding{}
-	for _, lead := range answer.Findings {
-		if !lead.CitedBy(items) {
-			continue
-		}
-		out = append(out, DiscoveryFinding{Text: lead.Text, Quote: lead.Quote, Check: lead.Check, Assessment: "Tentative", References: []int{positions[lead.Source-1]}})
-	}
-	report(discoveryOutcome(len(answer.Findings), len(out)), len(out))
-	return out, nil
+	selected = selectDiscovery(answer.Evaluations, items, positions, in.Reviewed)
+	report(discoveryOutcome(selected.claims, selected.validated))
+	return selected.findings, nil
 }
 
-func discoveryOutcome(claims, findings int) string {
+func discoveryOutcome(claims, validated int) string {
 	switch {
-	case findings > 0 && findings < claims:
+	case validated > 0 && validated < claims:
 		return "partial_citations"
-	case findings > 0:
+	case validated > 0:
 		return "findings_ready"
 	case claims > 0:
 		return "invalid_citation"

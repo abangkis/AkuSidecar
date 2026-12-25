@@ -362,7 +362,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 			return badRequest("Analysis unavailable. Refresh your local evidence.")
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		return writeJSON(w, http.StatusOK, map[string]any{"findings": findings})
+		return writeJSON(w, http.StatusOK, map[string]any{"findings": findings, "evaluated": len(analysis.Reviewed)})
 	case r.Method == http.MethodPost && p == "/api/living-topics/discover":
 		return s.discoverTopics(w, r)
 	case p == "/api/living-topics/investigation":

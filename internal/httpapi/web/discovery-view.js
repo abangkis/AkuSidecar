@@ -134,11 +134,14 @@ export function offerAnalysis(results, provider, api, query, groups, question, s
     output.textContent = "Checking reviewed evidence…";
     try {
       const body = { query, reviewed, positions:selected.map(h=>h.number), question, provider, allowAnalysis:true };
-      const {findings} = await api("/api/living-topics/discover/analysis",{method:"POST",body,signal});
+      const {findings, evaluated} = await api("/api/living-topics/discover/analysis",{method:"POST",body,signal});
       if (signal.aborted) return;
       output.textContent = findings.length ? "Tentative leads · verify each interpretation against the quoted post" :
         query.startupFunding ? "No citable lead. Look for a program announcement with eligibility, application details and a dated deadline." :
         "No citable lead. Add a post with a named source, a specific claim and a date, or broaden the filters.";
+      if (evaluated === reviewed.length) {
+        output.prepend(element("p", evaluated + " evaluated · " + findings.length + " shown"));
+      }
       for (const finding of findings) {
         const line = element("p",finding.text + " ");
         for (const n of finding.references) line.append(citation(n));

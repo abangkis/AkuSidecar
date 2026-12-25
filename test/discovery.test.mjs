@@ -56,7 +56,7 @@ test("local companions stay out of the AI request and retain separate citations"
   globalThis.document = {
     createTextNode: textContent=>({textContent}),
     createElement(tag) {
-      const node = {tag, children:[], append(...parts){ this.children.push(...parts); }};
+      const node = {tag, children:[], append(...parts){ this.children.push(...parts); }, prepend(...parts){this.children.unshift(...parts);}};
       nodes.push(node);
       return node;
     },
@@ -66,13 +66,14 @@ test("local companions stay out of the AI request and retain separate citations"
   let body;
   const mock=async (_,options)=>{
     body=options.body;
-    return {findings:[{references:[14],text:"Reported funding",quote:"Five days remain",check:"Confirm date"}]};
+    return {evaluated:1,findings:[{references:[14],text:"Reported funding",quote:"Five days remain",check:"Confirm date"}]};
   };
   renderBrief(root,groups,fundingQuery);
   offerAnalysis(root,"mock",mock,fundingQuery,groups,"Startup funding",new AbortController().signal);
   assert.equal(body,undefined);
   assert.ok(nodes.some(n=>n.textContent?.startsWith("1 possible lead to check")));
   await nodes.find(n=>n.textContent==="Analyze once").onclick();
+  assert.ok(nodes.some(n=>n.textContent==="1 evaluated · 1 shown"));
   assert.deepEqual(body.positions,[14]);
   assert.equal(body.reviewed.length,1);
   assert.doesNotMatch(JSON.stringify(body),/December 24/);
