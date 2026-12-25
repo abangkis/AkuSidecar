@@ -54,7 +54,8 @@ export function createTimelineContext({
     for (const measurement of measured) {
       const { tab, id, rect: postRect, width, eligible } = measurement;
       const active = state.timelineContentContextDrawerOpen && state.timelineContentContextActiveID === id;
-      const fits = state.currentView === "timeline"
+      const inline = window.matchMedia?.("(max-width: 1100px)").matches;
+      const fits = (inline && eligible) || state.currentView === "timeline"
         && id === visibleID
         && eligible
         && postRect

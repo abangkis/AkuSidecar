@@ -758,8 +758,8 @@ export function createTimelineRendering({
       && state.bootstrap?.onboarding?.status === "completed"
       && !state.onboardingEditing
       && !state.bootstrap?.calibration?.active
-      && ((mode === "ads" && (state.timelineAds?.length > 0 || adsPage.hasOlder || adsPage.history))
-        || (Boolean(state.bootstrap?.latestCheck) && state.timelineItems.length > 0));
+      && ((mode === "ads" && (state.timelineAds?.length > 0 || adsPage.hasOlder || adsPage.history || Boolean(state.bootstrap?.latestCheck)))
+        || (mode === "signals" && (state.sidePaneItems?.length > 0 || state.sidePanePending)));
   }
 
   function syncTimelineSidePaneVisibility() {
