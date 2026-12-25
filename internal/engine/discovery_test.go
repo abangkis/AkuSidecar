@@ -60,7 +60,7 @@ func TestDiscoveryCitations(t *testing.T) {
 	}
 	logs.Reset()
 	out, err := e.AnalyzeDiscovery(ctx, in)
-	if err != nil || len(out) == 0 || out[0].References[0] != 2 || out[0].Assessment != "Tentative" || out[0].Quote != hits[1].Title || out[0].Check == "" {
+	if err != nil || len(out.Findings) == 0 || len(out.OtherOpportunities) != 0 || out.Findings[0].References[0] != 2 || out.Findings[0].Assessment != "Tentative" || out.Findings[0].Quote != hits[1].Title || out.Findings[0].Check == "" {
 		t.Fatal(out, err)
 	}
 	for _, want := range []string{"findings_ready", `"reviewed":1`, `"evaluated":1`, `"findings":1`, `"validated":1`} {
@@ -68,7 +68,7 @@ func TestDiscoveryCitations(t *testing.T) {
 			t.Fatal(logs.String())
 		}
 	}
-	for _, private := range []string{in.Question, hits[1].Title, out[0].Text} {
+	for _, private := range []string{in.Question, hits[1].Title, out.Findings[0].Text} {
 		if strings.Contains(logs.String(), private) {
 			t.Fatal("private text in diagnostic")
 		}
@@ -131,17 +131,17 @@ func TestDiscoveryFullPreview(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	q := domain.DiscoveryQuery{Sources: []string{"memory"}, Queries: []string{"startup grant"}}
+	q := domain.DiscoveryQuery{StartupFunding: true, Sources: []string{"memory"}, Queries: []string{"startup grant"}}
 	hits, err := e.Discover(ctx, q)
 	if err != nil || len(hits) != 12 {
 		t.Fatal(len(hits), err)
 	}
 	in := DiscoveryAnalysis{Question: "Startup Funding Opportunities", Query: q, Reviewed: hits, Provider: e.ProviderName(), AllowAnalysis: true}
 	out, err := e.AnalyzeDiscovery(ctx, in)
-	if err != nil || f.calls != 1 || len(out) != 8 {
-		t.Fatal(err, f.calls, len(out))
+	if err != nil || f.calls != 1 || out.Evaluated != 12 || len(out.Findings) != 8 || len(out.OtherOpportunities) != 4 {
+		t.Fatal(err, f.calls, out)
 	}
-	for _, row := range out {
+	for _, row := range append(out.Findings, out.OtherOpportunities...) {
 		if hits[row.References[0]-1].Title != row.Quote {
 			t.Fatal("mismatched reference")
 		}
@@ -154,5 +154,17 @@ func TestDiscoveryFullPreview(t *testing.T) {
 	f.duplicate = true
 	if _, err = e.AnalyzeDiscovery(ctx, in); err != livingtopics.ErrEvaluationCoverage || f.calls != 2 || !strings.Contains(logs.String(), "invalid_coverage") {
 		t.Fatal(err, f.calls)
+	}
+
+	// Non-funding discovery keeps its original eight findings and no overflow.
+	f.duplicate = false
+	in.Query.StartupFunding = false
+	in.Reviewed, err = e.Discover(ctx, in.Query)
+	if err != nil || len(in.Reviewed) != 12 {
+		t.Fatal(err, len(in.Reviewed))
+	}
+	generic, err := e.AnalyzeDiscovery(ctx, in)
+	if err != nil || len(generic.Findings) != 8 || len(generic.OtherOpportunities) != 0 || f.calls != 3 {
+		t.Fatal(err, generic, f.calls)
 	}
 }

@@ -10,7 +10,7 @@ import (
 const maxDiscoveryFindings = 8
 
 type discoverySelection struct {
-	findings                 []DiscoveryFinding
+	findings, other          []DiscoveryFinding
 	claims, validated, kinds int
 }
 
@@ -64,7 +64,7 @@ func selectDiscovery(evaluations []livingtopics.Lead, items []livingtopics.Previ
 			cmp.Compare(positions[a.Source-1], positions[b.Source-1]),
 		) < 0
 	}
-	for len(pool) > 0 && len(result.findings) < maxDiscoveryFindings {
+	for len(pool) > 0 {
 		best := 0
 		for i := 1; i < len(pool); i++ {
 			if prefer(pool[i], pool[best]) {
@@ -77,10 +77,15 @@ func selectDiscovery(evaluations []livingtopics.Lead, items []livingtopics.Previ
 		kinds[l.Kind]++
 		origins[reviewed[idx].Ref.Kind]++
 		platforms[items[idx].Platform]++
-		result.findings = append(result.findings, DiscoveryFinding{
+		finding := DiscoveryFinding{
 			Text: l.Text, Quote: l.Quote, Check: l.Check, Assessment: "Tentative", References: []int{positions[idx]},
-		})
+		}
+		if len(result.findings) < maxDiscoveryFindings {
+			result.findings = append(result.findings, finding)
+			result.kinds = len(kinds)
+		} else {
+			result.other = append(result.other, finding)
+		}
 	}
-	result.kinds = len(kinds)
 	return result
 }

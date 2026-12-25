@@ -12,7 +12,7 @@ import (
 func TestDiscoverySelectionRotations(t *testing.T) {
 	// Synthetic fixed evaluations isolate selection from provider variance.
 	refs := []int{1, 13, 2, 14, 3, 16, 4, 17, 5, 18, 7, 20}
-	var baseline []int
+	var baseline, otherBaseline []int
 	for shift := range 12 {
 		for responseShift := range 12 {
 			var items []livingtopics.PreviewEvidence
@@ -56,11 +56,20 @@ func TestDiscoverySelectionRotations(t *testing.T) {
 				}
 				ids = append(ids, id)
 			}
+			var other []int
+			for _, f := range got.other {
+				id := f.References[0]
+				if slices.Contains(ids, id) || slices.Contains(other, id) || f.Quote != fmt.Sprintf("Funding example %02d", id) || f.Check == "" {
+					t.Fatal("invalid additional finding", f)
+				}
+				other = append(other, id)
+			}
 			if baseline == nil {
+				otherBaseline = other
 				baseline = ids
 				t.Log("fixed evaluations selected", ids)
 			}
-			if !slices.Equal(ids, baseline) || !slices.Contains(ids, 20) || slices.Contains(ids, 18) || slices.Contains(ids, 7) {
+			if len(other) != 4 || !slices.Equal(other, otherBaseline) || !slices.Equal(ids, baseline) || !slices.Contains(ids, 20) || slices.Contains(ids, 18) || slices.Contains(ids, 7) {
 				t.Fatal(shift, responseShift, ids)
 			}
 		}
@@ -74,7 +83,7 @@ func TestDiscoverySelectionDoesNotPad(t *testing.T) {
 	wrong.Source = 2
 	skip := livingtopics.Lead{Source: 3, Relevance: "irrelevant", Detail: "none", Kind: "other"}
 	result := selectDiscovery([]livingtopics.Lead{wrong, skip, lead}, items, []int{14, 8, 19}, make([]domain.TopicHit, 3))
-	if result.claims != 2 || result.validated != 1 || len(result.findings) != 1 || result.findings[0].References[0] != 14 {
+	if len(result.other) != 0 || result.claims != 2 || result.validated != 1 || len(result.findings) != 1 || result.findings[0].References[0] != 14 {
 		t.Fatal(result)
 	}
 }

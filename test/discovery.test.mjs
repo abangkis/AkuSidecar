@@ -46,7 +46,7 @@ test("conflicting dates remain separate with both references",()=>{
   assert.deepEqual(entries[1].conflicts,groups[0]);
 });
 
-test("local companions stay out of the AI request and retain separate citations", async t=>{
+function mockDocument(t) {
   const nodes = [];
   const previous = globalThis.document;
   t.after(()=>{
@@ -61,6 +61,42 @@ test("local companions stay out of the AI request and retain separate citations"
       return node;
     },
   };
+  return nodes;
+}
+
+test("funding overflow reuses one analysis and keeps sparse offers inspectable", async t=>{
+  const nodes=mockDocument(t);
+  const root=document.createElement("section");
+  const groups=[1,2,3,5,7,13,14,16,4,20,17,18].map(number=>[{
+    number, ref:{kind:"candidate",id:String(number)},source:"x",kind:"Possible offer",
+    title:number===4 ? "FounderEric mentions $305,000 for international founders" :
+      number===20 ? "Halle Hanna invites open source builders to DM" : "Startup funding program " + number,
+  }]);
+  const findings=groups.slice(0,10).map(([hit])=>({
+    text:hit.title, quote:hit.title, references:[hit.number], check:"Verify terms for " + hit.number,
+  }));
+  let calls=0;
+  const api=async (_, {body})=>{
+    calls++;
+    assert.equal(body.reviewed.length,12);
+    return {evaluated:12,findings:findings.slice(0,8),otherOpportunities:findings.slice(8)};
+  };
+  offerAnalysis(root,"mock",api,fundingQuery,groups,"Startup Funding Opportunities",new AbortController().signal);
+  const button=nodes.find(n=>n.textContent==="Analyze once");
+  await button.onclick();
+  const more=nodes.find(n=>n.tag==="details" && n.children[0].textContent==="Other opportunities worth investigating (2)");
+  assert.ok(more && !more.open);
+  assert.ok(nodes.some(n=>n.textContent==="12 evaluated · 8 main findings"));
+  assert.deepEqual(more.children.filter(n=>n.tag==="p").map(n=>n.children[0].textContent),["[4]","[20]"]);
+  assert.deepEqual(more.children.filter(n=>n.tag==="blockquote").map(n=>n.textContent),findings.slice(8).map(f=>f.quote));
+  assert.deepEqual(more.children.filter(n=>n.tag==="small").map(n=>n.textContent),findings.slice(8).map(f=>"Still to check · "+f.check));
+  assert.equal(more.ontoggle,undefined);
+  await button.onclick();
+  assert.equal(calls,1);
+});
+
+test("local companions stay out of the AI request and retain separate citations", async t=>{
+  const nodes=mockDocument(t);
   const root=document.createElement("section");
   const groups=fundingPair();
   let body;
@@ -74,6 +110,7 @@ test("local companions stay out of the AI request and retain separate citations"
   assert.ok(nodes.some(n=>n.textContent?.startsWith("1 possible lead to check")));
   await nodes.find(n=>n.textContent==="Analyze once").onclick();
   assert.ok(nodes.some(n=>n.textContent==="1 evaluated · 1 shown"));
+  assert.ok(!nodes.some(n=>n.tag==="summary" && n.textContent?.startsWith("Other opportunities")));
   assert.deepEqual(body.positions,[14]);
   assert.equal(body.reviewed.length,1);
   assert.doesNotMatch(JSON.stringify(body),/December 24/);

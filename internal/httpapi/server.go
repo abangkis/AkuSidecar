@@ -357,12 +357,12 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 		if err := readJSON(r, &analysis); err != nil {
 			return err
 		}
-		findings, err := s.engine.AnalyzeDiscovery(r.Context(), analysis)
+		result, err := s.engine.AnalyzeDiscovery(r.Context(), analysis)
 		if err != nil {
 			return badRequest("Analysis unavailable. Refresh your local evidence.")
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		return writeJSON(w, http.StatusOK, map[string]any{"findings": findings, "evaluated": len(analysis.Reviewed)})
+		return writeJSON(w, http.StatusOK, result)
 	case r.Method == http.MethodPost && p == "/api/living-topics/discover":
 		return s.discoverTopics(w, r)
 	case p == "/api/living-topics/investigation":

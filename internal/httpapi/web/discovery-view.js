@@ -134,29 +134,21 @@ export function offerAnalysis(results, provider, api, query, groups, question, s
     output.textContent = "Checking reviewed evidence…";
     try {
       const body = { query, reviewed, positions:selected.map(h=>h.number), question, provider, allowAnalysis:true };
-      const {findings, evaluated} = await api("/api/living-topics/discover/analysis",{method:"POST",body,signal});
+      const {findings, evaluated, otherOpportunities = []} = await api("/api/living-topics/discover/analysis",{method:"POST",body,signal});
       if (signal.aborted) return;
       output.textContent = findings.length ? "Tentative leads · verify each interpretation against the quoted post" :
         query.startupFunding ? "No citable lead. Look for a program announcement with eligibility, application details and a dated deadline." :
         "No citable lead. Add a post with a named source, a specific claim and a date, or broaden the filters.";
+      const hasMore = query.startupFunding && otherOpportunities.length > 0;
       if (evaluated === reviewed.length) {
-        output.prepend(element("p", evaluated + " evaluated · " + findings.length + " shown"));
+        output.prepend(element("p", evaluated + " evaluated · " + findings.length + (hasMore ? " main findings" : " shown")));
       }
-      for (const finding of findings) {
-        const line = element("p",finding.text + " ");
-        for (const n of finding.references) line.append(citation(n));
-        output.append(line);
-        if (finding.quote) output.append(element("blockquote",finding.quote));
-        if (finding.check) output.append(element("small","Still to check · " + finding.check));
-        for (const n of finding.references) {
-          const related = companions.get(n);
-          if (!related) continue;
-          const note = element("aside");
-          note.append(element("strong","Local context · not reviewed by AI"),
-            element("small"," Possibly the same offer as [" + n + "]. Verify before combining terms."));
-          for (const post of related) note.append(localSource(post));
-          output.append(note);
-        }
+      appendFindings(output, findings, companions);
+      if (hasMore) {
+        const more = element("details");
+        more.append(element("summary", "Other opportunities worth investigating (" + otherOpportunities.length + ")"));
+        appendFindings(more, otherOpportunities, companions);
+        output.append(more);
       }
     } catch {
       if (!signal.aborted) {
@@ -166,4 +158,23 @@ export function offerAnalysis(results, provider, api, query, groups, question, s
     }
   };
   results.append(box);
+}
+
+function appendFindings(target, findings, companions) {
+  for (const finding of findings) {
+    const line = element("p",finding.text + " ");
+    for (const n of finding.references) line.append(citation(n));
+    target.append(line);
+    if (finding.quote) target.append(element("blockquote",finding.quote));
+    if (finding.check) target.append(element("small","Still to check · " + finding.check));
+    for (const n of finding.references) {
+      const related = companions.get(n);
+      if (!related) continue;
+      const note = element("aside");
+      note.append(element("strong","Local context · not reviewed by AI"),
+        element("small"," Possibly the same offer as [" + n + "]. Verify before combining terms."));
+      for (const post of related) note.append(localSource(post));
+      target.append(note);
+    }
+  }
 }

@@ -28,8 +28,14 @@ type DiscoveryFinding struct {
 	References []int  `json:"references"`
 }
 
+type DiscoveryResult struct {
+	Findings           []DiscoveryFinding `json:"findings"`
+	OtherOpportunities []DiscoveryFinding `json:"otherOpportunities,omitempty"`
+	Evaluated          int                `json:"evaluated"`
+}
+
 // No durable topic, model input history or full Memory text is needed for a preview.
-func (e *Engine) AnalyzeDiscovery(ctx context.Context, in DiscoveryAnalysis) ([]DiscoveryFinding, error) {
+func (e *Engine) AnalyzeDiscovery(ctx context.Context, in DiscoveryAnalysis) (*DiscoveryResult, error) {
 	if !in.AllowAnalysis || e.topics == nil || e.provider == nil || in.Provider == "" || in.Provider != e.ProviderName() ||
 		len(in.Reviewed) == 0 || len(in.Reviewed) > 12 || len(in.Question) > 3000 || strings.TrimSpace(in.Question) == "" {
 		return nil, errors.New("review local sources and provider first")
@@ -106,7 +112,11 @@ func (e *Engine) AnalyzeDiscovery(ctx context.Context, in DiscoveryAnalysis) ([]
 	}
 	selected = selectDiscovery(answer.Evaluations, items, positions, in.Reviewed)
 	report(discoveryOutcome(selected.claims, selected.validated))
-	return selected.findings, nil
+	result := &DiscoveryResult{Findings: selected.findings, Evaluated: len(answer.Evaluations)}
+	if in.Query.StartupFunding {
+		result.OtherOpportunities = selected.other
+	}
+	return result, nil
 }
 
 func discoveryOutcome(claims, validated int) string {
