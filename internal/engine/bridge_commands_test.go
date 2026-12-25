@@ -250,6 +250,23 @@ func TestEngineBridgeCommandsCharacterizationObservation(t *testing.T) {
 	}
 }
 
+func TestNavigationErrorPageRemainsDistinctAcrossSources(t *testing.T) {
+	for _, source := range []domain.Source{domain.SourceInstagram, domain.SourceLinkedIn, domain.SourceX} {
+		t.Run(string(source), func(t *testing.T) {
+			f := newBridgeCommandFixture(t, source)
+			cmd := f.claim(t)
+			failure := domain.Failure{Code: "navigation_error_page", Stage: "navigation", Message: "Frame with ID 0 is showing error page"}
+			if _, err := f.e.FailCommand(t.Context(), cmd.ID, f.run.ID, failure); err != nil {
+				t.Fatal(err)
+			}
+			run, err := f.state.GetRun(t.Context(), f.run.ID)
+			if err != nil || run.Error == nil || run.Error.Code != failure.Code || run.Error.Stage != failure.Stage || run.Error.Retryable {
+				t.Fatalf("stored failure = %+v, err = %v", run.Error, err)
+			}
+		})
+	}
+}
+
 func TestEngineBridgeCommandsCharacterizationFailure(t *testing.T) {
 	for _, mode := range []string{"defaults", "explicit", "queued-rejected", "store-error"} {
 		t.Run(mode, func(t *testing.T) {
