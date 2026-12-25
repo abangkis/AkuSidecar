@@ -3,11 +3,17 @@ import { confirmSourceCaptureRecovery, renderSourceCapturePause } from "./source
 import { renderOperationalBanner } from "./operational-banner.js";
 
 export function createAutoUpdateUi({
+  clearNotice,
   $, api, formatDate, formatSchedulerMoment, formatTokenCount, humanize, renderNativeReaderNotice, renderSession, renderTimelineActions, setNoticeText, setView, showError, sourceLabel, startPolling, state
 }) {
   let restoringCodexUsage = false;
 
   function renderAutoUpdateStatus(status) {
+    if (status?.preparedBatches?.length && state.emptyBatchNotice) {
+      // Only remove the exact notice we rendered. Other features share this banner.
+      if ($("#provider-notice").firstChild === state.emptyBatchNotice) clearNotice();
+      state.emptyBatchNotice = null;
+    }
     const capturePause = status?.sourceCapturePause;
     renderSourceCapturePause({ panel: $("#x-capture-pause"), detail: $("#x-capture-pause-detail") }, capturePause);
     renderNativeReaderNotice(status);

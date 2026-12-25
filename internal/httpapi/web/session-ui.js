@@ -586,12 +586,15 @@ export function createSessionUi({
     if (!["completed", "partial"].includes(session.status)) return;
     const additions = session.itemCount ?? session.items?.length ?? 0;
     if (session.delivery === "prepared") {
+      if (!additions && state.bootstrap?.autoUpdate?.preparedBatches?.length) return;
       const notice = $("#provider-notice");
+      if (!additions && notice.classList.contains("notice-danger")) return;
       notice.className = "notice notice-complete";
       notice.setAttribute("role", "status");
       setNoticeText(notice, additions > 0
         ? `${session.trigger === "scheduler" ? "Auto Update" : "AkuBrowser"} prepared ${additions} item${additions === 1 ? "" : "s"}. Load it from the Timeline header or continue from the finish line when you are ready.`
-        : "Batch preparation completed without a new prepared batch. The diagnostic trace remains in Update Inbox.");
+        : "No new posts from this check. Details are available in Update Inbox.");
+      state.emptyBatchNotice = additions ? null : notice.firstChild;
       return;
     }
     if (additions > 0) {

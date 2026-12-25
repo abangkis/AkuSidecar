@@ -390,6 +390,7 @@ const {
   renderAutoUpdateStatus, autoUpdateModeLabel, autoUpdateModeDescription, syncAutoUpdateModeSettings, prepareBatchNow, openAutoUpdateSettings, handleAutoUpdateTimelineAction, resetAutoUpdateBudget, confirmXCaptureRecovery, confirmCodexUsageRestored
 } = createAutoUpdateUi({
   $: (...args) => $(...args),
+  clearNotice,
   api,
   formatDate,
   formatSchedulerMoment,
