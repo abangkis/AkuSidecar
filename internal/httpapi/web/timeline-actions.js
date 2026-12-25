@@ -16,13 +16,18 @@ export function createTimelineActions({
     primary.className = "timeline-primary-actions";
     if (link) primary.append(link);
     primary.append(buildTimelineReadLaterAction(entry));
+    const options = document.createElement("details");
+    options.className = "post-options";
+    const label = document.createElement("summary");
+    label.textContent = "Post options";
+    options.append(label);
     if (openInvestigation && state.timelineItems?.some(item => item.id === entry.id)) {
       const investigate = document.createElement("button");
       investigate.type = "button";
       investigate.className = "feedback-button";
       investigate.textContent = "Add to topic";
       investigate.onclick = () => openInvestigation(entry);
-      primary.append(investigate);
+      options.append(investigate);
       if (openDiscovery) {
         const explore = investigate.cloneNode(false);
         explore.textContent = "Investigate";
@@ -32,7 +37,11 @@ export function createTimelineActions({
     }
     const feedback = getTimelineFeedbackUI().build(entry);
     actions.append(primary, feedback);
-    if (entry.semanticEvent) actions.append(buildSemanticCorrectionActions(entry));
+    if (entry.semanticEvent) {
+      const target = entry.semanticEvent.unresolved || entry.semanticEvent.corrected ? actions : options;
+      target.append(buildSemanticCorrectionActions(entry));
+    }
+    if (options.children.length > 1) actions.append(options);
     return actions;
   }
 

@@ -1413,3 +1413,19 @@ h3 { letter-spacing: -0.02em; }
 .timeline-actions button { white-space: nowrap; min-height: 42px; padding: 8px 12px; font-size: .875rem; }
 .timeline-action-cluster { flex-shrink: 0; max-width: 100%; }
 .timeline-batch-marker:first-child { margin-top: 14px; }
+
+/* Keep source, saving and investigation together. */
+.result-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-start; gap:8px 14px; }
+.timeline-primary-actions { gap:6px 10px; flex:1 1 auto; }
+.result-actions .feedback-actions { align-items:center; gap:6px; }
+.result-actions :is(.feedback-button,.source-link,.event-correction-button,summary) { min-height:34px; font-size:.84rem; display:inline-flex; align-items:center; cursor:pointer; }
+.result-actions summary { color:var(--muted); padding:4px; }
+.result-actions summary::after { content:"⌄"; margin-left:6px; }
+.result-actions details[open] > summary::after { transform:rotate(180deg); }
+.post-options { max-width:100%; font-size:.84rem; }
+.result-actions :is(.post-options[open],.semantic-correction-actions) { flex-basis:100%; min-width:0; }
+.post-options[open] { border-top:1px solid var(--line); padding-top:8px; }
+.post-options[open] > summary { display:flex; width:fit-content; }
+.post-options .semantic-correction-actions { justify-content:flex-start; }
+.item-presentation-toolbar .ai-origin-neutral:not([aria-expanded="true"]) { border-color:transparent; background:none; color:var(--muted); }
+.result-actions button:hover:not(:disabled) { border-color:var(--accent); }

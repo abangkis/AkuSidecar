@@ -37,7 +37,7 @@ test("actual refresh preserves user's movement during network acquisition, with 
     requestAnimationFrame: () => assert.fail("no stale deferred callback"),
   };
   vm.createContext(context);
-  vm.runInContext(app.slice(app.indexOf("async function refreshTimeline(options"), app.indexOf("function orderTimelineForRevealedBatch")), context);
+  vm.runInContext(app.slice(app.indexOf("function pageSnapshot(page)"), app.indexOf("const refreshCoordinator = createTimelineRefreshCoordinator")) + app.slice(app.indexOf("async function refreshTimeline(options"), app.indexOf("function orderTimelineForRevealedBatch")), context);
   const update = context.refreshTimeline({ preserveScroll: true });
   window.scrollY = 1800; // Continued scrolling while the server responds.
   respond({ items: [], timelineBatches: [] }); await update;

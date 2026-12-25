@@ -39,6 +39,7 @@ function fixture({ request, realAPI = false } = {}) {
     invalidateLibraryStorage: () => events.push("invalidate"),
     showError: error => { errors.push(error); events.push("error"); },
     logInteractionTrace: (action, trace, phase, details) => events.push({ action, trace, phase, ...details }),
+    openInvestigation: null, openDiscovery: null,
     buildSourceLink: () => new Element("a"), buildTimelineReadLaterAction: () => new Element("read-later"),
     buildSemanticCorrectionActions: () => new Element("correction"),
   });
@@ -66,7 +67,7 @@ test("Timeline feedback initial DOM and calibration selection preserve toolbar c
       assert.equal(ui.actions.className, "result-actions");
       assert.equal(ui.actions.children[0].className, "timeline-primary-actions");
       assert.deepEqual(ui.actions.children[0].children.map(x => x.tagName), ["a", "read-later"]);
-      assert.equal(ui.actions.children[2].tagName, "correction");
+      assert.equal(ui.actions.children[2].children[1].tagName, "correction");
       assert.equal(ui.controls.className, "feedback-actions");
       for (const [direction, button] of [["more", ui.more], ["less", ui.less]]) {
         assert.equal(button.type, "button"); assert.equal(button.className, "feedback-button");

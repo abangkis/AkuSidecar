@@ -1639,6 +1639,8 @@ const REVOKE_SOURCE_ACCESS_TIMEOUT_MS = 5000;
 
 // Frontend feature: onboarding-ui.js#decideCalibration
 
+// Frontend feature: timeline-rendering.js#pageSnapshot
+// Frontend feature: timeline-rendering.js#readPage
 // Frontend feature: timeline-rendering.js#refreshTimeline
 
 // Frontend feature: timeline-rendering.js#orderTimelineForRevealedBatch
