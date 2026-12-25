@@ -309,8 +309,9 @@ export function createTimelineContext({
     else state.timelineContentContextCloseTimer = window.setTimeout(finish, duration);
     if (focusTrigger) {
       const trigger = timelineContentContextTrigger(activeID);
-      if (trigger && trigger.classList.contains("is-visible")) trigger.focus({ preventScroll: true });
-      else $("#timeline-heading")?.focus({ preventScroll: true });
+      const target = trigger?.classList.contains("is-visible") ? trigger : $("#timeline-heading");
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView?.({ block:"nearest", behavior:"instant" });
     }
   }
 

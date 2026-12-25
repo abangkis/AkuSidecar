@@ -86,3 +86,14 @@ test("anchor removal falls back to the next visible survivor, then current scrol
   renderWithReadingAnchor(() => { cards = []; }, document, viewport);
   assert.equal(calls[1].top, 900);
 });
+
+test("discovery and open topic rule drafts keep background changes staged", () => {
+  const {ui,ids,root} = fixture();
+  ids.discovery = {open:true};
+  assert.equal(ui.canApply(),false);
+  ids.discovery.open = false;
+  root.querySelector = selector => selector.includes(".local-feedback[open]") ? {} : null;
+  assert.equal(ui.canApply(),false);
+  root.querySelector = () => null;
+  assert.equal(ui.canApply(),true);
+});

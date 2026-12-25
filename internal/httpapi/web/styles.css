@@ -1492,3 +1492,12 @@ h3 { letter-spacing: -0.02em; }
 #discovery.from-post #discover-form > details { padding:6px; margin:0; font-size:.83rem; }
 #discovery.from-post #discover-status { margin-top:10px; overflow-wrap:anywhere; }
 #discovery.from-post #discover-results button { min-height:32px; }
+
+#timeline-panel :is(button,summary,a):focus-visible, #timeline-side-pane :focus-visible, #discovery :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+#result-items :is(.content-expander,.recapture-button,.source-link) { min-height:32px; }
+#result-items .source-link { display:inline-flex; align-items:center; }
+#result-items .content-expander { padding-block:6px; }
+.timeline-post-hidden button { min-height:36px; }
+@media(prefers-reduced-motion:reduce) {
+  #timeline-panel *, #discovery *, .timeline-content-context-drawer * { transition:none !important; animation:none !important; scroll-behavior:auto !important; }
+}

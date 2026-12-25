@@ -55,6 +55,7 @@ export function createTimelineRendering({
       for (const video of card.querySelectorAll("video")) video.pause();
     },
     afterReplace(card, restored) {
+      renderTimelineActions();
       if (restored && card.parentElement === $("#result-items")) observeTimelineItem(card, card.dataset.timelineId);
       syncTimelineContentContextTabs();
       scheduleTimelineContentContextPosition();
@@ -392,7 +393,7 @@ export function createTimelineRendering({
       if (latest) {
         showNotice(`Loaded ${batch?.itemCount || 0} item${batch?.itemCount === 1 ? "" : "s"} from the next prepared batch.`);
         requestAnimationFrame(() => {
-          $("#timeline-heading")?.scrollIntoView({ block: "start", behavior: "smooth" });
+          $("#timeline-heading")?.scrollIntoView({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" });
           $("#timeline-heading")?.focus({ preventScroll: true });
         });
       }
@@ -516,7 +517,7 @@ export function createTimelineRendering({
     } else {
       $("#timeline-meta").textContent = "No completed check yet.";
     }
-    state.inlineCount = items.length;
+    state.inlineIDs = items.map(item => item.id);
     renderTimelineActions();
     if (!items.length) {
       const empty = document.createElement("section");
@@ -613,12 +614,16 @@ export function createTimelineRendering({
     const primary = $("#timeline-runner-button");
     const preparedButton = $("#timeline-prepared-button");
     const finish = $("#done-button");
-    const count = state.inlineCount ?? 0;
-    $("#finish-line").classList.toggle("hidden", !count);
-    $("#finish-stats").textContent = [
+    const ids = state.inlineIDs ?? [];
+    const hidden = ids.filter(id => visibility.isHidden(id)).length;
+    const count = ids.length - hidden;
+    $("#finish-line").classList.toggle("hidden", !ids.length);
+    const stats = [
       count + (count === 1 ? " post shown" : " posts shown"),
+      hidden ? hidden + " hidden in this tab" : "",
       prepared ? prepared + (prepared === 1 ? " batch ready" : " batches ready") : "",
     ].filter(Boolean).join(" · ");
+    if ($("#finish-stats").textContent !== stats) $("#finish-stats").textContent = stats;
     preparedButton.textContent = "Load next batch (" + prepared + ")";
     preparedButton.classList.toggle("hidden", !prepared);
     finish.textContent = prepared ? "Continue below (" + prepared + ")" : "Check for updates";

@@ -973,9 +973,14 @@ $("#timeline-content-context-expand").addEventListener("click", () => {
   scheduleTimelineContentContextPosition();
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape" || !state.timelineContentContextDrawerOpen) return;
+  if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog:modal")) return;
+  if (state.timelineContentContextDrawerOpen) closeTimelineContentContextDrawer();
+  else if (!$("#timeline-side-pane").classList.contains("hidden")) closeTimelineSidePane();
+  else if ($(".runtime-details").open) {
+    $(".runtime-details").open = false;
+    $(".runtime-details summary").focus();
+  } else return;
   event.preventDefault();
-  closeTimelineContentContextDrawer();
 });
 $("#back-to-top").addEventListener("click", returnToTop);
 $("#media-viewer-zoom").addEventListener("click", () => snapMediaZoom(state.mediaZoomPreset === "fit" ? "zoom" : "fit"));

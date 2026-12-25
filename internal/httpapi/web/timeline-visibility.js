@@ -26,6 +26,7 @@ export function createTimelineVisibility({ beforeHide, afterReplace }) {
         afterReplace(card, true);
         const target = card.querySelector(".semantic-duplicate-toggle") || card.querySelector(".hide-timeline-post");
         target?.focus({ preventScroll: true });
+        target?.scrollIntoView?.({ block: "nearest", behavior: "instant" });
       });
       placeholder.append("Post hidden in this tab until reload.", undo);
       return placeholder;

@@ -19,7 +19,7 @@ export function createTimelineRefreshUi({ document, viewport, onApply, isVisible
         if (surfaces.some(surface => selection.getRangeAt(index).intersectsNode(surface))) return "Finish selecting text to apply updates.";
       }
     }
-    if (surfaces.some(surface => surface.querySelector(".event-suggestion-editor, .ai-feedback-options[open]"))) return "Finish editing to apply updates.";
+    if (surfaces.some(surface => surface.querySelector(".event-suggestion-editor, .ai-feedback-options[open], .local-feedback[open]"))) return "Finish editing to apply updates.";
     const active = document.activeElement;
     if (active && surfaces.some(surface => surface.contains(active)) && active.matches("button, select, summary, input, textarea, a[href], video")) {
       return "Finish interacting with the post to apply updates.";

@@ -506,11 +506,14 @@ test("Load next batch prepends the new card, leaves previous items and records o
   const previous=globalThis.requestAnimationFrame;
   t.after(()=>{globalThis.requestAnimationFrame=previous;});
   globalThis.requestAnimationFrame=h.viewport.requestAnimationFrame;
-  h.$("#timeline-heading").scrollIntoView=()=>{};
+  h.viewport.matchMedia=()=>({matches:true});
+  let scrollBehavior;
+  h.$("#timeline-heading").scrollIntoView=options=>{ scrollBehavior=options.behavior; };
   assert.equal(await h.ui.revealPreparedBatch("latest"),true);
   assert.deepEqual(h.cards().map(x=>x.dataset.timelineId),["post-1","old"]);
   h.cards()[0].getClientRects=()=>[1];
   while(frames.length) frames.shift()();
+  assert.equal(scrollBehavior,"instant");
   assert.equal(h.counts.notices,1);
   assert.deepEqual(samples.map(x=>[x.statusMs,x.revealMs,x.timelineMs,x.totalMs]), [[0,40,80,120]]);
   assert.deepEqual(samples.map(x=>[x.outcome,x.placement]),[["rendered","prepend"]]);
