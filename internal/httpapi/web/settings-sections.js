@@ -27,7 +27,7 @@ export function sectionChanged(base, draft, section) {
   return sectionFields[section].some(key => JSON.stringify(base[key]) !== JSON.stringify(draft[key]));
 }
 
-export function bindSettingsSections({ $, tracker, read, restore, loadStorage }) {
+export function bindSettingsSections({ $, tracker, read, restore, loadStorage, checkProviders }) {
   const buttons = [...document.querySelectorAll("[data-settings-nav]")];
   const status = $("#runtime-settings-status");
   const discard = $("#discard-runtime-settings");
@@ -61,6 +61,7 @@ export function bindSettingsSections({ $, tracker, read, restore, loadStorage })
 
   function select(key) {
     if (busy || !Object.hasOwn(sectionFields, key)) return;
+    const enteringAI = key === "ai" && active !== key;
     active = key;
     for (const button of buttons) {
       const selected = button.dataset.settingsNav === key;
@@ -77,6 +78,7 @@ export function bindSettingsSections({ $, tracker, read, restore, loadStorage })
     status.textContent = "";
     sync();
     if (key === "data") void loadStorage();
+    if (enteringAI) void checkProviders();
     $("#settings-panel").scrollIntoView({ block: "start", behavior: "instant" });
   }
 

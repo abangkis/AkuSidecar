@@ -141,7 +141,7 @@ export function createProviderSetupUi({
       state.providerReadinessCheckError = error.message;
       if ($("#onboarding-provider-dialog")?.open) {
         $("#onboarding-provider-error").textContent = error.message;
-      } else {
+      } else if (state.currentView === "settings" && state.settingsSections?.active === "ai") {
         $("#runtime-settings-status").textContent = error.message;
       }
       return false;

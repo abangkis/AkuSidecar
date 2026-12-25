@@ -841,7 +841,7 @@ for (const tab of document.querySelectorAll("#living-topic-detail-tabs [role=\"t
 $("#settings-view-button").addEventListener("click", () => {
   setView("settings");
   requestSourceSessionReadiness();
-  void refreshReasoningProviderReadiness();
+  if (state.currentView === "settings" && state.settingsSections?.active === "ai") void refreshReasoningProviderReadiness();
 });
 $("#inbox-refresh-button").addEventListener("click", loadInbox);
 $("#library-search-form").addEventListener("submit", submitLibrarySearch);
@@ -909,7 +909,7 @@ $("#onboarding-learning-panel").addEventListener("focusout", () => {
 state.settingsSections = bindSettingsSections({
   $, tracker: settingsDirty, read: () => readSettingsDraft(),
   restore: section => renderSettings(state.bootstrap.settings, section),
-  loadStorage: loadSettingsStorage,
+  loadStorage: loadSettingsStorage, checkProviders: refreshReasoningProviderReadiness,
 });
 const settingsForm = $("#runtime-settings-form");
 settingsForm.addEventListener("submit", saveSettings);
