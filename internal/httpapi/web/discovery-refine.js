@@ -13,6 +13,8 @@ export function refinePanel(results, groups, onChange) {
   label.prepend(strict);
   const rules = [];
   const apply = element("button","Update findings");
+  const undo = element("button","Undo refinement");
+  undo.disabled = true;
   for (const term of ["Indonesia","No equity","Applications open"]) {
     const chip = element("button",term);
     chip.onclick = () => { input.value = [input.value, term].filter(Boolean).join(", "); input.focus(); };
@@ -20,7 +22,12 @@ export function refinePanel(results, groups, onChange) {
   }
   box.append(element("h3","What matters most?"), history, controls, input, label,
     element("small","Priorities change order only. A mention does not prove eligibility or availability."), element("p"), apply);
+  box.append(undo);
+  let previous = groups.map(g=>g[0].number);
   const refresh = () => {
+    const anchor = input.getBoundingClientRect().top;
+    undo.disabled = !rules.length;
+    input.setCustomValidity("");
     history.replaceChildren();
     for (const rule of rules) {
       history.append(element("p",rule.text),element("small",(rule.strict ? "Require " : "Prioritize ") + rule.words.join(" · ")));
@@ -28,8 +35,15 @@ export function refinePanel(results, groups, onChange) {
     const ranked = rank(groups, rules);
     const shown = ranked.filter(r => !r.excluded);
     history.append(element("p",shown.length + " of " + groups.length + " results shown"));
-    onChange(shown.map(({group,reason}) => group.map(hit => ({...hit, priority:reason}))),rules.map(r=>({...r})));
+    onChange(shown.map(({group,reason},i) => {
+      const old = previous.indexOf(group[0].number);
+      const change = old < 0 ? "Restored" : old === i ? "" : "Moved from " + (old + 1) + " to " + (i + 1);
+      return group.map(hit => ({...hit, priority:[change,reason].filter(Boolean).join(" · ")}));
+    }),rules.map(r=>({...r})));
+    previous = shown.map(g=>g[0].number);
+    results.closest("dialog").scrollTop += input.getBoundingClientRect().top - anchor;
   };
+  undo.onclick = () => { rules.pop(); refresh(); };
   apply.onclick = () => {
     const rule = priority(input.value, strict.checked);
     if (!rule.words.length || rules.length >= 8) {

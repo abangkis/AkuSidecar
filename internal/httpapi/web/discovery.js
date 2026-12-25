@@ -66,7 +66,7 @@ export function createDiscovery({ $, state, api }) {
     status.textContent = "";
     update();
   }
-  question.oninput = ui("sources").oninput = ui("posts").oninput = invalidate;
+  question.oninput = ui("terms").oninput = ui("sources").oninput = ui("posts").oninput = invalidate;
   ui("end").onclick = () => dialog.close();
   function discard() {
     verify = null;
@@ -92,6 +92,12 @@ export function createDiscovery({ $, state, api }) {
     const allowed = sources();
     question.value = prompt;
     const body = localQuery(prompt, posts, allowed);
+    const terms = ui("terms").value.split(",").map(s=>s.trim()).filter(Boolean);
+    if (terms.length > 3 || terms.some(s=>s.split(/\s+/).length > 8)) {
+      status.textContent = "Use up to three searches with at most eight words each.";
+      return;
+    }
+    if (terms.length) body.queries = terms;
     if (!body.queries.length && !body.seeds.length) {
       status.textContent = "Add a subject to your question.";
       return;
@@ -122,13 +128,16 @@ export function createDiscovery({ $, state, api }) {
       };
       const summary = document.createElement("section"), evidence = document.createElement("section");
       results.append(summary);
+      const analysis = sessionGuard();
+      signal.addEventListener("abort", analysis.cancel, {once:true});
       const show = (rows, rules) => {
+        const revision = analysis.begin();
         summary.replaceChildren();
         evidence.replaceChildren();
         renderBrief(summary, rows);
         if (!rules.some(rule => rule.strict)) {
           const refined = [prompt, ...rules.map(r=>r.text)].join(" / ");
-          offerAnalysis(summary, state.bootstrap?.provider, api, body, hits, refined, signal);
+          offerAnalysis(summary, state.bootstrap?.provider, api, body, hits, refined, revision);
         }
         renderMatches(evidence, rows);
       };
