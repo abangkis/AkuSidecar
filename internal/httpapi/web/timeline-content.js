@@ -132,7 +132,8 @@ export function createTimelineContent({
     const signalSlot = document.createElement("span");
     signalSlot.className = "item-signal-slot";
     const ai = buildAIDetectionControls(entry);
-    signalSlot.append(buildSourceIcon(entry.source), ai.badge);
+    const platform = buildSourceIcon(entry.source);
+    signalSlot.append(ai.badge);
     const label = document.createElement("span");
     label.className = "presentation-label";
     const toggle = document.createElement("button");
@@ -140,11 +141,25 @@ export function createTimelineContent({
     toggle.className = "presentation-toggle";
     const brief = buildBrief(entry);
     const source = buildSourceCard(entry);
+    const byline = source.querySelector(":scope > header > div > strong");
+    const header = source.querySelector(":scope > header");
+    container.classList.add("reading-post");
     container.dataset.freshness = source.dataset.freshness;
     const actions = buildActions(entry);
     let layout = entry.evidence && state.bootstrap?.settings?.defaultPresentation !== "brief" ? "source" : "brief";
     const render = () => {
       const sourceActive = layout === "source" && Boolean(entry.evidence);
+      if (sourceActive) {
+        byline.append(platform);
+        header.append(explanation, presentationActions);
+        header.after(ai.details);
+        source.after(toolbar);
+      } else {
+        signalSlot.prepend(platform);
+        toolbar.append(presentationActions);
+        container.prepend(toolbar, ai.details, explanation, brief, source);
+      }
+      toolbar.classList.toggle("source-tools", sourceActive);
       source.classList.toggle("hidden", !sourceActive);
       brief.classList.toggle("hidden", sourceActive);
       label.textContent = sourceActive ? "Source layout" : "AI brief";

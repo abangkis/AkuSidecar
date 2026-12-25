@@ -1569,3 +1569,18 @@ body:has(#timeline-panel:not(.hidden)) {
   #timeline-panel #timeline-side-tabs { gap:0; }
   #timeline-panel #timeline-meta { font-size:.83rem; flex:1 1 180px; }
 }
+
+/* Author, source and time lead each expanded post. */
+#timeline-panel .reading-post {
+  & .source-layout-card > header { flex-wrap:wrap; align-items:center; }
+  & .source-layout-card > header > div:first-of-type { flex:1 1 140px; }
+  & .source-layout-card > header > .item-presentation-actions { display:flex; flex:none; gap:6px; }
+  & strong > .timeline-source-icon { display:inline-grid; vertical-align:middle; margin-left:8px; }
+  & .source-tools { display:flex; padding:4px 18px; border:0; gap:14px; }
+  & .source-tools .presentation-label { display:none; }
+  & .recommendation-why { padding:0; max-width:100%; overflow-wrap:anywhere; font-size:.94rem; }
+  & .recommendation-why summary { list-style:none; margin:0; padding:8px 4px; }
+  & .recommendation-why summary:hover { color:var(--accent); }
+  & .recommendation-why[open] { order:4; flex-basis:100%; }
+  & .source-social-context-above { padding:10px 22px 0; }
+}
