@@ -35,10 +35,10 @@ export function refinePanel(results, groups, onChange) {
     const ranked = rank(groups, rules);
     const shown = ranked.filter(r => !r.excluded);
     history.append(element("p",shown.length + " of " + groups.length + " results shown"));
-    onChange(shown.map(({group,reason},i) => {
+    onChange(shown.map(({group,reason,score},i) => {
       const old = previous.indexOf(group[0].number);
       const change = old < 0 ? "Restored" : old === i ? "" : "Moved from " + (old + 1) + " to " + (i + 1);
-      return group.map(hit => ({...hit, priority:[change,reason].filter(Boolean).join(" · ")}));
+      return group.map(hit => ({...hit, score, priority:[change,reason].filter(Boolean).join(" · ")}));
     }),rules.map(r=>({...r})));
     previous = shown.map(({ group }) => group[0].number);
     results.closest("dialog").scrollTop += input.getBoundingClientRect().top - anchor;

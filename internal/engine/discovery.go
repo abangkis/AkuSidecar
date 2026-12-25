@@ -17,6 +17,7 @@ type DiscoveryAnalysis struct {
 	Provider      string                `json:"provider"`
 	AllowAnalysis bool                  `json:"allowAnalysis"`
 	Reviewed      []domain.TopicHit     `json:"reviewed"`
+	Positions     []int                 `json:"positions,omitempty"`
 }
 
 type DiscoveryFinding struct {
@@ -33,16 +34,29 @@ func (e *Engine) AnalyzeDiscovery(ctx context.Context, in DiscoveryAnalysis) ([]
 	}
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
+	positions := in.Positions
+	if positions == nil {
+		// Older clients always reviewed the leading rows in order.
+		for i := range in.Reviewed {
+			positions = append(positions, i+1)
+		}
+	}
+	if len(positions) != len(in.Reviewed) {
+		return nil, errors.New("review evidence positions")
+	}
 	validate := func() ([]domain.MemoryItem, error) {
 		hits, err := e.Discover(ctx, in.Query)
 		if err != nil {
 			return nil, err
 		}
 		var items []domain.MemoryItem
-		for i, review := range in.Reviewed {
-			if i >= len(hits) || hits[i].Ref != review.Ref || hits[i].Title != review.Title || hits[i].Source != review.Source {
+		seen := make(map[int]bool)
+		for j, review := range in.Reviewed {
+			i := positions[j] - 1
+			if i < 0 || i >= len(hits) || seen[i] || hits[i].Ref != review.Ref || hits[i].Title != review.Title || hits[i].Source != review.Source {
 				return nil, errors.New("evidence changed")
 			}
+			seen[i] = true
 			items = append(items, domain.MemoryItem{ID: fmt.Sprint(i + 1), Title: hits[i].Title, Source: hits[i].Source})
 		}
 		return items, nil
@@ -89,7 +103,7 @@ func (e *Engine) AnalyzeDiscovery(ctx context.Context, in DiscoveryAnalysis) ([]
 		for i, item := range items {
 			for _, id := range claim.EvidenceIDs {
 				if id == item.ID {
-					finding.References = append(finding.References, i+1)
+					finding.References = append(finding.References, positions[i])
 					break
 				}
 			}

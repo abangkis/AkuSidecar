@@ -1,5 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { selectEvidence } from "../internal/httpapi/web/discovery-view.js";
+test("review balances visible sources and preserves seeds, priorities and original references", () => {
+  const groups = Array.from({length:24},(_,i)=>[{
+    number:i+1, ref:{id:String(i),kind:i<12?"timeline":"candidate"},
+    source:"x",score:0,kind:"Possible offer"
+  }]);
+  const q = {seeds:[],startupFunding:true};
+  const selected = selectEvidence(groups,q);
+  assert.equal(selected.length,12);
+  assert.equal(selected.filter(h=>h.ref.kind==="candidate").length,6);
+  groups[22][0].score=2;
+  groups[23][0].kind="Background";
+  groups[12].push({...groups[12][0],number:25});
+  q.seeds=[{id:"10"}];
+  const refined = selectEvidence(groups,q);
+  assert.deepEqual(refined.slice(0,2).map(h=>h.number),[11,23]);
+  assert.ok(refined.every(h=>h.number!==24&&h.number!==25));
+  assert.deepEqual(selectEvidence(groups.slice(21),q).map(h=>h.number),[23,22,24]);
+  assert.deepEqual(selectEvidence([],q),[]);
+});
 import { sessionGuard, startQuestion } from "../internal/httpapi/web/discovery.js";
 test("closing and changing scope invalidate all previous work", async () => {
   const guard = sessionGuard();

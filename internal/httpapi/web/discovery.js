@@ -165,10 +165,8 @@ export function createDiscovery({ $, state, api, onAdded }) {
         summary.replaceChildren();
         evidence.replaceChildren();
         renderBrief(summary, rows);
-        if (!rules.some(rule => rule.strict)) {
-          const refined = [prompt, ...rules.map(r=>r.text)].join(" / ");
-          offerAnalysis(summary, state.bootstrap?.provider, api, body, hits, refined, revision);
-        }
+        const refined = [prompt, ...rules.map(r=>r.text)].join(" / ");
+        offerAnalysis(summary, state.bootstrap?.provider, api, body, rows, refined, revision);
         renderMatches(evidence, rows);
         follow.replaceChildren();
         reviewFollow(follow,{question:prompt,groups:rows,rules,api,signal:revision,confirm});

@@ -20,19 +20,37 @@ func TestDiscoveryCitations(t *testing.T) {
 	if _, err := s.CreateMemoryRecallStub(ctx, livingTopicMemoryInput("Preview one")); err != nil {
 		t.Fatal(err)
 	}
+	second := livingTopicMemoryInput("Preview two")
+	second.Identity.CanonicalEvidenceKey = "x:second"
+	second.Identity.CanonicalPlatformID = "2"
+	second.Identity.CanonicalPermalink = "https://x.com/example/status/2"
+	second.Identity.ContentFingerprint = "second"
+	if _, err := s.CreateMemoryRecallStub(ctx, second); err != nil {
+		t.Fatal(err)
+	}
 	q := domain.DiscoveryQuery{Sources: []string{"memory"}, Queries: []string{"preview"}}
 	hits, err := e.Discover(ctx, q)
-	if err != nil || len(hits) != 1 {
+	if err != nil || len(hits) != 2 {
 		t.Fatal(hits, err)
 	}
-	in := DiscoveryAnalysis{Question: "What changed?", Query: q, Reviewed: hits, Provider: e.ProviderName()}
+	in := DiscoveryAnalysis{Question: "What changed?", Query: q, Reviewed: hits[1:], Positions: []int{2}, Provider: e.ProviderName()}
 	if _, err = e.AnalyzeDiscovery(ctx, in); err == nil || f.calls != 0 {
 		t.Fatal("consent")
 	}
 	in.AllowAnalysis = true
+	for _, bad := range [][]int{{1}, {0}, {3}, {2, 2}} {
+		attempt := in
+		attempt.Positions = bad
+		if len(bad) == 2 {
+			attempt.Reviewed = []domain.TopicHit{hits[1], hits[1]}
+		}
+		if _, err = e.AnalyzeDiscovery(ctx, attempt); err == nil || f.calls != 0 {
+			t.Fatal("invalid selection", bad)
+		}
+	}
 	logs.Reset()
 	out, err := e.AnalyzeDiscovery(ctx, in)
-	if err != nil || len(out) == 0 || out[0].References[0] != 1 {
+	if err != nil || len(out) == 0 || out[0].References[0] != 2 {
 		t.Fatal(out, err)
 	}
 	for _, want := range []string{"findings_ready", `"reviewed":1`, `"findings":1`, `"validated":1`} {
@@ -40,7 +58,7 @@ func TestDiscoveryCitations(t *testing.T) {
 			t.Fatal(logs.String())
 		}
 	}
-	for _, private := range []string{in.Question, hits[0].Title, out[0].Text} {
+	for _, private := range []string{in.Question, hits[1].Title, out[0].Text} {
 		if strings.Contains(logs.String(), private) {
 			t.Fatal("private text in diagnostic")
 		}
