@@ -6,16 +6,25 @@ import (
 	"log"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/livingtopics"
 )
+
+type previewResolver struct{ fakeLivingTopicResolver }
+
+func (f *previewResolver) Investigate(_ context.Context, _ string, items []livingtopics.PreviewEvidence, _ string) (livingtopics.Investigation, domain.ModelUsage, time.Duration, error) {
+	f.calls++
+	return livingtopics.Investigation{Findings: []livingtopics.Lead{{Text: "A possible lead", Quote: items[0].Title, Source: 1, Check: "Confirm timing"}}}, domain.ModelUsage{}, time.Millisecond, nil
+}
 
 func TestDiscoveryCitations(t *testing.T) {
 	ctx := context.Background()
 	e, s := testEngine(t)
 	var logs bytes.Buffer
 	e.logger = log.New(&logs, "", 0)
-	f := &fakeLivingTopicResolver{}
+	f := &previewResolver{}
 	e.SetLivingTopicsResolver(f)
 	if _, err := s.CreateMemoryRecallStub(ctx, livingTopicMemoryInput("Preview one")); err != nil {
 		t.Fatal(err)
@@ -50,7 +59,7 @@ func TestDiscoveryCitations(t *testing.T) {
 	}
 	logs.Reset()
 	out, err := e.AnalyzeDiscovery(ctx, in)
-	if err != nil || len(out) == 0 || out[0].References[0] != 2 {
+	if err != nil || len(out) == 0 || out[0].References[0] != 2 || out[0].Assessment != "Tentative" || out[0].Quote != hits[1].Title || out[0].Check == "" {
 		t.Fatal(out, err)
 	}
 	for _, want := range []string{"findings_ready", `"reviewed":1`, `"findings":1`, `"validated":1`} {
@@ -74,19 +83,12 @@ func TestDiscoveryCitations(t *testing.T) {
 
 func TestDiscoveryOutcome(t *testing.T) {
 	for _, tc := range []struct {
-		status           string
-		unsupported      bool
 		claims, findings int
 		want             string
 	}{
-		{"insufficient_evidence", false, 0, 0, "insufficient_evidence"},
-		{"insufficient_evidence", true, 0, 0, "unsupported_central_claim"},
-		{"ready", false, 1, 0, "invalid_citation"},
-		{"ready", false, 2, 1, "partial_citations"},
-		{"ready", false, 0, 0, "no_claims"},
+		{0, 0, "insufficient_evidence"}, {1, 0, "invalid_citation"}, {2, 1, "partial_citations"}, {1, 1, "findings_ready"},
 	} {
-		result := domain.LivingTopicSnapshotResult{Status: tc.status, UnsupportedCentral: tc.unsupported, Claims: make([]domain.LivingTopicClaim, tc.claims)}
-		if got := discoveryOutcome(result, tc.findings); got != tc.want {
+		if got := discoveryOutcome(tc.claims, tc.findings); got != tc.want {
 			t.Errorf("got %s want %s", got, tc.want)
 		}
 	}

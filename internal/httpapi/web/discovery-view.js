@@ -107,11 +107,15 @@ export function offerAnalysis(results, provider, api, query, groups, question, s
       const body = { query, reviewed, positions:selected.map(h=>h.number), question, provider, allowAnalysis:true };
       const {findings} = await api("/api/living-topics/discover/analysis",{method:"POST",body,signal});
       if (signal.aborted) return;
-      output.textContent = findings.length ? "AI interpretation · verify against posts" : "Insufficient evidence for a supported answer.";
+      output.textContent = findings.length ? "Tentative leads · verify each interpretation against the quoted post" :
+        query.startupFunding ? "No citable lead. Look for a program announcement with eligibility, application details and a dated deadline." :
+        "No citable lead. Add a post with a named source, a specific claim and a date, or broaden the filters.";
       for (const finding of findings) {
-        const line = element("p",finding.assessment + " · " + finding.text + " ");
+        const line = element("p",finding.text + " ");
         for (const n of finding.references) line.append(citation(n));
         output.append(line);
+        if (finding.quote) output.append(element("blockquote",finding.quote));
+        if (finding.check) output.append(element("small","Still to check · " + finding.check));
       }
     } catch {
       if (!signal.aborted) {

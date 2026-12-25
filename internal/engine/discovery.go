@@ -3,12 +3,12 @@ package engine
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/livingtopics"
 )
 
 type DiscoveryAnalysis struct {
@@ -21,6 +21,8 @@ type DiscoveryAnalysis struct {
 }
 
 type DiscoveryFinding struct {
+	Quote      string `json:"quote"`
+	Check      string `json:"check"`
 	Text       string `json:"text"`
 	Assessment string `json:"assessment"`
 	References []int  `json:"references"`
@@ -44,12 +46,12 @@ func (e *Engine) AnalyzeDiscovery(ctx context.Context, in DiscoveryAnalysis) ([]
 	if len(positions) != len(in.Reviewed) {
 		return nil, errors.New("review evidence positions")
 	}
-	validate := func() ([]domain.MemoryItem, error) {
+	validate := func() ([]livingtopics.PreviewEvidence, error) {
 		hits, err := e.Discover(ctx, in.Query)
 		if err != nil {
 			return nil, err
 		}
-		var items []domain.MemoryItem
+		var items []livingtopics.PreviewEvidence
 		seen := make(map[int]bool)
 		for j, review := range in.Reviewed {
 			i := positions[j] - 1
@@ -57,7 +59,7 @@ func (e *Engine) AnalyzeDiscovery(ctx context.Context, in DiscoveryAnalysis) ([]
 				return nil, errors.New("evidence changed")
 			}
 			seen[i] = true
-			items = append(items, domain.MemoryItem{ID: fmt.Sprint(i + 1), Title: hits[i].Title, Source: hits[i].Source})
+			items = append(items, livingtopics.PreviewEvidence{Title: hits[i].Title, Platform: hits[i].Source})
 		}
 		return items, nil
 	}
@@ -69,21 +71,20 @@ func (e *Engine) AnalyzeDiscovery(ctx context.Context, in DiscoveryAnalysis) ([]
 	if err != nil {
 		return nil, err
 	}
-	scope := domain.LivingTopic{Name: "Temporary investigation", Description: in.Question}
-	answer, usage, duration, err := e.topics.ResolveWithProfile(ctx, scope, items, nil, settings.ReasoningEvaluationProfile)
+	resolver, ok := e.topics.(livingtopics.Investigator)
+	if !ok {
+		return nil, errors.New("investigation unavailable")
+	}
+	answer, usage, duration, err := resolver.Investigate(ctx, in.Question, items, settings.ReasoningEvaluationProfile)
 	report := func(outcome string, findings int) {
 		operational.Report(e.logger, "living_topic_discovery", "analysis", outcome, operational.Fields{
-			"reviewed": len(items), "claims": max(answer.SubmittedClaims, len(answer.Claims)),
-			"validated": len(answer.Claims), "findings": findings,
+			"reviewed": len(items), "claims": len(answer.Findings),
+			"validated": findings, "findings": findings,
 		})
 	}
 	e.recordLivingTopicModelInvocation("living_topic_understanding", "preview", settings.ReasoningEvaluationProfile, usage, duration, err)
 	if err != nil {
 		switch {
-		case answer.InvalidCitation:
-			report("invalid_citation", 0)
-		case answer.UnsupportedCentral:
-			report("unsupported_central_claim", 0)
 		case errors.Is(err, context.DeadlineExceeded):
 			report("timeout", 0)
 		case errors.Is(err, context.Canceled):
@@ -98,37 +99,25 @@ func (e *Engine) AnalyzeDiscovery(ctx context.Context, in DiscoveryAnalysis) ([]
 		return nil, err
 	}
 	out := []DiscoveryFinding{}
-	for _, claim := range answer.Claims {
-		finding := DiscoveryFinding{Text: claim.Text, Assessment: claim.Assessment}
-		for i, item := range items {
-			for _, id := range claim.EvidenceIDs {
-				if id == item.ID {
-					finding.References = append(finding.References, positions[i])
-					break
-				}
-			}
+	for _, lead := range answer.Findings {
+		if !lead.CitedBy(items) {
+			continue
 		}
-		if len(finding.References) > 0 && len(finding.References) == len(claim.EvidenceIDs) {
-			out = append(out, finding)
-		}
+		out = append(out, DiscoveryFinding{Text: lead.Text, Quote: lead.Quote, Check: lead.Check, Assessment: "Tentative", References: []int{positions[lead.Source-1]}})
 	}
-	report(discoveryOutcome(answer, len(out)), len(out))
+	report(discoveryOutcome(len(answer.Findings), len(out)), len(out))
 	return out, nil
 }
 
-func discoveryOutcome(answer domain.LivingTopicSnapshotResult, findings int) string {
+func discoveryOutcome(claims, findings int) string {
 	switch {
-	case findings > 0 && findings < len(answer.Claims):
+	case findings > 0 && findings < claims:
 		return "partial_citations"
 	case findings > 0:
 		return "findings_ready"
-	case len(answer.Claims) > 0:
+	case claims > 0:
 		return "invalid_citation"
-	case answer.UnsupportedCentral:
-		return "unsupported_central_claim"
-	case answer.Status == "insufficient_evidence":
-		return "insufficient_evidence"
 	default:
-		return "no_claims"
+		return "insufficient_evidence"
 	}
 }

@@ -706,6 +706,22 @@ func TestCodexRejectsExternalSchemaBeforeStartingTurn(t *testing.T) {
 	}
 }
 
+func TestCodexLivingTopicInvestigation(t *testing.T) {
+	t.Setenv("AKU_FAKE_CODEX_APP_SERVER", "1")
+	t.Setenv("AKU_FAKE_CODEX_RESULT_JSON", `{"findings":[{"text":"An offer is mentioned.","check":"Confirm deadline.","quote":"Startup grant","source":1}]}`)
+	provider := newFakeCodexAppServer(t)
+	defer provider.Close()
+	resolver, err := livingtopics.NewStructuredResolver(filepathRoot(t), provider, provider.planning)
+	if err != nil {
+		t.Fatal(err)
+	}
+	evidence := []livingtopics.PreviewEvidence{{Title: "Startup grant for founders"}}
+	result, usage, _, err := resolver.Investigate(context.Background(), "Startup Funding Opportunities", evidence, "")
+	if err != nil || usage.Input == nil || len(result.Findings) != 1 || !result.Findings[0].CitedBy(evidence) {
+		t.Fatalf("preview contract failed: %v %+v", err, result)
+	}
+}
+
 func TestCodexLivingTopicSnapshotPreservesEvidenceAliasUniqueness(t *testing.T) {
 	const snapshot = `{
 		"status":"ready","overview":"Evidence-backed update.","coverageState":"focused",
