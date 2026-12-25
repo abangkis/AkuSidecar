@@ -106,6 +106,10 @@ func (e *Engine) RequestLivingTopicActivation(ctx context.Context, topicID, trig
 	return e.store.LivingTopicDetail(ctx, topicID)
 }
 
+func (e *Engine) Discover(ctx context.Context, q domain.DiscoveryQuery) ([]domain.TopicHit, error) {
+	return e.store.Discover(ctx, q)
+}
+
 func (e *Engine) SearchTopicEvidence(ctx context.Context, query string) ([]domain.TopicHit, error) {
 	return e.store.SearchTopicEvidence(ctx, query)
 }

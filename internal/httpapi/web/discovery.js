@@ -1,3 +1,5 @@
+import { localQuery } from "./discovery-model.js";
+
 export function startQuestion(text, posts) {
   const typed = text.trim();
   if (typed || !posts.length) return typed;
@@ -80,7 +82,25 @@ export function createDiscovery({ $, state, api }) {
     const signal = guard.begin();
     const allowed = sources();
     question.value = prompt;
-    status.textContent = "Temporary question · " + posts.length + " starting posts · " + allowed.length + " local sources";
+    const body = localQuery(prompt, posts, allowed);
+    if (!body.queries.length && !body.seeds.length) {
+      status.textContent = "Add a subject to your question.";
+      return;
+    }
+    results.replaceChildren();
+    status.textContent = "Searching local history…";
+    try {
+      const { hits } = await api("/api/living-topics/discover", { method:"POST", body, signal });
+      if (signal.aborted || !dialog.open) return;
+      status.textContent = hits.length + " local matches · " + body.queries.join(" / ");
+      for (const hit of hits) {
+        const card = document.createElement("article");
+        card.textContent = hit.ref.kind + " · " + hit.title;
+        results.append(card);
+      }
+    } catch {
+      if (!signal.aborted) status.textContent = "Search unavailable. Try again or narrow the sources.";
+    }
   };
   return { open };
 }

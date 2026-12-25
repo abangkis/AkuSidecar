@@ -11,6 +11,22 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/store"
 )
 
+func (s *Server) discoverTopics(w http.ResponseWriter, r *http.Request) error {
+	var query domain.DiscoveryQuery
+	if err := readJSON(r, &query); err != nil {
+		return err
+	}
+	hits, err := s.engine.Discover(r.Context(), query)
+	if errors.Is(err, store.ErrTopicSelection) {
+		return badRequest("Choose a source or up to 30 starting posts.")
+	}
+	if err != nil {
+		return errors.New("Local history is unavailable. Try again.")
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	return writeJSON(w, http.StatusOK, map[string]any{"hits": hits})
+}
+
 func (s *Server) topicInvestigation(w http.ResponseWriter, r *http.Request) error {
 	switch r.Method {
 	case http.MethodGet:

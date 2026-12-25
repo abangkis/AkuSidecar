@@ -6,11 +6,20 @@ type TopicEvidenceRef struct {
 	ID        string `json:"id"`
 	Candidate string `json:"candidate,omitempty"`
 }
+type DiscoveryQuery struct {
+	Queries []string           `json:"queries"`
+	Sources []string           `json:"sources"`
+	Seeds   []TopicEvidenceRef `json:"seeds"`
+}
+
 type TopicHit struct {
-	Ref    TopicEvidenceRef `json:"ref"`
-	Title  string           `json:"title"`
-	Author string           `json:"author"`
-	Source Source           `json:"source"`
+	URL         string           `json:"url,omitempty"`
+	PublishedAt *string          `json:"publishedAt,omitempty"`
+	Library     bool             `json:"library,omitempty"`
+	Ref         TopicEvidenceRef `json:"ref"`
+	Title       string           `json:"title"`
+	Author      string           `json:"author"`
+	Source      Source           `json:"source"`
 }
 type TopicInvestigation struct {
 	TopicID  string             `json:"topicId"`

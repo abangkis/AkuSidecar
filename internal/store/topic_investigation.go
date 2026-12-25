@@ -21,9 +21,34 @@ type investigationItem struct {
 // Search summaries, never raw observations or full copies. Each source has
 // its own limit so a busy feed cannot crowd out explicit Memory results.
 func (s *Store) SearchTopicEvidence(ctx context.Context, query string) ([]domain.TopicHit, error) {
-	terms := strings.Fields(strings.ToLower(query))
-	if len(terms) == 0 || len(terms) > 8 || utf8.RuneCountInString(query) > 200 {
+	return s.Discover(ctx, domain.DiscoveryQuery{Queries: []string{query}, Sources: []string{"timeline", "memory", "candidate"}})
+}
+
+// Discover merges searches before limiting each source. Explicit seeds are
+// rehydrated from the store, never accepted as client-provided post text.
+func (s *Store) Discover(ctx context.Context, q domain.DiscoveryQuery) ([]domain.TopicHit, error) {
+	if len(q.Queries) > 3 || len(q.Sources) > 3 || len(q.Seeds) > 30 || len(q.Seeds) == 0 && (len(q.Queries) == 0 || len(q.Sources) == 0) {
 		return nil, ErrTopicSelection
+	}
+	allowed := map[string]bool{}
+	for _, kind := range q.Sources {
+		if kind != "timeline" && kind != "candidate" && kind != "memory" {
+			return nil, ErrTopicSelection
+		}
+		allowed[kind] = true
+	}
+	for _, ref := range q.Seeds {
+		if ref.Kind != "timeline" {
+			return nil, ErrTopicSelection
+		}
+	}
+	var groups [][]string
+	for _, query := range q.Queries {
+		terms := strings.Fields(strings.ToLower(query))
+		if len(terms) == 0 || len(terms) > 8 || utf8.RuneCountInString(query) > 200 {
+			return nil, ErrTopicSelection
+		}
+		groups = append(groups, terms)
 	}
 	ads, err := s.timelineAdIDs(ctx)
 	if err != nil {
@@ -40,12 +65,21 @@ func (s *Store) SearchTopicEvidence(ctx context.Context, query string) ([]domain
  WHERE a.selected=0 AND r.status='completed' AND json_valid(a.item_json)
  AND NOT EXISTS(SELECT 1 FROM timeline_items t WHERE t.run_id=a.run_id AND t.evidence_key=a.evidence_key)`, text, "a.created_at DESC,a.run_id,a.evidence_key", nil},
 	}
-	refs := []domain.TopicEvidenceRef{}
+	refs := append([]domain.TopicEvidenceRef{}, q.Seeds...)
 	for _, src := range sources {
-		for _, term := range terms {
-			src.stmt += " AND instr(" + src.field + ",?)>0"
-			src.args = append(src.args, term)
+		if !allowed[src.kind] || len(groups) == 0 {
+			continue
 		}
+		var alternatives []string
+		for _, terms := range groups {
+			var predicates []string
+			for _, term := range terms {
+				predicates = append(predicates, "instr("+src.field+",?)>0")
+				src.args = append(src.args, term)
+			}
+			alternatives = append(alternatives, "("+strings.Join(predicates, " AND ")+")")
+		}
+		src.stmt += " AND (" + strings.Join(alternatives, " OR ") + ")"
 		rows, err := s.db.QueryContext(ctx, src.stmt+" ORDER BY "+src.order+" LIMIT 12", src.args...)
 		if err != nil {
 			return nil, err
@@ -72,7 +106,7 @@ func (s *Store) SearchTopicEvidence(ctx context.Context, query string) ([]domain
 		return nil, err
 	}
 	hits := []domain.TopicHit{}
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	for _, ref := range refs {
 		item, err := s.investigationEvidence(ctx, ref, ads)
 		if errors.Is(err, ErrTopicSelection) || errors.Is(err, sql.ErrNoRows) || errors.Is(err, errReviewExpired) || errors.Is(err, ErrMemoryNotFound) {
@@ -96,9 +130,11 @@ func (s *Store) SearchTopicEvidence(ctx context.Context, query string) ([]domain
 		if id == "" {
 			id = memoryIdentityDigest(key, item.normalized.Identity)
 		}
-		if !seen[id] {
+		if idx, ok := seen[id]; ok {
+			hits[idx].Library = hits[idx].Library || item.hit.Library
+		} else {
+			seen[id] = len(hits)
 			hits = append(hits, item.hit)
-			seen[id] = true
 		}
 	}
 	return hits, nil
@@ -118,6 +154,8 @@ func (s *Store) investigationEvidence(ctx context.Context, ref domain.TopicEvide
 			return result, err
 		}
 		result.hit.Title, result.hit.Source, result.hit.Author = m.Title, m.Source, m.Author
+		result.hit.URL, _ = domain.CanonicalSourceURL(m.Source, m.CanonicalPermalink)
+		result.hit.PublishedAt, result.hit.Library = m.PublishedAt, m.PermanentKeep
 		return result, nil
 	case "timeline":
 		var ok bool
@@ -167,6 +205,8 @@ func (s *Store) investigationEvidence(ctx context.Context, ref domain.TopicEvide
 	}
 	result.normalized = &n
 	result.hit.Title, result.hit.Source, result.hit.Author = input.Title, item.Source, input.Author
+	result.hit.URL, _ = domain.CanonicalSourceURL(item.Source, input.Identity.CanonicalPermalink)
+	result.hit.PublishedAt = input.PublishedAt
 	return result, nil
 }
 

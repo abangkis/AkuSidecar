@@ -9,6 +9,49 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+func TestDiscoveryStudy(t *testing.T) {
+	s := openTestStore(t)
+	ctx := context.Background()
+	var entry domain.TimelineItem
+	for i := 0; i < 5; i++ {
+		entry = createRoutineMemoryTimelineFixture(t, s, ctx, "completed", fmt.Sprintf("x:routine-memory:%d", 7100+i)).Item
+		if _, err := s.db.Exec("UPDATE timeline_items SET item_json=json_set(item_json,'$.whatChanged','Startup funding') WHERE id=?", entry.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 7; i++ {
+		key := fmt.Sprintf("x:%d", 8200+i)
+		_, err := s.db.ExecContext(ctx, `INSERT INTO candidate_assessments(run_id,evidence_key,source,assessment_json,item_json,base_score,preference_score,final_score,selected,created_at)
+ SELECT run_id,?,source,'{}',json_set(item_json,'$.whatChanged','Startup grants','$.sourceUrl',?,'$.evidenceKey',?),0,0,0,0,created_at FROM timeline_items WHERE id=?`, key, fmt.Sprintf("https://x.com/example/status/%d", 8200+i), key, entry.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	q := domain.DiscoveryQuery{Queries: []string{"startup funding", "grants"}, Sources: []string{"timeline", "candidate"}, Seeds: []domain.TopicEvidenceRef{{Kind: "timeline", ID: entry.ID}}}
+	hits, err := s.Discover(ctx, q)
+	if err != nil || len(hits) != 12 {
+		t.Fatalf("expected 5+7 with duplicate seed, got %d %v", len(hits), err)
+	}
+	for i, h := range hits {
+		if (h.Ref.Kind == "timeline") != (i < 5) {
+			t.Fatal(i, h.Ref)
+		}
+	}
+	q.Sources = []string{"candidate"}
+	if hits, err = s.Discover(ctx, q); err != nil || len(hits) != 8 {
+		t.Fatal(len(hits), err)
+	}
+	q.Sources = nil
+	if hits, err = s.Discover(ctx, q); err != nil || len(hits) != 1 {
+		t.Fatal(len(hits), err)
+	}
+	for _, table := range []string{"living_topics", "memory_items", "memory_retention_claims"} {
+		if storeFeatureCount(t, s, "SELECT count(*) FROM "+table) != 0 {
+			t.Fatal(table)
+		}
+	}
+}
+
 func TestTopicInvestigation(t *testing.T) {
 	ctx := context.Background()
 	s := openTestStore(t)

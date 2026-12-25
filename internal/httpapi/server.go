@@ -352,6 +352,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 		return s.createLivingTopic(w, r)
 	case r.Method == http.MethodPost && strings.HasPrefix(p, "/api/living-topic-moves/") && strings.HasSuffix(p, "/undo"):
 		return s.undoLivingTopicMove(w, r, p)
+	case r.Method == http.MethodPost && p == "/api/living-topics/discover":
+		return s.discoverTopics(w, r)
 	case p == "/api/living-topics/investigation":
 		return s.topicInvestigation(w, r)
 	case strings.HasPrefix(p, "/api/living-topics/"):
