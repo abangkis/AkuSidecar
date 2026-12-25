@@ -33,3 +33,9 @@ test("offers, roundups and funding news retain reasons, reposts and different de
   assert.equal(groups[0][0].reason,"Starting post");
   assert.equal(groups[1][0].reason,"grant");
 });
+
+import { uncertainties } from "../internal/httpapi/web/discovery-model.js";
+test("publication dates never imply deadlines and conflicts stay visible", () => {
+  assert.match(uncertainties([[{title:"Grant",publishedAt:"today"}]]),/No clear/);
+  assert.match(uncertainties([[{title:"Apply by May 1"}],[{title:"Deadline: May 5"}]]),/may 1.*may 5/);
+});

@@ -23,6 +23,10 @@ export function sessionGuard() {
 
 export function createDiscovery({ $, state, api }) {
   const guard = sessionGuard();
+  let verify;
+  window.addEventListener("focus", () => {
+    if (dialog.open && verify) void verify();
+  });
   const sources = () => Array.from(ui("sources").querySelectorAll("input:checked"), el => el.value);
   const dialog = $("#discovery");
   const ui = id => $("#discover-" + id);
@@ -55,6 +59,7 @@ export function createDiscovery({ $, state, api }) {
     question.focus();
   }
   function invalidate() {
+    verify = null;
     guard.cancel();
     results.replaceChildren();
     status.textContent = "";
@@ -63,6 +68,7 @@ export function createDiscovery({ $, state, api }) {
   question.oninput = ui("sources").oninput = ui("posts").oninput = invalidate;
   ui("end").onclick = () => dialog.close();
   function discard() {
+    verify = null;
     guard.cancel();
     selection.clear();
     ui("form").reset();
@@ -81,6 +87,7 @@ export function createDiscovery({ $, state, api }) {
     const prompt = startQuestion(question.value, posts);
     if (!prompt || ui("go").disabled) return;
     const signal = guard.begin();
+    verify = null;
     const allowed = sources();
     question.value = prompt;
     const body = localQuery(prompt, posts, allowed);
@@ -95,6 +102,23 @@ export function createDiscovery({ $, state, api }) {
       if (signal.aborted || !dialog.open) return;
       status.textContent = hits.length + " local matches · " + body.queries.join(" / ");
       const groups = groupMatches(hits, body);
+      let checking = false;
+      verify = async () => {
+        if (signal.aborted || checking) return;
+        checking = true;
+        try {
+          const next = await api("/api/living-topics/discover",{method:"POST",body,signal});
+          if (JSON.stringify(next.hits) === JSON.stringify(hits)) return;
+        } catch {
+          if (signal.aborted) return;
+        } finally {
+          checking = false;
+        }
+        if (!signal.aborted && dialog.open) {
+          invalidate();
+          status.textContent = "Evidence changed or became unavailable. Investigate again to refresh findings.";
+        }
+      };
       renderBrief(results, groups);
       offerAnalysis(results, state.bootstrap?.provider, api, body, hits, prompt, signal);
       renderMatches(results, groups);

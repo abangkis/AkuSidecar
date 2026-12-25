@@ -1,3 +1,5 @@
+import { uncertainties } from "./discovery-model.js";
+
 export function element(tag, text) {
   const node = document.createElement(tag);
   if (text) node.textContent = text;
@@ -54,6 +56,7 @@ export function renderBrief(results, groups) {
     brief.append(element("p", "No clear application invitation detected. Review the source wording."));
     for (const [hit] of groups.slice(0, 3)) brief.append(citation(hit.number));
   }
+  if (leads.length) brief.append(element("small", uncertainties(groups)));
   results.append(brief);
 }
 

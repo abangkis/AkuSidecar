@@ -39,3 +39,14 @@ export function groupMatches(hits, query) {
   });
   return [...groups.values()];
 }
+
+export function uncertainties(groups) {
+  const deadlines = new Set();
+  for (const [hit] of groups) {
+    for (const match of hit.title.matchAll(/(?:deadline|apply by|tenggat|batas akhir)\s*[:–-]?\s*([\w/-]+(?:\s+[\w/-]+)?)/gi)) {
+      deadlines.add(match[1].toLowerCase());
+    }
+  }
+  if (deadlines.size > 1) return "Different deadlines mentioned: " + [...deadlines].join(" · ") + ". Check the original programs and dates.";
+  return deadlines.size ? "Reported deadline: " + [...deadlines][0] + ". Verify the year and availability." : "No clear deadline detected. A post date is not an application deadline.";
+}
