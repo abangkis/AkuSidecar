@@ -1,3 +1,4 @@
+import { reviewFollow } from "./discovery-follow.js";
 import { refinePanel } from "./discovery-refine.js";
 import { localQuery, groupMatches } from "./discovery-model.js";
 import { renderMatches, renderBrief, offerAnalysis } from "./discovery-view.js";
@@ -127,7 +128,8 @@ export function createDiscovery({ $, state, api }) {
         }
       };
       const summary = document.createElement("section"), evidence = document.createElement("section");
-      results.append(summary);
+      const follow = document.createElement("section");
+      results.append(summary,follow);
       const analysis = sessionGuard();
       signal.addEventListener("abort", analysis.cancel, {once:true});
       const show = (rows, rules) => {
@@ -140,6 +142,8 @@ export function createDiscovery({ $, state, api }) {
           offerAnalysis(summary, state.bootstrap?.provider, api, body, hits, refined, revision);
         }
         renderMatches(evidence, rows);
+        follow.replaceChildren();
+        reviewFollow(follow,{question:prompt,groups:rows,rules,api,signal:revision});
       };
       if (groups.length) refinePanel(results, groups, show);
       results.append(evidence);
