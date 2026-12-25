@@ -1,9 +1,13 @@
 package httpapi
 
 import (
+	"errors"
 	"net/http"
+	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/engine"
 )
 
 func (s *Server) setNextRecommendation(w http.ResponseWriter, r *http.Request) error {
@@ -31,7 +35,21 @@ func (s *Server) settings(w http.ResponseWriter, r *http.Request) error {
 	return writeJSON(w, http.StatusOK, map[string]any{"provider": s.engine.ProviderName(), "settings": settings, "collectionRuntime": s.engine.CollectionRuntime(), "reasoningProviders": s.engine.ReasoningProviders(), "reasoningRuntime": s.engine.ReasoningRuntime(), "reasoningProcesses": s.engine.ReasoningProcesses(settings), "mediaProvenanceRuntime": s.engine.MediaProvenanceRuntime()})
 }
 
-func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) error {
+func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) (result error) {
+	start := time.Now()
+	var timing struct {
+		engine.SettingsSaveTiming
+		PreflightMS int64 `json:"preflightMs"`
+		TotalMS     int64 `json:"totalMs"`
+	}
+	outcome := "failed"
+	defer func() {
+		timing.TotalMS = time.Since(start).Milliseconds()
+		if result != nil && timing.Persisted {
+			outcome = "saved_with_error"
+		}
+		operational.Report(s.logger, "settings_save", "request", outcome, timing)
+	}()
 	ctx := r.Context()
 	var body struct {
 		Settings           domain.Settings `json:"settings"`
@@ -47,9 +65,17 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request) error {
 	if body.Settings.AIDetectionEnabled && body.Settings.AIDetectionPresentation == "hide" && current.AIDetectionPresentation != "hide" && body.ConfirmationPhrase != domain.AIHideConfirmationPhrase {
 		return badRequest("activating Hide requires the exact confirmation phrase")
 	}
-	settings, err := s.engine.SaveSettings(ctx, body.Settings)
-	if err != nil {
+	timing.PreflightMS = time.Since(start).Milliseconds()
+	settings, err := s.engine.SaveSettingsTimed(ctx, body.Settings, &timing.SettingsSaveTiming)
+	if err != nil && !errors.Is(err, engine.ErrSettingsRetention) {
+		if timing.Persisted {
+			return badRequest("Settings saved, but could not be read back. Reload before editing again.")
+		}
 		return badRequest(err.Error())
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"provider": s.engine.ProviderName(), "settings": settings, "collectionRuntime": s.engine.CollectionRuntime(), "reasoningProviders": s.engine.ReasoningProviders(), "reasoningRuntime": s.engine.ReasoningRuntime(), "reasoningProcesses": s.engine.ReasoningProcesses(settings), "mediaProvenanceRuntime": s.engine.MediaProvenanceRuntime()})
+	outcome = "saved"
+	if err != nil {
+		outcome = "retention_failed"
+	}
+	return writeJSON(w, http.StatusOK, map[string]any{"retentionFailed": err != nil, "provider": s.engine.ProviderName(), "settings": settings, "collectionRuntime": s.engine.CollectionRuntime(), "reasoningProviders": s.engine.ReasoningProviders(), "reasoningRuntime": s.engine.ReasoningRuntime(), "reasoningProcesses": s.engine.ReasoningProcesses(settings), "mediaProvenanceRuntime": s.engine.MediaProvenanceRuntime()})
 }

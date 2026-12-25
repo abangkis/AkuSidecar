@@ -5,14 +5,44 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/abangkis/AkuSidecar/internal/codexselection"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
 func (e *Engine) SaveSettings(ctx context.Context, value domain.Settings) (domain.Settings, error) {
+	return e.SaveSettingsTimed(ctx, value, &SettingsSaveTiming{})
+}
+
+// SettingsSaveTiming only contains phase durations and persistence state.
+type SettingsSaveTiming struct {
+	WaitMS       int64 `json:"waitMs"`
+	ValidateMS   int64 `json:"validateMs"`
+	WriteMS      int64 `json:"writeMs"`
+	ApplyMS      int64 `json:"applyMs"`
+	RetentionMS  int64 `json:"retentionMs"`
+	Persisted    bool  `json:"persisted"`
+	RetentionRan bool  `json:"retentionRan"`
+}
+
+// ErrSettingsRetention means preferences were committed but cleanup failed.
+var ErrSettingsRetention = errors.New("apply retention settings")
+
+// SaveSettingsTimed fills timing even on validation or storage failure.
+func (e *Engine) SaveSettingsTimed(ctx context.Context, value domain.Settings, timing *SettingsSaveTiming) (domain.Settings, error) {
+	start := time.Now()
 	e.operation.Lock()
 	defer e.operation.Unlock()
+	*timing = SettingsSaveTiming{WaitMS: time.Since(start).Milliseconds()}
+	start = time.Now()
+	phase := &timing.ValidateMS
+	defer func() { *phase = time.Since(start).Milliseconds() }()
+	next := func(ms *int64) {
+		*phase = time.Since(start).Milliseconds()
+		phase = ms
+		start = time.Now()
+	}
 	value.Normalize()
 	if err := e.validateDevelopmentSelection(value); err != nil {
 		return domain.Settings{}, err
@@ -98,9 +128,12 @@ func (e *Engine) SaveSettings(ctx context.Context, value domain.Settings) (domai
 	} else if err := e.validateReasoningProfiles(value); err != nil {
 		return domain.Settings{}, err
 	}
+	next(&timing.WriteMS)
 	if err := e.store.SaveSettings(ctx, value); err != nil {
 		return domain.Settings{}, err
 	}
+	timing.Persisted = true
+	next(&timing.ApplyMS)
 	if e.collectionRuntime != nil {
 		e.collectionRuntime.Request(value.CollectionMode)
 	}
@@ -118,9 +151,15 @@ func (e *Engine) SaveSettings(ctx context.Context, value domain.Settings) (domai
 	if err != nil {
 		return domain.Settings{}, err
 	}
-	if _, err := e.store.EnforceRetention(ctx, saved); err != nil {
-		return domain.Settings{}, fmt.Errorf("apply retention settings: %w", err)
+	defer e.scheduler.notify()
+	// Session finalization still performs routine maintenance. Ordinary preferences
+	// must not trigger a database-wide integrity scan and cleanup.
+	if current.KnowledgeRetentionDays != saved.KnowledgeRetentionDays || current.KnowledgeStorageLimitMB != saved.KnowledgeStorageLimitMB {
+		next(&timing.RetentionMS)
+		timing.RetentionRan = true
+		if _, err := e.store.EnforceRetention(ctx, saved); err != nil {
+			return saved, fmt.Errorf("%w: %w", ErrSettingsRetention, err)
+		}
 	}
-	e.scheduler.notify()
 	return saved, nil
 }

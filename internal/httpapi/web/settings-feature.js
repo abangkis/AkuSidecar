@@ -5,9 +5,31 @@ import { renderExecutableSelection, readExecutableSelection } from "./reasoning-
 import { codexModelLabel, createCodexModelControls } from "./codex-model-controls.js";
 import { sourceAccessReadinessState } from "./onboarding-source-readiness.js";
 
+const readingFields = new Set([
+  "streamWidth", "singleImageFit", "postFreshnessStyle", "timelineBatchGapPx",
+  "timelineBoundaryReturnMs", "timelineBoundaryCueMode", "contentContextUpScrollMode",
+]);
+const timelineFields = [
+  "timelineCapacity", "defaultPresentation", "semanticEventMode", "aiDetectionEnabled",
+  "aiDetectionPresentation", "knowledgeRetentionDays", "knowledgeStorageLimitMb",
+  "activeSources", "resurfaceMode", "resurfaceCooldownDays", "autoplay",
+];
+
+export function settingsRefreshPlan(before, after) {
+  const keys = Object.keys({ ...before, ...after });
+  const changed = keys.filter(key => JSON.stringify(before[key]) !== JSON.stringify(after[key]));
+  return {
+    readingOnly: changed.every(key => readingFields.has(key)),
+    timeline: timelineFields.some(key => changed.includes(key)),
+    schedule: changed.some(key => /^(autoUpdate|preparedBatch|nextBatchBehavior)/.test(key)),
+  };
+}
+
 export function createSettingsFeature({
   $, DEFAULT_SEMANTIC_EVENT_MERGE_THRESHOLD, DEFAULT_TIMELINE_BATCH_GAP_PX, DEFAULT_TIMELINE_BOUNDARY_RETURN_MS, LOAD_PROFILE_PRESETS, RELEASE_REASONING_DEFAULTS, api, applyPostFreshnessStyle, applySingleImageFit, applyStreamWidth, applyTimelineBatchGap, applyTimelineBoundaryReturnDuration, bridgeSourceReadiness, openResetDialog, openSettingsProviderDialog, refreshTimeline, releaseBackToTopBoundary, renderActiveReasoningProvider, renderAutoUpdateStatus, renderCollectionRuntime, getSettingsDirty, shouldShowOnboardingLearning, showError, sourceDescriptors, state, syncAutoUpdateModeSettings, syncOnboardingLearning
 }) {
+  let saving = false;
+
   function renderSettings(settings) {
     if (!settings) return;
     renderRecommendationSwitch({ $, state, api, showError });
@@ -65,22 +87,25 @@ export function createSettingsFeature({
     for (const input of document.querySelectorAll("#settings-source-options input[type='checkbox']")) {
       input.checked = settings.activeSources?.includes(input.value) ?? false;
     }
-    applyStreamWidth(settings.streamWidth || "social");
-    applySingleImageFit(settings.singleImageFit || "cover");
-    applyPostFreshnessStyle(settings.postFreshnessStyle || "header_shade");
-    applyTimelineBatchGap(settings.timelineBatchGapPx || DEFAULT_TIMELINE_BATCH_GAP_PX);
-    applyTimelineBoundaryReturnDuration(settings.timelineBoundaryReturnMs || DEFAULT_TIMELINE_BOUNDARY_RETURN_MS);
-    if (settings.timelineBoundaryCueMode === "static") releaseBackToTopBoundary();
+    applyReadingSettings(settings);
     syncLoadProfileSettings(false);
     syncSemanticEventSettings();
     syncAIDetectionSettings();
     renderAutoUpdateStatus(state.bootstrap?.autoUpdate);
     const now = new Date();
     const since = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-    const until = new Date();
     $("#diagnostics-since").value = since.toISOString().slice(0, 16);
-    $("#diagnostics-until").value = until.toISOString().slice(0, 16);
+    $("#diagnostics-until").value = now.toISOString().slice(0, 16);
     getSettingsDirty().setBaseline(readSettingsDraft(settings));
+  }
+
+  function applyReadingSettings(settings) {
+    applyStreamWidth(settings.streamWidth || "social");
+    applySingleImageFit(settings.singleImageFit || "cover");
+    applyPostFreshnessStyle(settings.postFreshnessStyle || "header_shade");
+    applyTimelineBatchGap(settings.timelineBatchGapPx || DEFAULT_TIMELINE_BATCH_GAP_PX);
+    applyTimelineBoundaryReturnDuration(settings.timelineBoundaryReturnMs || DEFAULT_TIMELINE_BOUNDARY_RETURN_MS);
+    if (settings.timelineBoundaryCueMode === "static") releaseBackToTopBoundary();
   }
 
   function syncReasoningProviderSelection() {
@@ -295,8 +320,8 @@ export function createSettingsFeature({
     const save = $("#save-runtime-settings");
     if (!indicator || !save) return;
     indicator.classList.toggle("hidden", !dirty);
-    save.disabled = !dirty;
-    save.setAttribute("aria-disabled", String(!dirty));
+    save.disabled = saving || !dirty;
+    save.setAttribute("aria-disabled", String(save.disabled));
   }
 
   async function saveSettings(event) {
@@ -324,29 +349,71 @@ export function createSettingsFeature({
   }
 
   async function persistSettings(settings, confirmationPhrase = "") {
+    if (saving) return null;
     const status = $("#runtime-settings-status");
-    const saveButton = $("#save-runtime-settings");
+    const previous = state.bootstrap.settings;
+    const draft = readSettingsDraft(previous);
+    const started = performance.now();
+    let saved, warning = "", received, applied, plan;
+    let outcome = "failed";
+    saving = true;
     status.textContent = "Saving…";
-    if (saveButton) saveButton.disabled = true;
+    renderSettingsDirtyState(true);
     try {
-      const previousProvider = state.bootstrap.settings?.reasoningProvider || state.bootstrap.provider;
       const response = await api("/api/settings", { method: "PUT", body: { settings, confirmationPhrase } });
+      received = performance.now();
+      saved = response.settings;
+      if (response.retentionFailed) warning = "Storage cleanup failed. Check Diagnostics.";
+      plan = settingsRefreshPlan(previous, saved);
+      const edited = JSON.stringify(readSettingsDraft(previous)) !== JSON.stringify(draft);
       state.bootstrap.collectionRuntime = response.collectionRuntime ?? state.bootstrap.collectionRuntime;
       applyReasoningRuntimeResponse(state.bootstrap, response);
-      renderActiveReasoningProvider();
-      renderSettings(response.settings);
-      syncOnboardingLearning(shouldShowOnboardingLearning(state.session));
-      status.textContent = response.settings.reasoningProvider !== previousProvider
-        ? "Saved · the selected reasoning provider is now active."
-        : `Saved · ${response.settings.maxScrolls} scrolls · ${response.settings.maxItemsPerSource} items/source`;
-      await refreshTimeline();
-      return response.settings;
+      if (plan.readingOnly || edited) {
+        // Keep newer edits dirty while acknowledging only the submitted draft.
+        if (!edited) applyReadingSettings(saved);
+        getSettingsDirty().setBaseline(draft);
+        getSettingsDirty().refresh();
+      } else {
+        renderActiveReasoningProvider();
+        renderSettings(saved);
+        syncOnboardingLearning(shouldShowOnboardingLearning(state.session));
+      }
+      status.textContent = warning ? "Saved · " + warning : previous.reasoningProvider !== saved.reasoningProvider
+        ? "Saved · the selected reasoning provider is now active." : "Saved";
+      outcome = warning ? "retention_failed" : "saved";
+      applied = performance.now();
+      if (plan.timeline) {
+        if (await refreshTimeline({ preserveScroll: true }) === false) {
+          outcome = "refresh_failed";
+          status.textContent += " · Timeline refresh failed. Reload to retry.";
+        }
+      }
+      // A Timeline page carries the queue, but not the full scheduler policy.
+      if (plan.schedule) {
+        const { autoUpdate } = await api("/api/auto-update/status");
+        state.bootstrap.autoUpdate = autoUpdate;
+        renderAutoUpdateStatus(autoUpdate);
+      }
+      return saved;
     } catch (error) {
-      status.textContent = error.message;
+      if (saved) outcome = "refresh_failed";
+      status.textContent = saved ? ["Saved", warning, "View update failed. Reload to retry."].filter(Boolean).join(" · ") : error.message;
       showError(error);
-      return null;
+      return saved ?? null;
     } finally {
+      saving = false;
       renderSettingsDirtyState(getSettingsDirty().isDirty());
+      const end = performance.now();
+      performance.clearMeasures("settings.save");
+      performance.measure("settings.save", {
+        start: started, end,
+        detail: {
+          outcome, requestMs: (received ?? end) - started,
+          applyMs: received == null ? 0 : (applied ?? end) - received,
+          refreshMs: applied == null ? 0 : end - applied,
+          timeline: plan?.timeline ?? false,
+        },
+      });
     }
   }
 

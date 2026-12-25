@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
+import { settingsRefreshPlan } from "../internal/httpapi/web/settings-feature.js";
 import { readFrontendAppSource, frontendFunction } from "./fixtures/frontend-source.mjs";
 import { buildTimelineReadLaterPath, timelineReadLaterConfirmation } from "../internal/httpapi/web/timeline-memory-state.js";
 import { applyReasoningRuntimeResponse } from "../internal/httpapi/web/reasoning-runtime-state.js";
@@ -46,9 +47,9 @@ test("Settings admission retains empty-source rejection and explicit AI Hide con
 });
 test("Settings persistence retains API/runtime/render/refresh ordering and failure output",async t=>{
   for(const failure of [false,true])await t.test(String(failure),async()=>{
-    const events=[],elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};const current={reasoningProvider:'old'},saved={reasoningProvider:'new',maxScrolls:2,maxItemsPerSource:5};const state={bootstrap:{settings:current}};
-    const context=vm.createContext({state,$,api:async(path,options)=>{events.push('request');assert.equal(path,'/api/settings');assert.equal(options.body.confirmationPhrase,'EXACT');if(failure)throw Error('offline');return{settings:saved,provider:'new'};},applyReasoningRuntimeResponse:(...args)=>{events.push('runtime');applyReasoningRuntimeResponse(...args);},renderActiveReasoningProvider:()=>events.push('provider'),renderSettings:()=>events.push('settings'),syncOnboardingLearning:()=>events.push('learning'),shouldShowOnboardingLearning:()=>false,refreshTimeline:async()=>events.push('timeline'),settingsDirty:{isDirty:()=>true},renderSettingsDirtyState:()=>events.push('dirty'),showError:()=>events.push('error')});
-    vm.runInContext(fn('persistSettings','function renderReasoningProviderControl('),context);const result=await context.persistSettings(saved,'EXACT');assert.deepEqual(events,failure?['request','error','dirty']:['request','runtime','provider','settings','learning','timeline','dirty']);assert.equal(result,failure?null:saved);
+    const events=[],elements=new Map(),$=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};const current={reasoningProvider:'old'},saved={reasoningProvider:'new',maxScrolls:2,maxItemsPerSource:5,timelineCapacity:24};const state={bootstrap:{settings:current}};
+    const context=vm.createContext({state,$,saving:false,performance,settingsRefreshPlan,readSettingsDraft:()=>saved,api:async(path,options)=>{events.push('request');assert.equal(path,'/api/settings');assert.equal(options.body.confirmationPhrase,'EXACT');if(failure)throw Error('offline');return{settings:saved,provider:'new'};},applyReasoningRuntimeResponse:(...args)=>{events.push('runtime');applyReasoningRuntimeResponse(...args);},renderActiveReasoningProvider:()=>events.push('provider'),renderSettings:()=>events.push('settings'),syncOnboardingLearning:()=>events.push('learning'),shouldShowOnboardingLearning:()=>false,refreshTimeline:async()=>events.push('timeline'),settingsDirty:{isDirty:()=>true},renderSettingsDirtyState:()=>events.push('dirty'),showError:()=>events.push('error')});
+    vm.runInContext(fn('persistSettings','function renderReasoningProviderControl('),context);const result=await context.persistSettings(saved,'EXACT');assert.deepEqual(events,failure?['dirty','request','error','dirty']:['dirty','request','runtime','provider','settings','learning','timeline','dirty']);assert.equal(result,failure?null:saved);
   });
 });
 test("Provider activation preserves unrelated dirty fields and rejects nonselectable providers",async t=>{

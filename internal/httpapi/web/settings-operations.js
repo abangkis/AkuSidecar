@@ -97,7 +97,7 @@ export function createSettingsOperations({
         state.resetOperation = null;
         state.pendingSettings = null;
         $("#reset-confirmation-dialog").close();
-        $("#runtime-settings-status").textContent = "Hide activated · direct and Deep-confirmed signals only.";
+        $("#runtime-settings-status").textContent += " · Hide activated for direct and Deep-confirmed signals only.";
         return;
       }
       const path = operation === "full" ? "/api/operations/full-reset" : "/api/operations/reset-learning";
