@@ -4,6 +4,7 @@ import { mediaRecaptureTransport, waitForMediaRecapture } from "./media-recaptur
 import { videoPlaybackMissing } from "./video-recapture-policy.js";
 
 export function createTimelineActions({
+  openDiscovery,
   openInvestigation,
   $, api, clearNotice, configureNativePostLink, createNoticeDismissButton, endpoint, humanize, invalidateLibraryStorage, originalPostUrl, refreshTimeline, safePlaybackUrl, safeSourceUrl, setNoticeText, showError, sourceDescriptor, state, syncRunButtons, getTimelineFeedbackUI
 }) {
@@ -22,6 +23,12 @@ export function createTimelineActions({
       investigate.textContent = "Add to topic";
       investigate.onclick = () => openInvestigation(entry);
       primary.append(investigate);
+      if (openDiscovery) {
+        const explore = investigate.cloneNode(false);
+        explore.textContent = "Investigate";
+        explore.onclick = () => openDiscovery(entry);
+        primary.append(explore);
+      }
     }
     const feedback = getTimelineFeedbackUI().build(entry);
     actions.append(primary, feedback);

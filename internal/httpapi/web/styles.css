@@ -512,6 +512,17 @@ h3 { letter-spacing: -0.02em; }
 #investigate-list label:not([hidden]) { grid-template-columns: 22px 1fr; padding: 10px; border-top: 1px solid var(--line); cursor: pointer; overflow-wrap: anywhere; }
 #investigate-list input { width: 18px; height: 18px; accent-color: var(--accent); }
 #investigate-list small { display: block; margin-bottom: 5px; }
+#discovery { box-sizing:border-box; width:min(880px,95vw); max-height:92dvh; overflow:auto; padding:clamp(14px,3vw,32px); background:var(--panel); border:1px solid var(--line-strong); border-radius:16px; color:var(--text); }
+#discovery::backdrop { background:#000b; }
+#discovery header, #discovery .actions { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; color:var(--accent); }
+#discovery textarea, #discovery input[type=text], #discovery select { display:block; width:100%; margin:6px 0 12px; }
+#discovery details, #discovery article, #discovery fieldset { background:var(--panel-raised); margin:12px 0; padding:14px; border:1px solid var(--line); border-radius:12px; min-width:0; overflow-wrap:anywhere; }
+#discovery summary { cursor:pointer; color:var(--accent); }
+#discovery small, #discover-status { color:var(--muted); }
+#discovery label { display:block; margin:8px 0; }
+#discovery input[type=checkbox] { width:16px; height:16px; accent-color:var(--accent); vertical-align:middle; }
+#discover-posts div { max-height:25vh; overflow:auto; }
+#discover-start { margin-bottom:12px; }
 .timeline-primary-actions { display: flex; min-width: 0; align-items: center; flex-wrap: wrap; gap: 10px 14px; }
 .source-link { color: var(--accent); font-size: 0.84rem; font-weight: 700; text-decoration: none; }
 .local-feedback { font-size: 12px; max-width: min(320px, 100%); overflow-wrap: anywhere; }

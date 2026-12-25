@@ -791,6 +791,7 @@
           <button id="topics-refresh-button" class="secondary-button" type="button">Refresh</button>
         </div>
 
+        <button type="button" class="primary" id="discover-start">Investigate a question</button>
         <form id="living-topic-create-form" class="living-topic-create-form">
           <label for="living-topic-create-name">New topic</label>
           <input id="living-topic-create-name" maxlength="120" required autocomplete="off" placeholder="e.g. OpenAI GPT Astra" />
@@ -1189,6 +1190,18 @@
       </form>
     </dialog>
 
+    <dialog id="discovery" aria-labelledby="discover-title">
+      <header><span>Living Topics · Temporary session</span><button id="discover-end">End without saving</button></header>
+      <h2 id="discover-title">What would you like to find out?</h2>
+      <form id="discover-form">
+        <label for="discover-question">Your question</label>
+        <textarea id="discover-question" maxlength="600" rows="2" placeholder="Which funding programs might fit my startup?"></textarea>
+        <details id="discover-posts"><summary>Starting posts</summary><div></div></details>
+        <button class="primary" id="discover-go">Investigate</button>
+      </form>
+      <p id="discover-status" role="status"></p>
+      <div id="discover-results"></div>
+    </dialog>
     <dialog id="investigate" aria-labelledby="investigate-heading">
       <h2 id="investigate-heading">Add evidence to a Living Topic</h2>
       <p>Only the topic keeps these items. This action does not save them to Library or change Timeline preferences.</p>
