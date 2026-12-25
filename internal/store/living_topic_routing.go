@@ -268,8 +268,8 @@ func (s *Store) AddAutomaticLivingTopicMember(ctx context.Context, topicID strin
 	now := memoryNow(s)
 	result, err := tx.ExecContext(ctx, `
   INSERT INTO living_topic_memberships(topic_id,memory_item_id,added_at,origin,match_mode,confidence,reason,new_evidence,new_evidence_at)
-		VALUES(?,?,?,'automatic',?,?,?,1,?)
-		ON CONFLICT(topic_id,memory_item_id) DO NOTHING`, topicID, memoryID, now, decision.Mode, decision.Confidence, decision.Reason, now)
+		VALUES(?,?,?,'automatic',?,?,?,NOT EXISTS(SELECT 1 FROM meta WHERE key='topic.mute.'||?),?)
+		ON CONFLICT(topic_id,memory_item_id) DO NOTHING`, topicID, memoryID, now, decision.Mode, decision.Confidence, decision.Reason, topicID, now)
 	if err != nil {
 		return false, err
 	}

@@ -64,8 +64,10 @@ export function reviewFollow(parent, { question, groups, rules, api, signal, con
       const n = current?.memberCount || 0;
       count.textContent = selected.size + " selected · " + n + " already attached · 30 maximum after deduplication";
       const conflict = !current && topics.some(t=>t.name.toLowerCase()===title.value.trim().toLowerCase());
-      error.textContent = conflict ? "Choose the existing topic or enter a distinct name." : "";
-      submit.disabled = conflict || !title.value.trim() || !selected.size || selected.size>30 || !accept.checked;
+      const tooLong = Array.from(purpose.value).length > 1200;
+      error.textContent = conflict ? "Choose the existing topic or enter a distinct name." :
+        tooLong ? "Shorten the combined purpose to 1,200 characters." : "";
+      submit.disabled = conflict || tooLong || !title.value.trim() || !selected.size || selected.size>30 || !accept.checked;
     }
     for (const [hit] of groups) {
       const row = element("label"," [" + hit.number + "] " + hit.title);
@@ -87,7 +89,7 @@ export function reviewFollow(parent, { question, groups, rules, api, signal, con
       title = field(criteria,"Topic name",current?.name || name,120,"input");
       title.readOnly = !!current;
       const scope = [question,...rules.map(r=>(r.strict?"Require: ":"Prefer: ")+r.text)].join("\n");
-      purpose = field(criteria,"Purpose",[current?.description,scope].filter(Boolean).join("\n").slice(0,1200),1200);
+      purpose = field(criteria,"Purpose",[current?.description,scope].filter(Boolean).join("\n"),1200);
       include = field(criteria,"Include",current?.includeCriteria || "",1200);
       exclude = field(criteria,"Exclude",current?.excludeCriteria || "",1200);
       notify.checked = !current?.notificationsMuted;
@@ -100,6 +102,7 @@ export function reviewFollow(parent, { question, groups, rules, api, signal, con
     };
     dest.onchange();
     cancel.onclick = () => { panel.replaceChildren(); panel.hidden = true; review.disabled = false; };
+    let last;
     submit.onclick = async () => {
       if (submit.disabled || !confirm) return;
       const request = {
@@ -109,7 +112,10 @@ export function reviewFollow(parent, { question, groups, rules, api, signal, con
           expectedUpdatedAt:current?.updatedAt || "", description:purpose.value.trim(),
           includeCriteria:include.value.trim(), excludeCriteria:exclude.value.trim(), notify:notify.checked },
       };
-      await confirm(request,error,submit);
+      const payload = JSON.stringify({...request,follow:{...request.follow,requestId:""}});
+      if (last?.payload === payload) request.follow.requestId = last.id;
+      last = {payload,id:request.follow.requestId};
+      await confirm(request,error);
     };
     panel.scrollIntoView({block:"nearest"});
   };

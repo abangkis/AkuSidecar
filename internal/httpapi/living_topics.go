@@ -44,6 +44,9 @@ func (s *Server) topicInvestigation(w http.ResponseWriter, r *http.Request) erro
 			return err
 		}
 		id, err := s.engine.InvestigateTopic(r.Context(), req)
+		if errors.Is(err, store.ErrDiscoveryConflict) {
+			return badRequest("The topic or evidence changed. Cancel review and check the current topic again.")
+		}
 		if errors.Is(err, store.ErrLivingTopicMemberMax) {
 			return badRequest("A topic can contain up to 30 items. Remove some selections.")
 		}

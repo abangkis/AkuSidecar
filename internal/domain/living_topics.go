@@ -5,6 +5,7 @@ package domain
 // independent from Saved, Keep, preference learning, Timeline selection, and
 // Content Context feedback.
 type LivingTopic struct {
+	NotificationsMuted       bool                 `json:"notificationsMuted,omitempty"`
 	ID                       string               `json:"id"`
 	Name                     string               `json:"name"`
 	Description              string               `json:"description"`

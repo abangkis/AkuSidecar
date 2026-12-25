@@ -851,13 +851,14 @@ $("#library-clear-button").addEventListener("click", clearLibrarySearch);
 $("#library-refresh-button").addEventListener("click", refreshLibrary);
 $("#library-load-more").addEventListener("click", loadMoreLibrary);
 $("#library-detail-close").addEventListener("click", closeLibraryDetail);
-const discovery = createDiscovery({ $, state, api });
-$("#discover-start").onclick = () => discovery.open();
-const investigation = createTopicInvestigation({ $, api, state, onAdded: id => {
+const showInvestigatedTopic = id => {
   state.livingTopics.selectedId = id;
   if (state.currentView === "topics") void loadLivingTopics(true);
   else setView("topics");
-} });
+};
+const discovery = createDiscovery({ $, state, api, onAdded: showInvestigatedTopic });
+$("#discover-start").onclick = () => discovery.open();
+const investigation = createTopicInvestigation({ $, api, state, onAdded: showInvestigatedTopic });
 $("#topic-history").addEventListener("click", () => investigation.open());
 $("#topics-refresh-button").addEventListener("click", () => loadLivingTopics(true));
 $("#living-topic-create-form").addEventListener("submit", createLivingTopic);

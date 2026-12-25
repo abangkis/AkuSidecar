@@ -116,11 +116,13 @@ func (e *Engine) SearchTopicEvidence(ctx context.Context, query string) ([]domai
 
 func (e *Engine) InvestigateTopic(ctx context.Context, req domain.TopicInvestigation) (string, error) {
 	e.operation.Lock()
-	id, err := e.store.InvestigateTopic(ctx, req)
+	id, replay, err := e.store.ApplyDiscovery(ctx, req)
 	e.operation.Unlock()
-	if err == nil {
+	if err == nil && !replay {
 		if req.TopicID == "" {
 			e.launchLivingTopicActivation(id, "topic_created")
+		} else if req.Follow != nil {
+			e.launchLivingTopicActivation(id, "criteria_changed")
 		}
 		e.launchLivingTopicUnderstanding(id, "evidence_added")
 	}

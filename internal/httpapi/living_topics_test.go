@@ -11,6 +11,44 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+func TestDiscoveryHTTPPreviewAndFollow(t *testing.T) {
+	server, s := openLibraryHTTPFixture(t)
+	ctx := context.Background()
+	input := libraryHTTPInput("9311")
+	input.Title = "Startup grant"
+	item, err := s.CreateMemoryRecallStub(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	post := func(route, body string, code int) string {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/living-topics/"+route, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		reply := httptest.NewRecorder()
+		server.api().ServeHTTP(reply, req)
+		if reply.Code != code {
+			t.Fatalf("%d %s", reply.Code, reply.Body)
+		}
+		return reply.Body.String()
+	}
+	query := `{"queries":["grant"],"sources":["memory"],"seeds":[]}`
+	if !strings.Contains(post("discover", query, 200), item.ID) {
+		t.Fatal("missing evidence")
+	}
+	post("discover/analysis", `{"query":`+query+`,"allowAnalysis":false}`, 400)
+	if topics, err := s.ListLivingTopics(ctx); err != nil || len(topics) > 0 {
+		t.Fatal(topics, err)
+	}
+	body := `{"name":"Startup Funding Opportunities","topicId":"","evidence":[{"kind":"memory","id":"` + item.ID + `"}],"follow":{"requestId":"8392cb9b-576c-4ed1-8992-7c216ef3c785","expectedRevision":0,"expectedUpdatedAt":"","description":"Track grants","includeCriteria":"","excludeCriteria":"","notify":true}}`
+	a := post("investigation", body, 200)
+	if a != post("investigation", body, 200) {
+		t.Fatal("duplicate destination")
+	}
+	if topics, err := s.ListLivingTopics(ctx); err != nil || len(topics) != 1 || topics[0].MemberCount != 1 {
+		t.Fatal(topics, err)
+	}
+}
+
 func TestTopicInvestigationHTTP(t *testing.T) {
 	server, state := openLibraryHTTPFixture(t)
 	input := libraryHTTPInput("9201")

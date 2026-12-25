@@ -155,7 +155,7 @@ func (s *Store) LivingTopic(ctx context.Context, id string) (domain.LivingTopic,
 		        WHERE n.topic_id=t.id AND n.new_evidence=1),''),COALESCE(t.evidence_seen_at,''),
 		       t.understanding_status,t.understanding_input_digest,
 		       COALESCE(t.understanding_checked_at,''),t.understanding_trigger,t.understanding_last_error,
-		       t.created_at,t.updated_at,
+		       t.created_at,t.updated_at,EXISTS(SELECT 1 FROM meta WHERE key='topic.mute.'||t.id),
 		       (SELECT COUNT(*) FROM living_topic_memberships m
 		        JOIN memory_items i ON i.id=m.memory_item_id AND i.lifecycle_state='active'
 		        WHERE m.topic_id=t.id),
@@ -168,7 +168,7 @@ func (s *Store) LivingTopic(ctx context.Context, id string) (domain.LivingTopic,
 		&topic.NewEvidenceCount, &topic.NewEvidenceAt, &topic.EvidenceSeenAt,
 		&topic.UnderstandingStatus, &topic.UnderstandingInputDigest,
 		&topic.UnderstandingCheckedAt, &topic.UnderstandingTrigger, &topic.UnderstandingLastError,
-		&topic.CreatedAt, &topic.UpdatedAt, &topic.MemberCount, &topic.SuggestedCount)
+		&topic.CreatedAt, &topic.UpdatedAt, &topic.NotificationsMuted, &topic.MemberCount, &topic.SuggestedCount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.LivingTopic{}, ErrLivingTopicNotFound
 	}

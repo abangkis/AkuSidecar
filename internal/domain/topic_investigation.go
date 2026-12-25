@@ -21,7 +21,18 @@ type TopicHit struct {
 	Author      string           `json:"author"`
 	Source      Source           `json:"source"`
 }
+type DiscoveryFollow struct {
+	RequestID         string `json:"requestId"`
+	ExpectedRevision  int    `json:"expectedRevision"`
+	ExpectedUpdatedAt string `json:"expectedUpdatedAt"`
+	Description       string `json:"description"`
+	IncludeCriteria   string `json:"includeCriteria"`
+	ExcludeCriteria   string `json:"excludeCriteria"`
+	Notify            bool   `json:"notify"`
+}
+
 type TopicInvestigation struct {
+	Follow   *DiscoveryFollow   `json:"follow,omitempty"`
 	TopicID  string             `json:"topicId"`
 	Name     string             `json:"name"`
 	Evidence []TopicEvidenceRef `json:"evidence"`

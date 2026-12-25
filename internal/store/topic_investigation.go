@@ -238,9 +238,28 @@ func (i investigationItem) available(ctx context.Context, tx *sql.Tx, key []byte
 }
 
 func (s *Store) InvestigateTopic(ctx context.Context, req domain.TopicInvestigation) (string, error) {
+	return s.applyInvestigation(ctx, req, nil)
+}
+
+// ApplyDiscovery distinguishes replay from a new write so background jobs run once.
+func (s *Store) ApplyDiscovery(ctx context.Context, req domain.TopicInvestigation) (string, bool, error) {
+	var replay bool
+	id, err := s.applyInvestigation(ctx, req, &replay)
+	return id, replay, err
+}
+
+func (s *Store) applyInvestigation(ctx context.Context, req domain.TopicInvestigation, replay *bool) (string, error) {
 	id := strings.TrimSpace(req.TopicID)
 	if (id == "") == (strings.TrimSpace(req.Name) == "") || len(req.Evidence) < 1 || len(req.Evidence) > LivingTopicMaxMembers {
 		return "", ErrTopicSelection
+	}
+	if req.Follow != nil {
+		if existing, err := followReceipt(ctx, s.db, req); err != nil || existing != "" {
+			if replay != nil {
+				*replay = existing != ""
+			}
+			return existing, err
+		}
 	}
 	ads, err := s.timelineAdIDs(ctx)
 	if err != nil {
@@ -263,7 +282,18 @@ func (s *Store) InvestigateTopic(ctx context.Context, req domain.TopicInvestigat
 		return "", err
 	}
 	defer tx.Rollback()
-	if id == "" {
+	if req.Follow != nil {
+		if existing, err := followReceipt(ctx, tx, req); err != nil || existing != "" {
+			if replay != nil {
+				*replay = existing != ""
+			}
+			return existing, err
+		}
+		id, err = s.followDestination(ctx, tx, req)
+		if err != nil {
+			return "", err
+		}
+	} else if id == "" {
 		input, err := normalizeLivingTopicCriteria(domain.LivingTopicCriteriaInput{Name: req.Name})
 		if err != nil {
 			return "", err
