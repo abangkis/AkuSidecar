@@ -1462,3 +1462,11 @@ h3 { letter-spacing: -0.02em; }
 }
 .timeline-side-pane-card .item-presentation-toolbar { display:flex; flex-wrap:wrap; gap:6px; }
 .timeline-side-pane-card .item-signal-slot { max-width:100%; }
+
+.feedback-confirmation:empty { display:none; }
+.feedback-confirmation { flex-basis:100%; font-size:.82rem; color:var(--muted); }
+.feedback-actions:has(.feedback-confirmation:not(:empty)) { flex-basis:100%; justify-content:flex-start; }
+.post-options details { margin-top:6px; max-width:100%; }
+.post-options .feedback-memory-help summary { text-align:left; }
+.post-options [hidden] { display:none; }
+.post-options .local-feedback select { max-width:100%; min-width:0; }

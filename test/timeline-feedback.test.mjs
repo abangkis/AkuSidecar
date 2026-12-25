@@ -49,7 +49,7 @@ function fixture({ request, realAPI = false } = {}) {
     assert.match(app, /import \{ createTimelineFeedbackUI \} from "\.\/timeline-feedback\.js"/);
     const composition = source("const timelineFeedbackUI =", "const timelineScrollIdle =");
     vm.runInContext(composition, Object.assign(context, { createTimelineFeedbackUI: extracted.createTimelineFeedbackUI }));
-    assert.match(app, /const feedback = timelineFeedbackUI\.build\(entry\);/);
+    assert.match(app, /const feedback = timelineFeedbackUI\.build\(entry, options\);/);
   } else vm.runInContext(source("async function sendFeedback(", "function openMedia("), context);
   vm.runInContext(source("function buildActions(", "function timelineContentContextAnchor("), context);
   function build(entry) {
@@ -67,7 +67,7 @@ test("Timeline feedback initial DOM and calibration selection preserve toolbar c
       assert.equal(ui.actions.className, "result-actions");
       assert.equal(ui.actions.children[0].className, "timeline-primary-actions");
       assert.deepEqual(ui.actions.children[0].children.map(x => x.tagName), ["a", "read-later"]);
-      assert.equal(ui.actions.children[2].children[1].tagName, "correction");
+      assert.equal(ui.actions.children[2].children.at(-1).tagName, "correction");
       assert.equal(ui.controls.className, "feedback-actions");
       for (const [direction, button] of [["more", ui.more], ["less", ui.less]]) {
         assert.equal(button.type, "button"); assert.equal(button.className, "feedback-button");
@@ -148,4 +148,12 @@ test("Timeline feedback retains the actual API wrapper trace header and epoch re
     if (epoch === "epoch-two") { assert.equal(entry.feedback, undefined); assert.equal(f.errors[0].code, "sidecar_epoch_changed"); }
     else assert.equal(entry.feedback.direction, "more");
   });
+});
+
+test("feedback explains its local effect and keeps rule creation separate", async () => {
+  const f = fixture({request: async () => ({feedback:{direction:"less"}})});
+  const ui = f.build({id:"one"});
+  await ui.less.click();
+  assert.match(ui.controls.children[2].textContent,/without hiding/);
+  assert.equal(f.calls.length,1);
 });

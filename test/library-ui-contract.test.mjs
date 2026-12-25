@@ -61,7 +61,7 @@ test("Library storage state invalidates after memory lifecycle success", () => {
   assert.match(app, /entry\.personalMemory = \{\s*retentionTier: response\.retentionTier,\s*saved: true,\s*permanentKeep: response\.permanentKeep === true,\s*\};\s*invalidateLibraryStorage\(\);/);
   assert.match(timelineFeedback, /async function sendFeedback\(id, direction, reason, traceId\)[\s\S]*invalidateLibraryStorage\(\);/);
   assert.match(app, /const timelineFeedbackUI = createTimelineFeedbackUI\(\{\s*api, feedbackButton, invalidateLibraryStorage, showError, logInteractionTrace,/);
-  assert.match(app, /const feedback = timelineFeedbackUI\.build\(entry\);/);
+  assert.match(app, /const feedback = timelineFeedbackUI\.build\(entry, options\);/);
   assert.match(app, /state\.library\.detailError = null;\s*}\s*reloadLibraryStorage\(\);/);
   assert.match(app, /function refreshLibrary\(\)[\s\S]*reloadLibraryStorage\(\);/);
 });

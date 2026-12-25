@@ -35,7 +35,7 @@ export function createTimelineActions({
         primary.append(explore);
       }
     }
-    const feedback = getTimelineFeedbackUI().build(entry);
+    const feedback = getTimelineFeedbackUI().build(entry, options);
     actions.append(primary, feedback);
     if (entry.semanticEvent) {
       const target = entry.semanticEvent.unresolved || entry.semanticEvent.corrected ? actions : options;

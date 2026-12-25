@@ -4,7 +4,7 @@ export function createTimelineFeedbackUI({
   api, feedbackButton, invalidateLibraryStorage, showError, logInteractionTrace,
   document = globalThis.document, crypto = globalThis.crypto, performance = globalThis.performance,
 }) {
-  function build(entry) {
+  function build(entry, options) {
     const feedback = document.createElement("div");
     feedback.className = "feedback-actions";
     const more = feedbackButton("More like this");
@@ -13,6 +13,9 @@ export function createTimelineFeedbackUI({
     const lessEffect = "Less can lower priority without hiding this post. It leaves saved items unchanged.";
     more.setAttribute("aria-description", moreEffect);
     less.setAttribute("aria-description", lessEffect);
+    const confirmation = document.createElement("small");
+    confirmation.className = "feedback-confirmation";
+    confirmation.setAttribute("role", "status");
     const renderDirection = () => {
       const direction = entry.feedback?.direction;
       const calibrationChoice = entry.feedback?.origin === "calibration" ? "Chosen during onboarding calibration" : "";
@@ -31,6 +34,7 @@ export function createTimelineFeedbackUI({
       const feedback = await sendFeedback(entry.id, "more", null, traceId);
       if (!feedback) return;
       entry.feedback = feedback;
+      confirmation.textContent = feedback.direction === "more" ? moreEffect : lessEffect;
       renderDirection();
       logInteractionTrace("timeline_feedback", traceId, "rendered", { elapsedMs: Math.round(performance.now() - started) });
     });
@@ -41,6 +45,7 @@ export function createTimelineFeedbackUI({
       const feedback = await sendFeedback(entry.id, "less", "not_interested", traceId);
       if (!feedback) return;
       entry.feedback = feedback;
+      confirmation.textContent = feedback.direction === "more" ? moreEffect : lessEffect;
       renderDirection();
       logInteractionTrace("timeline_feedback", traceId, "rendered", { elapsedMs: Math.round(performance.now() - started) });
     });
@@ -51,7 +56,7 @@ export function createTimelineFeedbackUI({
       const summary = document.createElement("summary");
       summary.textContent = "Set a topic rule";
       const hint = document.createElement("small");
-      hint.textContent = "More/Less rates this post and can influence similar posts. A topic rule affects future matching posts in New for 7 days. Prepared items keep their order.";
+      hint.textContent = "More/Less rates this post and can influence similar posts. A locked rule applies to matching posts from this source for 7 days in New. Change it in Settings or undo it here. Prepared items keep their order.";
       function choice(label, options) {
         const select = document.createElement("select");
         select.setAttribute("aria-label", label);
@@ -142,16 +147,17 @@ export function createTimelineFeedbackUI({
       });
       detail.className = "local-feedback";
       detail.append(summary, hint, topic, reason, notice, apply, cancel, undo);
-      feedback.append(detail);
+      (options ?? feedback).append(detail);
     }
     const help = document.createElement("details");
     help.className = "feedback-memory-help";
     const label = document.createElement("summary");
-    label.textContent = "Feedback & Personal Memory";
+    label.textContent = "How feedback works";
     help.append(label, moreEffect, " ", lessEffect,
       " Use Read later to save a post and Keep in Library to retain it.",
       " Hide post only hides this card in this tab until reload. Undo restores it in place. These actions do not send feedback to the social network.");
-    feedback.append(help);
+    (options ?? feedback).append(help);
+    feedback.append(confirmation);
     return feedback;
   }
 
