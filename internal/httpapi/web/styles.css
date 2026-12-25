@@ -1536,3 +1536,36 @@ body[data-stream-width="wide"] #timeline-panel { --stream-width:clamp(920px,86vw
  body:has(#discovery.from-post[open]) .topbar .view-button { font-size:.84rem; min-height:38px; }
  body:has(#discovery.from-post[open]) .shell .topbar { flex-wrap:wrap; gap:10px; }
 }
+
+/* Use the reader's freshness setting as a subtle tint, not a solid fill. */
+body:has(#timeline-panel:not(.hidden)) {
+  background:#0b100f; --text:#f4f6f5; --muted:#c0c9c6; --quiet:#abb9b4;
+  --line:#303b38; --line-strong:#485550; --accent:#b7f769;
+}
+#timeline-panel {
+  --panel-raised:#171e1c;
+  & .presentable-item { border-radius:18px; border-color:#34403c; background:#171e1c; }
+  & .source-layout-card > header { padding:18px 22px 10px; gap:14px; }
+  & .source-layout-card > header strong { font-size:clamp(1.05rem,1.4vw,1.35rem); line-height:1.25; }
+  & .source-layout-card > header span:not(.source-layout-badge) { color:var(--muted); font-size:.96rem; }
+  & :is(.source-layout-avatar,.source-layout-badge) { width:clamp(42px,4.2vw,66px); height:clamp(42px,4.2vw,66px); }
+  & .source-layout-content { padding:0 22px 14px; }
+  & .source-layout-content p { font-size:clamp(1.0625rem,1.46vw,1.375rem); line-height:1.48; overflow-wrap:anywhere; }
+  & .source-layout-content .content-expander { color:var(--muted); font-size:.94rem; }
+  & .timeline-actions button { font-size:1rem; padding-inline:16px; border-radius:11px; }
+  & #timeline-heading { font-size:1.45rem; }
+  & .timeline-batch-marker { color:var(--muted); }
+  & :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+}
+[data-post-freshness-style="header_shade"] #timeline-panel .presentable-item[data-freshness] {
+  --freshness-card-shell:#171e1c; --freshness-card-divider:#303b38;
+  border-color:color-mix(in srgb,var(--freshness-card-border) 35%,#303b38);
+  & .source-layout-card > header, & .source-social-context-above { background:color-mix(in srgb,var(--freshness-card-header) 22%,#171e1c); }
+}
+@media(max-width:760px) {
+  #timeline-panel .timeline-actions button { font-size:.85rem; padding-inline:6px; }
+  #timeline-panel .source-layout-card > header { padding:14px 14px 8px; gap:10px; }
+  #timeline-panel .source-layout-content { padding-inline:14px; }
+  #timeline-panel #timeline-side-tabs { gap:0; }
+  #timeline-panel #timeline-meta { font-size:.83rem; flex:1 1 180px; }
+}
