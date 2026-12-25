@@ -14,7 +14,7 @@ function fixture({ url = host, outcome = "reload_granted", beforeReply, embedded
   window.top = embedded ? {} : window;
   vm.runInNewContext(script, {
     window, location, document: { getElementById: () => status }, AbortController, AbortSignal,
-    setTimeout(fn, ms) { assert.equal(ms, 15000); check = fn; return 1; },
+    setTimeout(fn, ms) { assert.equal(ms, 2000); check = fn; return 1; },
     clearTimeout() {},
     async fetch(path, options) {
       requests++;
@@ -40,6 +40,18 @@ test("only a loaded capture host without its script requests one self-reload", a
   await terminal.check();
   assert.match(terminal.status.textContent, /recovery attempt/);
   assert.deepEqual(terminal.counts(), [1, 0]);
+});
+
+test("worker delay and an abandoned document cannot spend the recovery budget", async () => {
+  const waiting = fixture();
+  waiting.status.dataset.akuScriptStarted = "1";
+  waiting.status.dataset.akuConnectResults = "send_failed";
+  await waiting.check();
+  assert.deepEqual(waiting.counts(), [0, 0]);
+  const abandoned = fixture();
+  abandoned.events.get("pagehide")();
+  await abandoned.check();
+  assert.deepEqual(abandoned.counts(), [0, 0]);
 });
 
 test("source tabs, child frames and hosts without a generation key are untouched", () => {

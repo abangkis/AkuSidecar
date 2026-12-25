@@ -33,7 +33,9 @@
         if (missing()) status.textContent = "AkuBridge has not started. The capture host could not confirm a recovery attempt.";
       }
     };
-    const timer = setTimeout(check, 15_000);
+    // The document_start script marks the host by DOMContentLoaded. Give
+    // Chrome a short grace period after load, independent of worker CONNECT.
+    const timer = setTimeout(check, 2_000);
     window.addEventListener("pagehide", () => { clearTimeout(timer); lifetime.abort(); }, { once: true });
   }, { once: true });
 })();
