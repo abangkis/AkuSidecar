@@ -105,6 +105,29 @@ test("failed reload stays distinct from healthy connection until a verified retr
   assert.equal(app.state.bridgeNotice, null);
 });
 
+test("passive status clears a failure only after a newer verified API reload with fresh matching health", () => {
+  const app = fixture();
+  const notice = bridgeNotice({ operation: "reload_self", message: "blocked" });
+  app.state.bridgeNotice = notice;
+  const date = delta => new Date(notice.shownAt + delta).toISOString();
+  const next = healthy();
+  next.connection = { phase: "fresh" };
+  next.actual.receivedAt = date(2000);
+  for (const receipt of [undefined, "invalid", date(-1), date(0), date(3000)]) {
+    app.context.renderBridge({ ...next, lastVerifiedReloadRequestAt: receipt }, true);
+    assert.equal(app.state.bridgeNotice, notice);
+  }
+  next.lastVerifiedReloadRequestAt = date(1000);
+  for (const change of [{ compatible: false }, { connection: { phase: "stale" } }, { actual: { ...next.actual, buildId: "old" } }]) {
+    app.context.renderBridge({ ...next, ...change }, true);
+    assert.equal(app.state.bridgeNotice, notice);
+  }
+  app.context.renderBridge(next, true);
+  assert.equal(app.state.bridgeNotice, null);
+  assert.equal(app.element("#bridge-notice").classList.contains("hidden"), true);
+  assert.equal(app.requests.length, 0);
+});
+
 test("reload succeeds only after expected heartbeat and exact compatible identity readback", async () => {
   const app = fixture(healthy(), completed()); app.render(drifted()); await app.reload();
   assert.equal(app.element("#bridge-reload").textContent, "AkuBridge reloaded");

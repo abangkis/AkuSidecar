@@ -13,7 +13,8 @@ type bridgeConnection struct {
 
 type observedBridgeStatus struct {
 	engine.BridgeStatus
-	Connection bridgeConnection `json:"connection"`
+	Connection                  bridgeConnection `json:"connection"`
+	LastVerifiedReloadRequestAt string           `json:"lastVerifiedReloadRequestAt,omitempty"`
 }
 
 // Read the startup milestone and heartbeat from the same capture generation.
@@ -24,7 +25,9 @@ func (s *Server) bridgeStatusAt(now time.Time) observedBridgeStatus {
 		defer t.mu.Unlock()
 		bootstrapped = t.hostBootstrapped
 	}
-	return projectBridgeConnection(s.engine.BridgeStatus(), bootstrapped, now)
+	status := projectBridgeConnection(s.engine.BridgeStatus(), bootstrapped, now)
+	status.LastVerifiedReloadRequestAt = s.engine.LastVerifiedReloadRequestAt()
+	return status
 }
 
 func projectBridgeConnection(status engine.BridgeStatus, bootstrapped bool, now time.Time) observedBridgeStatus {

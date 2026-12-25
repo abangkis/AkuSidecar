@@ -51,12 +51,12 @@ export function bridgeReloadVerified(bridge, action) {
     && bridge?.compatible === true && bridgeRecoveryState(bridge).parity;
 }
 
-// A heartbeat can supersede a skipped startup probe, never a failed reload.
+// Explicit failures require a later verified retry, including API-initiated reloads.
 export function bridgeNotice(data, bridge) {
   const temporary = data.code === "reload_fenced" && ["ping", "configure_background"].includes(data.operation);
   if (!temporary && data.operation !== "reload_self") return null;
   return {
-    temporary, receivedAt: bridge?.actual?.receivedAt,
+    temporary, receivedAt: bridge?.actual?.receivedAt, shownAt: Date.now(),
     message: temporary ? "AkuBridge is reloading. Waiting for a new heartbeat."
       : "AkuBridge reload did not complete. " + data.message,
   };
@@ -67,8 +67,11 @@ export function renderBridgeNotice(state, $, bridge) {
   if (!notice) return;
   const connected = bridge?.connection?.phase === "fresh" && bridge.compatible === true && bridgeRecoveryState(bridge).parity;
   const current = Date.parse(bridge?.actual?.receivedAt);
-  if (notice.temporary && connected && Number.isFinite(current) &&
-      (!notice.receivedAt || current > Date.parse(notice.receivedAt))) {
+  const retry = Date.parse(bridge?.lastVerifiedReloadRequestAt);
+  const recovered = notice.temporary
+    ? !notice.receivedAt || current > Date.parse(notice.receivedAt)
+    : retry > notice.shownAt && current >= retry;
+  if (connected && Number.isFinite(current) && recovered) {
     state.bridgeNotice = null;
     $("#bridge-notice").classList.toggle("hidden", true);
     return;

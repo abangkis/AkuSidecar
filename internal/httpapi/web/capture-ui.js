@@ -511,6 +511,7 @@ export function createCaptureUi({
   async function reloadIncompatibleBridge() {
     if (state.bridgeReloadInFlight) return;
     state.bridgeReloadInFlight = true;
+    const previousNotice = state.bridgeNotice;
     const button = $("#bridge-reload");
     const idleLabel = "Reload AkuBridge";
     button.disabled = true;
@@ -542,8 +543,10 @@ export function createCaptureUi({
           throw new Error("AkuBridge reloaded without the expected compatible runtime revision.");
         }
         button.textContent = "AkuBridge reloaded";
-        state.bridgeNotice = null;
-        $("#bridge-notice").classList.toggle("hidden", true);
+        if (state.bridgeNotice === previousNotice) {
+          state.bridgeNotice = null;
+          $("#bridge-notice").classList.toggle("hidden", true);
+        }
         return;
       }
       throw new Error("AkuBridge reload timed out. Keep this AkuBrowser page open and try again.");

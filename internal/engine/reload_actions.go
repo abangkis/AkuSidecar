@@ -42,11 +42,12 @@ type ReloadAction struct {
 }
 
 type ReloadActions struct {
-	mu            sync.Mutex
-	active        *ReloadAction
-	retained      map[string]*ReloadAction
-	relayLastSeen time.Time
-	timeout       time.Duration
+	lastVerifiedRequestAt string
+	mu                    sync.Mutex
+	active                *ReloadAction
+	retained              map[string]*ReloadAction
+	relayLastSeen         time.Time
+	timeout               time.Duration
 }
 
 func NewReloadActions(timeout time.Duration) *ReloadActions {
@@ -155,6 +156,16 @@ func (r *ReloadActions) Accept(id string) (ReloadAction, error) {
 	r.retain(r.active)
 	return *r.active, nil
 }
+
+// LastVerifiedReloadRequestAt exposes only the start of the most recent
+// verified attempt. A delayed completion of an older request is not a retry.
+func (e *Engine) LastVerifiedReloadRequestAt() string {
+	r := e.reloads
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lastVerifiedRequestAt
+}
+
 func (r *ReloadActions) Observe(heartbeat domain.BridgeHeartbeat) *ReloadAction {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -169,6 +180,7 @@ func (r *ReloadActions) Observe(heartbeat domain.BridgeHeartbeat) *ReloadAction 
 	r.active.observedPolicyMatches = bridgeSurfacePolicyMatches(heartbeat.CaptureSurfacePolicy)
 	r.active.HeartbeatObservedAt = &now
 	if heartbeat.BuildID == r.active.ExpectedBuildID && r.active.observedPolicyMatches {
+		r.lastVerifiedRequestAt = r.active.CreatedAt
 		r.active.Status = "completed"
 		r.active.CompletedAt = &now
 		r.active.Message = "AkuBridge reload_self completed and the expected build heartbeat was observed."

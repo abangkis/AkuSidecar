@@ -74,6 +74,39 @@ func (f bridgeActionsFixture) seed(t *testing.T) engine.ReloadAction {
 	return action
 }
 
+func TestBridgeHealthOnlyReportsVerifiedReloadRequest(t *testing.T) {
+	f := newBridgeActionsFixture(t)
+	check := func(want string) {
+		t.Helper()
+		w := f.serve(f.request("GET", "/api/bridge/health", ""))
+		var result struct{ Bridge observedBridgeStatus }
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &result) != nil ||
+			result.Bridge.LastVerifiedReloadRequestAt != want || strings.Contains(w.Body.String(), "characterization") {
+			t.Fatalf("unexpected reload receipt: %q, status %d", result.Bridge.LastVerifiedReloadRequestAt, w.Code)
+		}
+	}
+	f.s.engine.RecordHeartbeat(engine.ExpectedHeartbeat())
+	check("")
+	action := f.seed(t)
+	f.s.engine.NextBridgeAction(0, nil)
+	if _, err := f.s.engine.AcceptBridgeAction(action.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.s.engine.RecordHeartbeat(domain.BridgeHeartbeat{BuildID: engine.ExpectedBridgeBuildID})
+	check("")
+	f.s.engine.RecordHeartbeat(engine.ExpectedHeartbeat())
+	check(action.CreatedAt)
+	f.s.engine.RecordHeartbeat(engine.ExpectedHeartbeat())
+	check(action.CreatedAt)
+	next, err := f.s.engine.RequestBridgeReload("later", nil, "rejected attempt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s.engine.NextBridgeAction(0, nil)
+	f.s.engine.RejectBridgeReload(next.ID, "reload_busy")
+	check(action.CreatedAt)
+}
+
 func TestBridgeActionsCharacterizationLifecycle(t *testing.T) {
 	for _, split := range []bool{true, false} {
 		t.Run(map[bool]string{true: "split", false: "non_split"}[split], func(t *testing.T) {
