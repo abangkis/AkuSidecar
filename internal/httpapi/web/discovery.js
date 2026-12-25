@@ -1,5 +1,5 @@
 import { localQuery, groupMatches } from "./discovery-model.js";
-import { renderMatches } from "./discovery-view.js";
+import { renderMatches, renderBrief, offerAnalysis } from "./discovery-view.js";
 
 export function startQuestion(text, posts) {
   const typed = text.trim();
@@ -95,6 +95,8 @@ export function createDiscovery({ $, state, api }) {
       if (signal.aborted || !dialog.open) return;
       status.textContent = hits.length + " local matches · " + body.queries.join(" / ");
       const groups = groupMatches(hits, body);
+      renderBrief(results, groups);
+      offerAnalysis(results, state.bootstrap?.provider, api, body, hits, prompt, signal);
       renderMatches(results, groups);
     } catch {
       if (!signal.aborted) status.textContent = "Search unavailable. Try again or narrow the sources.";

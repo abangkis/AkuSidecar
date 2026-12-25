@@ -352,6 +352,17 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 		return s.createLivingTopic(w, r)
 	case r.Method == http.MethodPost && strings.HasPrefix(p, "/api/living-topic-moves/") && strings.HasSuffix(p, "/undo"):
 		return s.undoLivingTopicMove(w, r, p)
+	case r.Method == http.MethodPost && p == "/api/living-topics/discover/analysis":
+		var analysis engine.DiscoveryAnalysis
+		if err := readJSON(r, &analysis); err != nil {
+			return err
+		}
+		findings, err := s.engine.AnalyzeDiscovery(r.Context(), analysis)
+		if err != nil {
+			return badRequest("Analysis unavailable. Refresh your local evidence.")
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		return writeJSON(w, http.StatusOK, map[string]any{"findings": findings})
 	case r.Method == http.MethodPost && p == "/api/living-topics/discover":
 		return s.discoverTopics(w, r)
 	case p == "/api/living-topics/investigation":

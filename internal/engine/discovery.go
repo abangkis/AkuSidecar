@@ -1,0 +1,82 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/abangkis/AkuSidecar/internal/domain"
+)
+
+type DiscoveryAnalysis struct {
+	Query         domain.DiscoveryQuery `json:"query"`
+	Question      string                `json:"question"`
+	Provider      string                `json:"provider"`
+	AllowAnalysis bool                  `json:"allowAnalysis"`
+	Reviewed      []domain.TopicHit     `json:"reviewed"`
+}
+
+type DiscoveryFinding struct {
+	Text       string `json:"text"`
+	Assessment string `json:"assessment"`
+	References []int  `json:"references"`
+}
+
+// No durable topic, model input history or full Memory text is needed for a preview.
+func (e *Engine) AnalyzeDiscovery(ctx context.Context, in DiscoveryAnalysis) ([]DiscoveryFinding, error) {
+	if !in.AllowAnalysis || e.topics == nil || e.provider == nil || in.Provider == "" || in.Provider != e.ProviderName() ||
+		len(in.Reviewed) == 0 || len(in.Reviewed) > 12 || len(in.Question) > 3000 || strings.TrimSpace(in.Question) == "" {
+		return nil, errors.New("review local sources and provider first")
+	}
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	validate := func() ([]domain.MemoryItem, error) {
+		hits, err := e.Discover(ctx, in.Query)
+		if err != nil {
+			return nil, err
+		}
+		var items []domain.MemoryItem
+		for i, review := range in.Reviewed {
+			if i >= len(hits) || hits[i].Ref != review.Ref || hits[i].Title != review.Title || hits[i].Source != review.Source {
+				return nil, errors.New("evidence changed")
+			}
+			items = append(items, domain.MemoryItem{ID: fmt.Sprint(i + 1), Title: hits[i].Title, Source: hits[i].Source})
+		}
+		return items, nil
+	}
+	items, err := validate()
+	if err != nil {
+		return nil, err
+	}
+	settings, err := e.store.GetSettings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	scope := domain.LivingTopic{Name: "Temporary investigation", Description: in.Question}
+	answer, usage, duration, err := e.topics.ResolveWithProfile(ctx, scope, items, nil, settings.ReasoningEvaluationProfile)
+	e.recordLivingTopicModelInvocation("living_topic_understanding", "preview", settings.ReasoningEvaluationProfile, usage, duration, err)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = validate(); err != nil {
+		return nil, err
+	}
+	out := []DiscoveryFinding{}
+	for _, claim := range answer.Claims {
+		finding := DiscoveryFinding{Text: claim.Text, Assessment: claim.Assessment}
+		for i, item := range items {
+			for _, id := range claim.EvidenceIDs {
+				if id == item.ID {
+					finding.References = append(finding.References, i+1)
+					break
+				}
+			}
+		}
+		if len(finding.References) > 0 && len(finding.References) == len(claim.EvidenceIDs) {
+			out = append(out, finding)
+		}
+	}
+	return out, nil
+}
