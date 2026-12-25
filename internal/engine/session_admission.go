@@ -71,7 +71,7 @@ func (e *Engine) startSession(ctx context.Context, intent string, policy domain.
 }
 
 func (e *Engine) startSessionWithComparison(ctx context.Context, intent string, policy domain.UpdatePolicy, compare bool) (domain.Session, error) {
-	e.operation.Lock()
+	e.operation.lockFor("startSessionWithComparison")
 	operationLocked := true
 	defer func() {
 		if operationLocked {

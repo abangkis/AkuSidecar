@@ -25,7 +25,7 @@ func (e *Engine) QueueTargetedMediaRecapture(ctx context.Context, timelineID str
 	if e.developmentSources != nil {
 		return domain.MediaRecapture{}, errors.New("development session media recapture unavailable")
 	}
-	e.operation.Lock()
+	e.operation.lockFor("QueueTargetedMediaRecapture")
 	defer e.operation.Unlock()
 	item, err := e.store.TimelineItem(ctx, timelineID)
 	if err != nil {
@@ -260,7 +260,7 @@ func (e *Engine) ApplyPassiveXMediaEvidence(ctx context.Context, timelineID, bri
 		return domain.MediaRecapture{}, false, errors.New("development session passive media recapture unavailable")
 	}
 	defer e.releaseTerminalCaptureSessions(context.Background())
-	e.operation.Lock()
+	e.operation.lockFor("ApplyPassiveXMediaEvidence")
 	defer e.operation.Unlock()
 	recapture, updated, err := e.store.ApplyPassiveXMediaEvidence(ctx, timelineID, bridgeID, value)
 	if err == nil && updated {

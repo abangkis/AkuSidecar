@@ -89,7 +89,7 @@ func (e *Engine) ReasoningRuntime() ReasoningRuntimeProfile {
 }
 
 func (e *Engine) DiscoverReasoningExecutable(ctx context.Context) (ReasoningRuntimeProfile, error) {
-	e.operation.Lock()
+	e.operation.lockFor("DiscoverReasoningExecutable")
 	defer e.operation.Unlock()
 	runtime, ok := e.provider.(reasoning.ExecutableRuntime)
 	if !ok {

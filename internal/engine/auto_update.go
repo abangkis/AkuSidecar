@@ -151,7 +151,7 @@ func localBudgetResetAt(now time.Time) string {
 }
 
 func (e *Engine) RevealPreparedBatch(ctx context.Context, sessionID, presentation string) (domain.PreparedBatch, error) {
-	e.operation.Lock()
+	e.operation.lockFor("RevealPreparedBatch")
 	defer e.operation.Unlock()
 	batch, err := e.store.RevealPreparedBatch(ctx, sessionID, presentation)
 	e.store.ObserveDatabaseError(err)
@@ -169,7 +169,7 @@ func (e *Engine) RevealPreparedBatch(ctx context.Context, sessionID, presentatio
 }
 
 func (e *Engine) ResetAutoUpdateDailyQuota(ctx context.Context) (domain.AutoUpdateStatus, error) {
-	e.operation.Lock()
+	e.operation.lockFor("ResetAutoUpdateDailyQuota")
 	defer e.operation.Unlock()
 	if _, err := e.store.ResetAutoUpdateDailyQuota(ctx); err != nil {
 		return domain.AutoUpdateStatus{}, err
@@ -179,7 +179,7 @@ func (e *Engine) ResetAutoUpdateDailyQuota(ctx context.Context) (domain.AutoUpda
 }
 
 func (e *Engine) ConfirmAutoUpdateUsageRestored(ctx context.Context) (domain.AutoUpdateStatus, error) {
-	e.operation.Lock()
+	e.operation.lockFor("ConfirmAutoUpdateUsageRestored")
 	defer e.operation.Unlock()
 	if active, err := e.store.HasActiveSession(ctx); err != nil {
 		return domain.AutoUpdateStatus{}, err

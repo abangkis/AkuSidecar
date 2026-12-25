@@ -36,7 +36,7 @@ type ollamaReadinessSnapshot struct {
 // bounded, non-generative model-metadata probe so a stored key is not treated
 // as usable solely because it exists.
 func (e *Engine) ReasoningProviderReadiness(ctx context.Context) ([]config.ProviderSummary, error) {
-	e.operation.Lock()
+	e.operation.lockFor("ReasoningProviderReadiness")
 	defer e.operation.Unlock()
 	settings, err := e.store.GetSettings(ctx)
 	if err != nil {

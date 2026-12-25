@@ -14,7 +14,7 @@ import (
 // Serialize the durable next choice with session creation. A running batch
 // finishes or is explicitly cancelled before admission can use the choice.
 func (e *Engine) SetNextRecommendation(ctx context.Context, version string) error {
-	e.operation.Lock()
+	e.operation.lockFor("SetNextRecommendation")
 	defer e.operation.Unlock()
 	if err := e.store.RequireHealthyDatabase(ctx); err != nil {
 		return err
@@ -33,7 +33,7 @@ func (e *Engine) SetNextRecommendation(ctx context.Context, version string) erro
 }
 
 func (e *Engine) SaveReaderRules(ctx context.Context, p domain.ReaderRules) (domain.ReaderRules, error) {
-	e.operation.Lock()
+	e.operation.lockFor("SaveReaderRules")
 	defer e.operation.Unlock()
 	e.readerRulesMu.Lock()
 	defer e.readerRulesMu.Unlock()

@@ -450,7 +450,7 @@ func (e *Engine) AttachCaptureRuntime(ctx context.Context, owner *captureruntime
 	if owner == nil {
 		return captureruntime.ErrUnavailable
 	}
-	e.operation.Lock()
+	e.operation.lockFor("AttachCaptureRuntime")
 	defer e.operation.Unlock()
 	e.captureMu.Lock()
 	if e.captureOwner != nil {

@@ -62,7 +62,7 @@ func (e *Engine) Calibration(ctx context.Context, id string) (domain.Calibration
 }
 
 func (e *Engine) StartCalibration(ctx context.Context, sessionID, triggerKind string) (domain.CalibrationSession, error) {
-	e.operation.Lock()
+	e.operation.lockFor("StartCalibration")
 	defer e.operation.Unlock()
 	return e.startCalibrationLocked(ctx, sessionID, triggerKind)
 }
@@ -113,7 +113,7 @@ func (e *Engine) startCalibrationLocked(ctx context.Context, sessionID, triggerK
 }
 
 func (e *Engine) ensurePendingFirstCalibration(ctx context.Context, sessionID string) (*domain.CalibrationSession, error) {
-	e.operation.Lock()
+	e.operation.lockFor("ensurePendingFirstCalibration")
 	defer e.operation.Unlock()
 
 	status, err := e.store.CalibrationFirstRunStatus(ctx)
@@ -139,7 +139,7 @@ func (e *Engine) ensurePendingFirstCalibration(ctx context.Context, sessionID st
 }
 
 func (e *Engine) DecideCalibration(ctx context.Context, id string, ordinal int, decision domain.CalibrationDecision) (domain.CalibrationSession, error) {
-	e.operation.Lock()
+	e.operation.lockFor("DecideCalibration")
 	defer e.operation.Unlock()
 	if err := decision.Validate(); err != nil {
 		return domain.CalibrationSession{}, err

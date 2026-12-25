@@ -46,7 +46,7 @@ func (e *Engine) CreateLivingTopicWithCriteria(ctx context.Context, name, descri
 }
 
 func (e *Engine) CreateLivingTopicWithRoutingCriteria(ctx context.Context, input domain.LivingTopicCriteriaInput) (domain.LivingTopic, error) {
-	e.operation.Lock()
+	e.operation.lockFor("CreateLivingTopicWithRoutingCriteria")
 	topic, err := e.store.CreateLivingTopicWithRoutingCriteria(ctx, input)
 	e.operation.Unlock()
 	if err != nil {
@@ -74,7 +74,7 @@ func (e *Engine) UpdateLivingTopicCriteria(ctx context.Context, id, name, descri
 }
 
 func (e *Engine) UpdateLivingTopicRoutingCriteria(ctx context.Context, id string, input domain.LivingTopicCriteriaInput) (domain.LivingTopic, error) {
-	e.operation.Lock()
+	e.operation.lockFor("UpdateLivingTopicRoutingCriteria")
 	_, changed, err := e.store.UpdateLivingTopicRoutingCriteria(ctx, id, input)
 	e.operation.Unlock()
 	if err != nil {
@@ -88,7 +88,7 @@ func (e *Engine) UpdateLivingTopicRoutingCriteria(ctx context.Context, id string
 }
 
 func (e *Engine) ReviewLivingTopicCandidate(ctx context.Context, topicID, memoryID, action string) (domain.LivingTopicDetail, error) {
-	e.operation.Lock()
+	e.operation.lockFor("ReviewLivingTopicCandidate")
 	_, err := e.store.ReviewLivingTopicCandidate(ctx, topicID, memoryID, action)
 	e.operation.Unlock()
 	if err != nil {
@@ -115,7 +115,7 @@ func (e *Engine) SearchTopicEvidence(ctx context.Context, query string) ([]domai
 }
 
 func (e *Engine) InvestigateTopic(ctx context.Context, req domain.TopicInvestigation) (string, error) {
-	e.operation.Lock()
+	e.operation.lockFor("InvestigateTopic")
 	id, replay, err := e.store.ApplyDiscovery(ctx, req)
 	e.operation.Unlock()
 	if err == nil && !replay {
@@ -130,7 +130,7 @@ func (e *Engine) InvestigateTopic(ctx context.Context, req domain.TopicInvestiga
 }
 
 func (e *Engine) AddLivingTopicMember(ctx context.Context, topicID, memoryID string) (domain.LivingTopicDetail, error) {
-	e.operation.Lock()
+	e.operation.lockFor("AddLivingTopicMember")
 	_, err := e.store.AddLivingTopicMember(ctx, topicID, memoryID)
 	e.operation.Unlock()
 	if err != nil {
@@ -141,7 +141,7 @@ func (e *Engine) AddLivingTopicMember(ctx context.Context, topicID, memoryID str
 }
 
 func (e *Engine) RemoveLivingTopicMember(ctx context.Context, topicID, memoryID string) (domain.LivingTopicDetail, error) {
-	e.operation.Lock()
+	e.operation.lockFor("RemoveLivingTopicMember")
 	_, err := e.store.RemoveLivingTopicMember(ctx, topicID, memoryID)
 	e.operation.Unlock()
 	if err != nil {
@@ -152,7 +152,7 @@ func (e *Engine) RemoveLivingTopicMember(ctx context.Context, topicID, memoryID 
 }
 
 func (e *Engine) MoveLivingTopicMember(ctx context.Context, fromTopicID, toTopicID, memoryID string) (domain.LivingTopicMembershipMove, error) {
-	e.operation.Lock()
+	e.operation.lockFor("MoveLivingTopicMember")
 	move, err := e.store.MoveLivingTopicMember(ctx, fromTopicID, toTopicID, memoryID)
 	e.operation.Unlock()
 	if err != nil {
@@ -164,7 +164,7 @@ func (e *Engine) MoveLivingTopicMember(ctx context.Context, fromTopicID, toTopic
 }
 
 func (e *Engine) UndoLivingTopicMemberMove(ctx context.Context, moveID string) (domain.LivingTopicMembershipMove, error) {
-	e.operation.Lock()
+	e.operation.lockFor("UndoLivingTopicMemberMove")
 	move, err := e.store.UndoLivingTopicMemberMove(ctx, moveID)
 	e.operation.Unlock()
 	if err != nil {

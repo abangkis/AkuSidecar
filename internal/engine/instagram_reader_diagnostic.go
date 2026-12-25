@@ -94,7 +94,7 @@ func (e *Engine) runInstagramDiagnostic(ctx context.Context, operation string, a
 	if nilContext || ctx.Err() != nil {
 		return reject("canceled", "context_canceled", ctx.Err())
 	}
-	if !e.operation.TryLock() {
+	if !e.operation.tryLockFor("runInstagramDiagnostic") {
 		return reject("busy", "operation_busy", nil)
 	}
 	defer e.operation.Unlock()

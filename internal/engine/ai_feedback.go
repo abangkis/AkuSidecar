@@ -8,7 +8,7 @@ import (
 )
 
 func (e *Engine) AddAIFeedback(ctx context.Context, timelineID string, input domain.AIFeedbackInput) (domain.AIFeedbackEvent, error) {
-	e.operation.Lock()
+	e.operation.lockFor("AddAIFeedback")
 	defer e.operation.Unlock()
 	feedback, err := e.store.AddAIFeedback(ctx, timelineID, input)
 	if err != nil || input.Verdict != "unsure" {
@@ -31,7 +31,7 @@ func (e *Engine) AddAIFeedback(ctx context.Context, timelineID string, input dom
 	return feedback, nil
 }
 func (e *Engine) UndoAIFeedback(ctx context.Context, id string) (domain.AIFeedbackEvent, error) {
-	e.operation.Lock()
+	e.operation.lockFor("UndoAIFeedback")
 	defer e.operation.Unlock()
 	return e.store.UndoAIFeedback(ctx, id)
 }

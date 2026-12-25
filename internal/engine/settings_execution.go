@@ -17,13 +17,14 @@ func (e *Engine) SaveSettings(ctx context.Context, value domain.Settings) (domai
 
 // SettingsSaveTiming only contains phase durations and persistence state.
 type SettingsSaveTiming struct {
-	WaitMS       int64 `json:"waitMs"`
-	ValidateMS   int64 `json:"validateMs"`
-	WriteMS      int64 `json:"writeMs"`
-	ApplyMS      int64 `json:"applyMs"`
-	RetentionMS  int64 `json:"retentionMs"`
-	Persisted    bool  `json:"persisted"`
-	RetentionRan bool  `json:"retentionRan"`
+	WaitMS       int64             `json:"waitMs"`
+	LockWait     *SettingsLockWait `json:"lockWait,omitempty"`
+	ValidateMS   int64             `json:"validateMs"`
+	WriteMS      int64             `json:"writeMs"`
+	ApplyMS      int64             `json:"applyMs"`
+	RetentionMS  int64             `json:"retentionMs"`
+	Persisted    bool              `json:"persisted"`
+	RetentionRan bool              `json:"retentionRan"`
 }
 
 // ErrSettingsRetention means preferences were committed but cleanup failed.
@@ -31,11 +32,9 @@ var ErrSettingsRetention = errors.New("apply retention settings")
 
 // SaveSettingsTimed fills timing even on validation or storage failure.
 func (e *Engine) SaveSettingsTimed(ctx context.Context, value domain.Settings, timing *SettingsSaveTiming) (domain.Settings, error) {
-	start := time.Now()
-	e.operation.Lock()
+	e.operation.lockSettings(timing)
 	defer e.operation.Unlock()
-	*timing = SettingsSaveTiming{WaitMS: time.Since(start).Milliseconds()}
-	start = time.Now()
+	start := time.Now()
 	phase := &timing.ValidateMS
 	defer func() { *phase = time.Since(start).Milliseconds() }()
 	next := func(ms *int64) {

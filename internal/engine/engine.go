@@ -57,7 +57,7 @@ type Engine struct {
 	config                                   config.Config
 	epoch                                    string
 	mu                                       sync.RWMutex
-	operation                                sync.Mutex
+	operation                                operationLock
 	readerRulesMu                            sync.RWMutex
 	instagramReaderDiagnosticUsed            bool // guarded by operation
 	instagramReaderDiagnosticMu              sync.RWMutex
@@ -127,7 +127,7 @@ func (e *Engine) Onboarding(ctx context.Context) (domain.OnboardingState, error)
 	return e.store.Onboarding(ctx)
 }
 func (e *Engine) CompleteOnboarding(ctx context.Context, sources []domain.Source) (domain.OnboardingState, error) {
-	e.operation.Lock()
+	e.operation.lockFor("CompleteOnboarding")
 	defer e.operation.Unlock()
 	current, err := e.store.Onboarding(ctx)
 	if err != nil {
@@ -317,7 +317,7 @@ func (e *Engine) AddFeedback(ctx context.Context, timelineID string, value domai
 }
 
 func (e *Engine) ReevaluateFailedRun(ctx context.Context, runID string) (domain.Run, error) {
-	e.operation.Lock()
+	e.operation.lockFor("ReevaluateFailedRun")
 	defer e.operation.Unlock()
 	if active, err := e.store.ActiveSession(ctx); err != nil {
 		return domain.Run{}, err
@@ -336,23 +336,23 @@ func (e *Engine) SemanticEventSuggestions(ctx context.Context, timelineID string
 	return e.store.SuggestSemanticEvents(ctx, timelineID, limit)
 }
 func (e *Engine) CorrectSemanticEvent(ctx context.Context, timelineID, action, targetEventID, targetRelation string) (domain.EventCorrection, error) {
-	e.operation.Lock()
+	e.operation.lockFor("CorrectSemanticEvent")
 	defer e.operation.Unlock()
 	return e.store.CorrectSemanticEvent(ctx, timelineID, action, targetEventID, targetRelation)
 }
 func (e *Engine) UndoSemanticCorrection(ctx context.Context, id string) (domain.EventCorrection, error) {
-	e.operation.Lock()
+	e.operation.lockFor("UndoSemanticCorrection")
 	defer e.operation.Unlock()
 	return e.store.UndoSemanticCorrection(ctx, id)
 }
 func (e *Engine) ResetLearning(ctx context.Context) error {
-	e.operation.Lock()
+	e.operation.lockFor("ResetLearning")
 	defer e.operation.Unlock()
 	e.comparison.clear("")
 	return e.store.ResetLearning(ctx)
 }
 func (e *Engine) CleanDatabase(ctx context.Context, request store.DatabaseCleanupRequest) (store.DatabaseCleanupResult, error) {
-	e.operation.Lock()
+	e.operation.lockFor("CleanDatabase")
 	defer e.operation.Unlock()
 	e.comparison.clear("")
 	if active, err := e.store.ActiveMediaRecapture(ctx); err != nil {

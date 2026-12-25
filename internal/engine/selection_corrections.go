@@ -10,7 +10,7 @@ import (
 )
 
 func (e *Engine) CorrectSelection(ctx context.Context, runID, candidateRef string) (domain.SelectionCorrection, domain.TimelineItem, error) {
-	e.operation.Lock()
+	e.operation.lockFor("CorrectSelection")
 	defer e.operation.Unlock()
 	if active, err := e.store.ActiveSession(ctx); err != nil {
 		return domain.SelectionCorrection{}, domain.TimelineItem{}, err
@@ -55,7 +55,7 @@ func (e *Engine) CorrectSelection(ctx context.Context, runID, candidateRef strin
 }
 
 func (e *Engine) UndoSelectionCorrection(ctx context.Context, id string) (domain.SelectionCorrection, error) {
-	e.operation.Lock()
+	e.operation.lockFor("UndoSelectionCorrection")
 	defer e.operation.Unlock()
 	if active, err := e.store.ActiveSession(ctx); err != nil {
 		return domain.SelectionCorrection{}, err

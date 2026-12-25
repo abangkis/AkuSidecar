@@ -9,7 +9,7 @@ import (
 )
 
 func (e *Engine) FullReset(ctx context.Context) (store.FullResetResult, error) {
-	e.operation.Lock()
+	e.operation.lockFor("FullReset")
 	defer e.operation.Unlock()
 	e.comparison.clear("")
 	e.cancelDeepDetections()
