@@ -1,5 +1,7 @@
 
 
+import { refreshSchedulerStatus, schedulerSnapshot } from "./auto-update-refresh.js";
+
 export function createAppLifecycle({
   $, BOOTSTRAP_RETRY_MS, BOOTSTRAP_TIMEOUT_MS, api, bridgeActionLoop, clearNotice, getInstagramTrialControls, onboardingRequiresSetup, pingBridge, refreshLivingTopicNotificationProjection, renderActiveReasoningProvider, renderAutoUpdateStatus, renderBridge, renderCollectionRuntime, renderLibrary, renderLibrarySourceOptions, renderSession, renderSettings, renderSourceControls, renderSourceSessionReadiness, renderTimeline, setPill, setView, showCalibration, showError, showNotice, showOnboarding, startPolling, state, syncRunButtons, getXDailyControls
 }) {
@@ -21,9 +23,10 @@ export function createAppLifecycle({
     const now = Date.now();
     if (!force && now - state.lastUIActivitySentAt < 60_000) return;
     state.lastUIActivitySentAt = now;
+    const isCurrent = schedulerSnapshot(state);
     api("/api/ui/activity", { method: "POST" })
       .then(({ autoUpdate }) => {
-        if (!autoUpdate || !state.bootstrap) return;
+        if (!autoUpdate || !isCurrent()) return;
         state.bootstrap.autoUpdate = autoUpdate;
         renderAutoUpdateStatus(autoUpdate);
       })
@@ -132,12 +135,10 @@ export function createAppLifecycle({
   async function pollAutoUpdate() {
     if (!state.bootstrap || state.pollInFlight) return;
     try {
-      const [{ autoUpdate }, { session }] = await Promise.all([
-        api("/api/auto-update/status"),
+      const [, { session }] = await Promise.all([
+        refreshSchedulerStatus({ state, api, renderAutoUpdateStatus }),
         api("/api/sessions/active"),
       ]);
-      state.bootstrap.autoUpdate = autoUpdate;
-      renderAutoUpdateStatus(autoUpdate);
       if (!state.session && session) {
         state.session = session;
         renderSession();

@@ -1,3 +1,4 @@
+import { refreshSchedulerStatus } from "./auto-update-refresh.js";
 import { mergeSection, sectionChanged } from "./settings-sections.js";
 import { bindReaderRules } from "./reader-rules.js";
 import { renderRecommendationSwitch } from "./recommendation-switch.js";
@@ -417,17 +418,13 @@ export function createSettingsFeature({
         ? "Saved · the selected reasoning provider is now active." : "Saved";
       outcome = warning ? "retention_failed" : "saved";
       applied = performance.now();
+      // The PUT is authoritative. Scheduler telemetry must not hold the form lock.
+      if (plan.schedule) void refreshSchedulerStatus({ state, api, renderAutoUpdateStatus, afterSave: true });
       if (plan.timeline) {
         if (await refreshTimeline({ preserveScroll: true }) === false) {
           outcome = "refresh_failed";
           status.textContent += " · Timeline refresh failed. Reload to retry.";
         }
-      }
-      // A Timeline page carries the queue, but not the full scheduler policy.
-      if (plan.schedule) {
-        const { autoUpdate } = await api("/api/auto-update/status");
-        state.bootstrap.autoUpdate = autoUpdate;
-        renderAutoUpdateStatus(autoUpdate);
       }
       return saved;
     } catch (error) {
