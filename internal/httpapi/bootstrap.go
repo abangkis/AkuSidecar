@@ -50,7 +50,7 @@ func (s *Server) bootstrap(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
-	health, err := s.store.DatabaseHealth(ctx)
+	health, err := s.store.RecentDatabaseHealth(ctx)
 	if err != nil {
 		return err
 	}

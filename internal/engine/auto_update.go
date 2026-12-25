@@ -154,6 +154,7 @@ func (e *Engine) RevealPreparedBatch(ctx context.Context, sessionID, presentatio
 	e.operation.Lock()
 	defer e.operation.Unlock()
 	batch, err := e.store.RevealPreparedBatch(ctx, sessionID, presentation)
+	e.store.ObserveDatabaseError(err)
 	if err == nil {
 		if settings, settingsErr := e.store.GetSettings(ctx); settingsErr != nil {
 			operational.Problem(e.logger, "auto_update", "read_adaptive_mode", "failed", settingsErr, "")

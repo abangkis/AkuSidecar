@@ -18,7 +18,7 @@ function fixture() {
   };
 }
 
-function harness(t, initial = fixture(), loadAds) {
+function harness(t, initial = fixture(), loadAds, batchApi) {
   const globals = { document: globalThis.document, window: globalThis.window, clearTimeout: globalThis.clearTimeout };
   t.after(() => Object.assign(globalThis, globals));
   class Element {
@@ -63,7 +63,8 @@ function harness(t, initial = fixture(), loadAds) {
   const ui = createTimelineRendering({
     loadAds,
     $, state, AI_DEEP_POLL_INTERVAL_MS: 5000,
-    api: async () => { counts.fetches++; if (fetchError) throw fetchError; return copy(response); },
+    syncRunButtons: noop, showNotice: () => counts.notices = (counts.notices || 0) + 1,
+    api: batchApi || (async () => { counts.fetches++; if (fetchError) throw fetchError; return copy(response); }),
     buildTimelineItem: entry => { counts.builds++; if (failBuild) throw Error("Fixture render failed"); const node = new Element(); node.entry = entry; return node; },
     closeTimelineContentContextDrawer: noop, formatDate: String,
     renderAutoUpdateStatus: () => counts.status++, schedulePassiveMediaEnrichment: () => counts.enrichment++,
@@ -438,4 +439,77 @@ test("Unsupported sources and incomplete or mismatched ad evidence keep their no
   items[4] = xAd("4", " ");
   items.push(xAd("missing", undefined));
   assert.deepEqual(h.ui.routeAIDetectedItems(items).inline, items);
+});
+
+test("batch loading reports phase timings after a frame without post identifiers", async t => {
+  const data = fixture();
+  const times = [], frames = [], requests = [];
+  let clock = 0;
+  const h = harness(t, data, undefined, async (path, options) => {
+    requests.push(path);
+    if (path.endsWith("/status")) { clock += 30; return {autoUpdate:{preparedBatches:[{sessionId:"batch-1"}]}}; }
+    if (path.endsWith("/reveal")) { clock += 20; return {batch:{itemCount:1}}; }
+    if (path.startsWith("/api/timeline?")) { clock += 70; return data; }
+    times.push(options.body);
+  });
+  h.state.bootstrap.deployment = {mode:"development"};
+  h.viewport.performance = {now:()=>clock};
+  h.viewport.requestAnimationFrame = fn=>frames.push(fn);
+  h.viewport.clearTimeout = id=>h.timers.delete(id);
+  assert.equal(await h.ui.revealPreparedBatch("continue"), true);
+  assert.equal(requests.length, 3);
+  h.cards()[0].getClientRects = () => [1];
+  frames.shift()();
+  assert.equal(times.length, 0);
+  clock += 32;
+  frames.shift()();
+  assert.deepEqual(times, [{placement:"append",statusMs:30,revealMs:20,timelineMs:70,renderMs:0,frameMs:32,totalMs:152,outcome:"rendered"}]);
+  assert.equal(h.viewport.scrollY,900);
+});
+
+test("a committed reveal with a failed refresh never announces success or starts another batch",async t=>{
+  const samples=[];
+  const h=harness(t,fixture(),undefined,async(path,opts)=>{
+    if(path.endsWith("/status")) return {autoUpdate:{preparedBatches:[{sessionId:"batch-1"}]}};
+    if(path.endsWith("/reveal")) return {batch:{itemCount:1}};
+    if(path.startsWith("/api/timeline?")) throw Error("read failed");
+    samples.push(opts.body);
+  });
+  h.state.bootstrap.deployment={mode:"development"};
+  h.viewport.performance=performance;
+  assert.equal(await h.ui.revealPreparedBatch("latest"),true);
+  assert.equal(h.counts.notices,undefined);
+  assert.equal(h.errors.length,1);
+  assert.equal(samples[0].outcome,"timeline_failed");
+  assert.equal(h.state.revealingPreparedBatch,false);
+});
+
+test("Load next batch prepends the new card, leaves previous items and records one sample", async t=>{
+  const data = fixture(), samples = [], frames = [];
+  const old = {...data.items[0], id:"old", sessionId:"old-batch"};
+  data.items.unshift(old);
+  const h = harness(t,data,undefined,async(path,options)=>{
+    if (path.endsWith("/status")) return {autoUpdate:{preparedBatches:[{sessionId:"batch-1"}]}};
+    if (path.endsWith("/reveal")) {
+      assert.equal(options.body.presentation,"prepend");
+      return {batch:{itemCount:1}};
+    }
+    if (path.startsWith("/api/timeline?")) return data;
+    samples.push(options.body);
+  });
+  h.state.bootstrap.deployment={mode:"development"};
+  h.state.timelineItems=[old];
+  h.viewport.performance=performance;
+  h.viewport.requestAnimationFrame=fn=>frames.push(fn);
+  h.viewport.clearTimeout=id=>h.timers.delete(id);
+  const previous=globalThis.requestAnimationFrame;
+  t.after(()=>{globalThis.requestAnimationFrame=previous;});
+  globalThis.requestAnimationFrame=h.viewport.requestAnimationFrame;
+  h.$("#timeline-heading").scrollIntoView=()=>{};
+  assert.equal(await h.ui.revealPreparedBatch("latest"),true);
+  assert.deepEqual(h.cards().map(x=>x.dataset.timelineId),["post-1","old"]);
+  h.cards()[0].getClientRects=()=>[1];
+  while(frames.length) frames.shift()();
+  assert.equal(h.counts.notices,1);
+  assert.deepEqual(samples.map(x=>[x.outcome,x.placement]),[["rendered","prepend"]]);
 });

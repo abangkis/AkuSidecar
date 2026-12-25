@@ -1,3 +1,4 @@
+import { startBatchTiming } from "./batch-timing.js";
 import { backToTopBoundaryBottom } from "./timeline-content-context-state.js";
 import { backToTopHorizontalPosition } from "./timeline-scroll-layout.js";
 import { decorateTimelineConversation, planTimelineConversations } from "./timeline-conversations.js";
@@ -286,6 +287,7 @@ export function createTimelineRendering({
       const configuredLimit = state.bootstrap?.settings?.timelineCapacity ?? 24;
       const limit = Math.min(50, configuredLimit + Math.max(0, options.extraItems || 0));
       const { items, timelineBatches, latestCheck, autoUpdate } = await api(`/api/timeline?limit=${limit}&offset=0`);
+      options.timing?.mark("render");
       if (state.bootstrap) state.bootstrap.latestCheck = latestCheck ?? null;
       if (state.bootstrap) state.bootstrap.timelineBatches = timelineBatches ?? state.bootstrap.timelineBatches ?? [];
       if (state.bootstrap) state.bootstrap.autoUpdate = autoUpdate ?? state.bootstrap.autoUpdate;
@@ -302,11 +304,13 @@ export function createTimelineRendering({
       const render = () => renderTimeline(timelineItems, latestCheck ?? null, state.timelineBatches, options.highlightSessionID || "");
       if (options.preserveScroll) renderWithCurrentScroll(render);
       else render();
+      return true;
     } catch (error) {
       // A failed explicit refresh must not strand detection on the retained
       // presentation. The invalidated staged response remains discarded.
       scheduleAIDeepRefresh(routeAIDetectedItems(state.timelineItems ?? []).pending);
       showError(error);
+      return false;
     }
   }
 
@@ -328,6 +332,10 @@ export function createTimelineRendering({
 
   async function revealPreparedBatch(presentation) {
     if (state.revealingPreparedBatch) return false;
+    const latest = presentation === "latest";
+    const revealPlacement = latest ? "prepend" : "append";
+    const timing = state.bootstrap?.deployment?.mode === "development"
+      ? startBatchTiming({ api, placement: revealPlacement }) : null;
     state.revealingPreparedBatch = true;
     syncRunButtons();
     let sessionID = "";
@@ -336,37 +344,41 @@ export function createTimelineRendering({
       if (state.bootstrap) state.bootstrap.autoUpdate = autoUpdate;
       renderAutoUpdateStatus(autoUpdate);
       sessionID = autoUpdate?.preparedBatches?.[0]?.sessionId || "";
-      if (!sessionID) return false;
+      if (!sessionID) { timing?.finish("empty"); return false; }
       const previousItems = [...state.timelineItems];
-      const revealPlacement = presentation === "latest" ? "prepend" : "append";
+      timing?.mark("reveal");
       const { batch } = await api(`/api/auto-update/batches/${encodeURIComponent(sessionID)}/reveal`, {
         method: "POST",
         body: { presentation: revealPlacement },
       });
-      if (presentation === "latest") {
-        await refreshTimeline({
-          revealedSessionID: sessionID,
-          revealPlacement,
-          previousItems,
-          extraItems: batch?.itemCount || 0,
-        });
+      timing?.mark("timeline");
+      const refreshed = await refreshTimeline({
+        revealedSessionID: sessionID,
+        revealPlacement,
+        previousItems,
+        extraItems: batch?.itemCount || 0,
+        preserveScroll: !latest,
+        highlightSessionID: latest ? "" : sessionID,
+        timing,
+      });
+      // The batch has already been consumed. A failed refresh must not start
+      // an unrelated visible update or claim the new items are on screen.
+      if (!refreshed) { timing?.finish(); return true; }
+      timing?.afterRender(() => {
+        if (state.currentView !== "timeline") return false;
+        const ids = new Set(state.timelineItems.filter(item => item.sessionId === sessionID).map(item => item.id));
+        return [...$("#result-items").children].some(card => ids.has(card.dataset.timelineId) && card.getClientRects().length);
+      });
+      if (latest) {
         showNotice(`Loaded ${batch?.itemCount || 0} item${batch?.itemCount === 1 ? "" : "s"} from the next prepared batch.`);
         requestAnimationFrame(() => {
           $("#timeline-heading")?.scrollIntoView({ block: "start", behavior: "smooth" });
           $("#timeline-heading")?.focus({ preventScroll: true });
         });
-      } else {
-        await refreshTimeline({
-          revealedSessionID: sessionID,
-          revealPlacement,
-          previousItems,
-          extraItems: batch?.itemCount || 0,
-          preserveScroll: true,
-          highlightSessionID: sessionID,
-        });
       }
       return true;
     } catch (error) {
+      timing?.finish();
       showError(error);
       return false;
     } finally {

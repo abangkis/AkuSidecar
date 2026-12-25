@@ -50,6 +50,7 @@ func (e *Engine) StartComparison(ctx context.Context) (domain.Session, error) {
 }
 
 func (e *Engine) startAutoUpdateMode(ctx context.Context, force, preserveAdaptive, compare bool) (session domain.Session, resultErr error) {
+	defer func() { e.store.ObserveDatabaseError(resultErr) }()
 	if err := e.store.ExpirePreparedBatches(ctx); err != nil {
 		return domain.Session{}, err
 	}

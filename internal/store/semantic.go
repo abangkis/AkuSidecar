@@ -791,9 +791,14 @@ func (s *Store) cleanupOrphanSemanticEvents(ctx context.Context) error {
 	return err
 }
 
-func (s *Store) EnforceRetention(ctx context.Context, settings domain.Settings) (domain.RetentionResult, error) {
+func (s *Store) EnforceRetention(ctx context.Context, settings domain.Settings) (result domain.RetentionResult, failure error) {
+	defer func() {
+		if failure != nil {
+			s.invalidateHealth()
+		}
+	}()
 	cutoff := s.Now().UTC().AddDate(0, 0, -settings.KnowledgeRetentionDays).Format(time.RFC3339Nano)
-	result := domain.RetentionResult{LimitBytes: int64(settings.KnowledgeStorageLimitMB) * 1024 * 1024}
+	result = domain.RetentionResult{LimitBytes: int64(settings.KnowledgeStorageLimitMB) * 1024 * 1024}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return result, err

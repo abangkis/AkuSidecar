@@ -81,7 +81,7 @@ func (e *Engine) startSessionWithComparison(ctx context.Context, intent string, 
 	if e.collectionRuntime != nil && e.collectionRuntime.Status().Pending {
 		return domain.Session{}, errors.New("collection mode transition is pending; finish active capture or close source/reader windows")
 	}
-	if err := e.store.RequireHealthyDatabase(ctx); err != nil {
+	if err := e.store.RequireCollectionHealth(ctx); err != nil {
 		return domain.Session{}, err
 	}
 	if compare {

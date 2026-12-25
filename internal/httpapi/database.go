@@ -9,7 +9,7 @@ import (
 
 func (s *Server) databaseHealth(w http.ResponseWriter, r *http.Request) error {
 	ctx := r.Context()
-	health, err := s.store.DatabaseHealth(ctx)
+	health, err := s.store.RecentDatabaseHealth(ctx)
 	if err != nil {
 		return err
 	}

@@ -19,6 +19,8 @@ import (
 )
 
 type Store struct {
+	health                  healthMonitor
+	dsn                     string
 	timelineAds             timelineAdIndex
 	diagnosticLogger        *log.Logger
 	db                      *sql.DB
@@ -106,7 +108,7 @@ func openWithClock(path string, defaults domain.Settings, clock Clock, publishRu
 		db.Close()
 		return nil, err
 	}
-	store := &Store{db: db, path: path, clock: clock}
+	store := &Store{db: db, path: path, clock: clock, dsn: dsn}
 	if err := store.initialize(defaults); err != nil {
 		db.Close()
 		return nil, err

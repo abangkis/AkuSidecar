@@ -45,6 +45,7 @@ type FullResetResult struct {
 }
 
 func (s *Store) FullReset(ctx context.Context, defaults domain.Settings) (FullResetResult, error) {
+	defer s.invalidateHealth()
 	if err := s.requireIdle(ctx); err != nil {
 		return FullResetResult{}, err
 	}

@@ -284,6 +284,8 @@ func main() {
 	if err := runtime.ResumeLivingTopicUnderstanding(context.Background()); err != nil {
 		operational.Problem(logger, "living_topics", "resume_understanding", "degraded", err, "")
 	}
+	stopHealthMonitor := state.StartHealthMonitor()
+	defer stopHealthMonitor()
 	server, err := httpapi.New(cfg, state, runtime, logger)
 	fatal(logger, "create_http_server", err)
 	// Export remains off: only an explicit adapter config can select an endpoint.

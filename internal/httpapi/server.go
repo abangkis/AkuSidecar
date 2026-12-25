@@ -240,6 +240,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 		return s.openExtensionsHTTP(w, r)
 	case r.Method == http.MethodGet && p == "/api/diagnostics/export":
 		return s.exportDiagnostics(w, r)
+	case r.Method == http.MethodPost && p == "/api/diagnostics/batch-timing" && strings.TrimSpace(s.config.Deployment.Mode) == "development":
+		return s.recordBatchTiming(w, r)
 	case p == "/api/diagnostics/ui-performance" && (r.Method == http.MethodGet || r.Method == http.MethodPost):
 		return s.uiPerformance(w, r)
 	case r.Method == http.MethodGet && p == "/api/health":
@@ -636,6 +638,9 @@ func writeJSON(w http.ResponseWriter, status int, value any) error {
 	return err
 }
 func (s *Server) writeError(w http.ResponseWriter, err error) {
+	if s.store != nil {
+		s.store.ObserveDatabaseError(err)
+	}
 	value := apiError{Status: http.StatusInternalServerError, Code: "internal_error", Message: "internal server error"}
 	if !errors.As(err, &value) {
 		operational.Problem(s.logger, "http", "request", "failed", err, "")

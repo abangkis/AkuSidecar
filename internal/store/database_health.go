@@ -246,6 +246,7 @@ func inspectDatabaseHealth(ctx context.Context, db healthDB) (DatabaseHealth, []
 }
 
 func (s *Store) DatabaseHealth(ctx context.Context) (DatabaseHealth, error) {
+	defer s.invalidateHealth()
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
 		return DatabaseHealth{}, err
@@ -255,6 +256,10 @@ func (s *Store) DatabaseHealth(ctx context.Context) (DatabaseHealth, error) {
 	if err != nil {
 		return h, err
 	}
+	return databaseStorageHealth(ctx, tx, h)
+}
+
+func databaseStorageHealth(ctx context.Context, tx healthDB, h DatabaseHealth) (DatabaseHealth, error) {
 	var pageCount, freePages, pageSize int64
 	for _, v := range []struct {
 		query  string
@@ -275,7 +280,7 @@ func (s *Store) DatabaseHealth(ctx context.Context) (DatabaseHealth, error) {
 	h.EffectiveDatabaseBytes = (pageCount - freePages) * pageSize
 	h.LimitBytes = int64(settings.KnowledgeStorageLimitMB) * 1024 * 1024
 	h.StoragePressure = h.EffectiveDatabaseBytes > h.LimitBytes
-	return h, err
+	return h, nil
 }
 
 func (s *Store) RequireHealthyDatabase(ctx context.Context) error {
@@ -301,6 +306,7 @@ type DatabaseCleanupResult struct {
 }
 
 func (s *Store) CleanDatabase(ctx context.Context, request DatabaseCleanupRequest) (DatabaseCleanupResult, error) {
+	defer s.invalidateHealth()
 	result := DatabaseCleanupResult{}
 	if !request.Confirmed || request.Fingerprint == "" {
 		return result, errors.New("explicit cleanup confirmation and fingerprint are required")
