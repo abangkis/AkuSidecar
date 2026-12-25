@@ -488,18 +488,19 @@ test("Load next batch prepends the new card, leaves previous items and records o
   const data = fixture(), samples = [], frames = [];
   const old = {...data.items[0], id:"old", sessionId:"old-batch"};
   data.items.unshift(old);
+  let clock = 0;
+  data.autoUpdate.preparedBatches = [{sessionId:"batch-1"}];
   const h = harness(t,data,undefined,async(path,options)=>{
-    if (path.endsWith("/status")) return {autoUpdate:{preparedBatches:[{sessionId:"batch-1"}]}};
     if (path.endsWith("/reveal")) {
       assert.equal(options.body.presentation,"prepend");
-      return {batch:{itemCount:1}};
+      clock += 120;
+      return {batch:{itemCount:1},page:{...data,preparedBatches:[]},timelineMs:80};
     }
-    if (path.startsWith("/api/timeline?")) return data;
     samples.push(options.body);
   });
   h.state.bootstrap.deployment={mode:"development"};
   h.state.timelineItems=[old];
-  h.viewport.performance=performance;
+  h.viewport.performance={now:()=>clock};
   h.viewport.requestAnimationFrame=fn=>frames.push(fn);
   h.viewport.clearTimeout=id=>h.timers.delete(id);
   const previous=globalThis.requestAnimationFrame;
@@ -511,5 +512,54 @@ test("Load next batch prepends the new card, leaves previous items and records o
   h.cards()[0].getClientRects=()=>[1];
   while(frames.length) frames.shift()();
   assert.equal(h.counts.notices,1);
+  assert.deepEqual(samples.map(x=>[x.statusMs,x.revealMs,x.timelineMs,x.totalMs]), [[0,40,80,120]]);
   assert.deepEqual(samples.map(x=>[x.outcome,x.placement]),[["rendered","prepend"]]);
+});
+
+test("a double click consumes just the cached batch and merges the returned queue", async t => {
+  const data = fixture(), requests = [];
+  const old = {...data.items[0], id:"old", sessionId:"old-batch"};
+  data.items.push(old);
+  data.autoUpdate = { preparedBatches:[{sessionId:"batch-1",itemCount:1}], preparedBatchLimit:3, dailyTokensUsed:123 };
+  const h = harness(t, data, undefined, async (path, options) => {
+    requests.push([path, options.body]);
+    return {batch:{itemCount:1}, page:{...data,preparedBatches:[{sessionId:"batch-2",itemCount:2}]}, timelineMs:80};
+  });
+  h.state.timelineItems = [old];
+  await Promise.all([h.ui.handleFinishLineAction(), h.ui.handleFinishLineAction()]);
+  assert.deepEqual(requests, [["/api/auto-update/batches/batch-1/reveal",{presentation:"append",timelineCapacity:12}]]);
+  assert.deepEqual(h.cards().map(x=>x.dataset.timelineId),["old","post-1"]);
+  assert.equal(h.viewport.scrollY,900);
+  assert.deepEqual(h.state.bootstrap.autoUpdate, {preparedBatches:[{sessionId:"batch-2",itemCount:2}],
+    preparedBatchLimit:3,availablePreparedSlots:2,adaptiveReadyItems:2,dailyTokensUsed:123});
+  assert.deepEqual(h.errors, []);
+});
+
+test("an expired cached batch refreshes the page without revealing the next batch", async t => {
+  const data = fixture(), requests = [];
+  data.autoUpdate.preparedBatches = [{sessionId:"expired"}];
+  const h = harness(t, data, undefined, async path => {
+    requests.push(path);
+    if (path.endsWith("/reveal")) throw Error("expired");
+    return {...data, preparedBatches:[{sessionId:"next",itemCount:1}]};
+  });
+  await h.ui.handleFinishLineAction();
+  assert.deepEqual(requests, ["/api/auto-update/batches/expired/reveal","/api/timeline?limit=12&offset=0&scope=page"]);
+  assert.equal(h.state.bootstrap.autoUpdate.preparedBatches[0].sessionId,"next");
+  assert.equal(h.errors.length,1);
+});
+
+test("a committed reveal with no page retries only the read and clears the queue", async t => {
+  const data = fixture(), requests = [];
+  data.autoUpdate.preparedBatches = [{sessionId:"batch-1"}];
+  const h = harness(t, data, undefined, async path => {
+    requests.push(path);
+    if (path.endsWith("/reveal")) return {batch:{itemCount:1}, refreshRequired:true};
+    return {...data, preparedBatches:[]};
+  });
+  await h.ui.handleFinishLineAction();
+  assert.deepEqual(requests, ["/api/auto-update/batches/batch-1/reveal","/api/timeline?limit=13&offset=0&scope=page"]);
+  assert.deepEqual(h.state.bootstrap.autoUpdate.preparedBatches, []);
+  assert.deepEqual(h.cards().map(x=>x.dataset.timelineId),["post-1"]);
+  assert.deepEqual(h.errors, []);
 });

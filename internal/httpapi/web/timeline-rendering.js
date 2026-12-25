@@ -70,8 +70,23 @@ export function createTimelineRendering({
     isVisible: () => state.currentView === "timeline",
     isApplying: () => refreshCoordinator.applying,
   });
+  function pageSnapshot(page) {
+    if (!Array.isArray(page.preparedBatches)) return page;
+    const current = state.bootstrap?.autoUpdate ?? {};
+    const preparedBatches = page.preparedBatches;
+    return { ...page, autoUpdate: {
+      ...current, preparedBatches,
+      availablePreparedSlots: Math.max(0, (current.preparedBatchLimit ?? 0) - preparedBatches.length),
+      adaptiveReadyItems: preparedBatches.reduce((sum, batch) => sum + batch.itemCount, 0),
+    } };
+  }
+
+  async function readPage(limit) {
+    return pageSnapshot(await api(`/api/timeline?limit=${limit}&offset=0&scope=page`));
+  }
+
   const refreshCoordinator = createTimelineRefreshCoordinator({
-    fetchSnapshot: () => api(`/api/timeline?limit=${Math.min(50, state.bootstrap?.settings?.timelineCapacity ?? 24)}&offset=0`),
+    fetchSnapshot: () => readPage(Math.min(50, state.bootstrap?.settings?.timelineCapacity ?? 24)),
     onSnapshot(snapshot) {
       if (state.bootstrap) state.bootstrap.autoUpdate = snapshot.autoUpdate ?? state.bootstrap.autoUpdate;
       renderAutoUpdateStatus(snapshot.autoUpdate);
@@ -286,7 +301,7 @@ export function createTimelineRendering({
     try {
       const configuredLimit = state.bootstrap?.settings?.timelineCapacity ?? 24;
       const limit = Math.min(50, configuredLimit + Math.max(0, options.extraItems || 0));
-      const { items, timelineBatches, latestCheck, autoUpdate } = await api(`/api/timeline?limit=${limit}&offset=0`);
+      const { items, timelineBatches, latestCheck, autoUpdate } = options.page ? pageSnapshot(options.page) : await readPage(limit);
       options.timing?.mark("render");
       if (state.bootstrap) state.bootstrap.latestCheck = latestCheck ?? null;
       if (state.bootstrap) state.bootstrap.timelineBatches = timelineBatches ?? state.bootstrap.timelineBatches ?? [];
@@ -331,7 +346,7 @@ export function createTimelineRendering({
   }
 
   async function revealPreparedBatch(presentation) {
-    if (state.revealingPreparedBatch) return false;
+    if (state.revealingPreparedBatch) return true;
     const latest = presentation === "latest";
     const revealPlacement = latest ? "prepend" : "append";
     const timing = state.bootstrap?.deployment?.mode === "development"
@@ -340,19 +355,23 @@ export function createTimelineRendering({
     syncRunButtons();
     let sessionID = "";
     try {
-      const { autoUpdate } = await api("/api/auto-update/status");
-      if (state.bootstrap) state.bootstrap.autoUpdate = autoUpdate;
-      renderAutoUpdateStatus(autoUpdate);
-      sessionID = autoUpdate?.preparedBatches?.[0]?.sessionId || "";
+      sessionID = state.bootstrap?.autoUpdate?.preparedBatches?.[0]?.sessionId;
+      if (!sessionID) {
+        const { autoUpdate } = await api("/api/auto-update/status");
+        if (state.bootstrap) state.bootstrap.autoUpdate = autoUpdate;
+        renderAutoUpdateStatus(autoUpdate);
+        sessionID = autoUpdate?.preparedBatches?.[0]?.sessionId;
+      }
       if (!sessionID) { timing?.finish("empty"); return false; }
       const previousItems = [...state.timelineItems];
       timing?.mark("reveal");
-      const { batch } = await api(`/api/auto-update/batches/${encodeURIComponent(sessionID)}/reveal`, {
+      const { batch, page, timelineMs } = await api(`/api/auto-update/batches/${encodeURIComponent(sessionID)}/reveal`, {
         method: "POST",
-        body: { presentation: revealPlacement },
+        body: { presentation: revealPlacement, timelineCapacity: state.bootstrap?.settings?.timelineCapacity ?? 24 },
       });
-      timing?.mark("timeline");
+      timing?.mark("timeline", timelineMs);
       const refreshed = await refreshTimeline({
+        page,
         revealedSessionID: sessionID,
         revealPlacement,
         previousItems,
@@ -379,8 +398,11 @@ export function createTimelineRendering({
       return true;
     } catch (error) {
       timing?.finish();
+      // A stale button, a lost response or a competing tab must never consume
+      // the next session or start an unrelated collection. Reconcile by GET.
+      if (sessionID) await refreshTimeline({ preserveScroll: true });
       showError(error);
-      return false;
+      return true;
     } finally {
       state.revealingPreparedBatch = false;
       syncRunButtons();

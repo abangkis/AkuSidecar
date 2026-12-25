@@ -261,6 +261,32 @@ func timelineCheckOutcome(added int, d *domain.TimelineCheckDiagnostics) string 
 // currently contribute visible Timeline items. It intentionally excludes
 // prepared/expired batches until their reveal transition makes them visible.
 func (s *Store) TimelineBatchSummaries(ctx context.Context) ([]domain.TimelineBatchSummary, error) {
+	return s.batchSummaries(ctx, "")
+}
+
+// PageBatchSummaries restricts the session set, not each batch's original count.
+func (s *Store) PageBatchSummaries(ctx context.Context, items []domain.TimelineItem) ([]domain.TimelineBatchSummary, error) {
+	if len(items) == 0 {
+		return []domain.TimelineBatchSummary{}, nil
+	}
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		ids = append(ids, item.SessionID)
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	return s.batchSummaries(ctx, string(raw))
+}
+
+func (s *Store) batchSummaries(ctx context.Context, page string) ([]domain.TimelineBatchSummary, error) {
+	var args []any
+	filter := ""
+	if page != "" {
+		filter = " AND s.id IN (SELECT value FROM json_each(?)) "
+		args = append(args, page)
+	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT s.id,s.completed_at,
 		       COALESCE(b.prepared_at,''),COALESCE(b.revealed_at,''),
@@ -273,12 +299,12 @@ func (s *Store) TimelineBatchSummaries(ctx context.Context) ([]domain.TimelineBa
 		LEFT JOIN auto_update_batches b ON b.session_id=s.id
 		WHERE s.status IN ('completed','partial')
 		  AND s.completed_at IS NOT NULL
-		  AND (b.state IS NULL OR b.state='visible')
+		  AND (b.state IS NULL OR b.state='visible') `+filter+`
 		GROUP BY s.id,s.completed_at,b.prepared_at,b.revealed_at,s.coverage_json
 		ORDER BY
 		  CASE WHEN COALESCE(json_extract(s.coverage_json,'$.timelinePresentation'),'')='append' THEN 1 ELSE 0 END,
 		  CASE WHEN COALESCE(json_extract(s.coverage_json,'$.timelinePresentation'),'')<>'append' THEN COALESCE(b.revealed_at,s.completed_at) END DESC,
-		  CASE WHEN COALESCE(json_extract(s.coverage_json,'$.timelinePresentation'),'')='append' THEN COALESCE(b.revealed_at,s.completed_at) END ASC`)
+		  CASE WHEN COALESCE(json_extract(s.coverage_json,'$.timelinePresentation'),'')='append' THEN COALESCE(b.revealed_at,s.completed_at) END ASC`, args...)
 	if err != nil {
 		return nil, err
 	}

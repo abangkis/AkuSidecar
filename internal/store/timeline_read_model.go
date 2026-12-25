@@ -26,8 +26,8 @@ func (s *Store) TimelineItem(ctx context.Context, timelineID string) (domain.Tim
 	return items[0], nil
 }
 
-const timelinePresentationOrderSQL = `
-	ORDER BY
+const timelinePresentationOrderSQL = " ORDER BY " + timelinePresentationTermsSQL
+const timelinePresentationTermsSQL = `
 	  CASE WHEN COALESCE((SELECT json_extract(s.coverage_json,'$.timelinePresentation') FROM sessions s WHERE s.id=timeline_items.session_id),presentation)='append' THEN 1 ELSE 0 END,
 	  CASE WHEN COALESCE((SELECT json_extract(s.coverage_json,'$.timelinePresentation') FROM sessions s WHERE s.id=timeline_items.session_id),presentation)<>'append'
 	    THEN COALESCE(
@@ -44,6 +44,23 @@ const timelinePresentationOrderSQL = `
 	  rank`
 
 func (s *Store) ListTimeline(ctx context.Context, limit, offset int) ([]domain.TimelineItem, error) {
+	return s.listTimeline(ctx, limit, offset, "")
+}
+
+// Select the revealed batch inside the bounded page even when append would
+// otherwise sort it behind the entire history. The UI restores reading order.
+func (s *Store) RevealedTimeline(ctx context.Context, capacity int, batch domain.PreparedBatch) ([]domain.TimelineItem, error) {
+	return s.listTimeline(ctx, min(50, capacity+batch.ItemCount), 0, batch.SessionID)
+}
+
+func timelinePageOrder(adIDs, sessionID string) (string, []any) {
+	if sessionID == "" {
+		return timelinePresentationOrderSQL, []any{adIDs}
+	}
+	return " ORDER BY (session_id=?) DESC," + timelinePresentationTermsSQL, []any{adIDs, sessionID}
+}
+
+func (s *Store) listTimeline(ctx context.Context, limit, offset int, sessionID string) ([]domain.TimelineItem, error) {
 	settings, err := s.GetSettings(ctx)
 	if err != nil {
 		return nil, err
@@ -54,7 +71,8 @@ func (s *Store) ListTimeline(ctx context.Context, limit, offset int) ([]domain.T
 		if err != nil {
 			return nil, err
 		}
-		items, err = s.listItems(ctx, "WHERE "+organicTimelineSQL+timelinePresentationOrderSQL+` LIMIT ? OFFSET ?`, adIDs, limit, offset)
+		order, args := timelinePageOrder(adIDs, sessionID)
+		items, err = s.listItems(ctx, "WHERE "+organicTimelineSQL+order+` LIMIT ? OFFSET ?`, append(args, limit, offset)...)
 		if err != nil {
 			return nil, err
 		}
@@ -62,7 +80,7 @@ func (s *Store) ListTimeline(ctx context.Context, limit, offset int) ([]domain.T
 			items[index].SemanticEvent = nil
 		}
 	} else {
-		ids, err := s.timelinePageIDs(ctx, settings.SemanticEventMode, limit, offset)
+		ids, err := s.selectTimelinePageIDs(ctx, settings.SemanticEventMode, limit, offset, sessionID)
 		if err != nil {
 			return nil, err
 		}

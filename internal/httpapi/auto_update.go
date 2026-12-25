@@ -4,7 +4,9 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/recommendation/experimental"
 )
 
@@ -42,15 +44,37 @@ func (s *Server) revealPreparedBatch(w http.ResponseWriter, r *http.Request, p s
 	id := path.Base(strings.TrimSuffix(p, "/reveal"))
 	var body struct {
 		Presentation string `json:"presentation"`
+		Capacity     *int   `json:"timelineCapacity"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		return err
+	}
+	if body.Capacity != nil && (*body.Capacity < 1 || *body.Capacity > 50) {
+		return badRequest("invalid Timeline capacity")
 	}
 	batch, err := s.engine.RevealPreparedBatch(ctx, id, body.Presentation)
 	if err != nil {
 		return conflict(err.Error())
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"batch": batch})
+	response := map[string]any{"batch": batch}
+	if body.Capacity != nil {
+		started := time.Now()
+		items, readErr := s.store.RevealedTimeline(ctx, *body.Capacity, batch)
+		var page timelinePage
+		if readErr == nil {
+			page, readErr = s.timelinePage(ctx, items)
+		}
+		if readErr == nil {
+			response["page"] = page
+		} else {
+			// The write is committed. Only the read may be retried.
+			s.store.ObserveDatabaseError(readErr)
+			operational.Problem(s.logger, "timeline_batch", "read_page", "failed", readErr, "")
+			response["refreshRequired"] = true
+		}
+		response["timelineMs"] = time.Since(started).Milliseconds()
+	}
+	return writeJSON(w, http.StatusOK, response)
 }
 
 func (s *Server) resetAutoUpdateBudget(w http.ResponseWriter, r *http.Request) error {

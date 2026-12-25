@@ -5,8 +5,10 @@ export function startBatchTiming({ api, placement, viewport = window, doc = docu
   const started = now();
   const sample = { placement };
   let phase = "status", since = started, sent = false;
-  function mark(next) {
-    const at = now();
+  function mark(next, serverPageMs = 0) {
+    // The combined reveal includes the server's page read. Split it out
+    // without counting it twice. Transport and decoding stay in revealMs.
+    const at = Math.max(since, now() - serverPageMs);
     sample[phase + "Ms"] = Math.round(at - since);
     since = at;
     phase = next;

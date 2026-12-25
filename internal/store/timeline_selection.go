@@ -11,15 +11,20 @@ import (
 // history outside this page. The existing 1000-candidate horizon, ordering,
 // unique-item offset and trailing collapsed reports are deliberately retained.
 func (s *Store) timelinePageIDs(ctx context.Context, mode string, limit, offset int) ([]string, error) {
+	return s.selectTimelinePageIDs(ctx, mode, limit, offset, "")
+}
+
+func (s *Store) selectTimelinePageIDs(ctx context.Context, mode string, limit, offset int, sessionID string) ([]string, error) {
 	adIDs, err := s.timelineAdIDs(ctx)
 	if err != nil {
 		return nil, err
 	}
+	order, args := timelinePageOrder(adIDs, sessionID)
 	rows, err := s.db.QueryContext(ctx, `SELECT id,
 		EXISTS(SELECT 1 FROM semantic_event_reports r JOIN semantic_events e ON e.id=r.event_id
 		       WHERE r.timeline_id=timeline_items.id AND r.relation='duplicate_report')
 		FROM timeline_items
-		WHERE `+organicTimelineSQL+timelinePresentationOrderSQL+` LIMIT 1000`, adIDs)
+		WHERE `+organicTimelineSQL+order+` LIMIT 1000`, args...)
 	if err != nil {
 		return nil, err
 	}
