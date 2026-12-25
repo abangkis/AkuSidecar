@@ -162,8 +162,6 @@ const state = {
     mutationLoading: false,
     error: null,
     snapshotStatus: { kind: "idle", message: "", snapshotId: "" },
-    understandingPollTopicId: "",
-    activationPollTopicId: "",
     notificationLoading: false,
     acknowledgingTopicId: "",
     lastMove: null,
@@ -1167,6 +1165,7 @@ function onboardingRequiresSetup() {
 // Frontend feature: living-topics-ui.js#scheduleLivingTopicUnderstandingPoll
 
 // Frontend feature: living-topics-ui.js#scheduleLivingTopicActivationPoll
+// Frontend feature: living-topics-ui.js#watchTopic
 
 // Frontend feature: living-topics-ui.js#refreshLivingTopicListProjection
 

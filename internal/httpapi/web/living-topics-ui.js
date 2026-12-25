@@ -365,74 +365,70 @@ export function createLivingTopicsUi({
     }
   }
 
+  let topicPoll;
+
   function scheduleLivingTopicUnderstandingPoll(topicId, announce = false) {
-    const topicsState = state.livingTopics;
-    if (!topicId || topicsState.understandingPollTopicId === topicId) return;
-    topicsState.understandingPollTopicId = topicId;
-    let attempts = 0;
-    const poll = async () => {
-      if (topicsState.selectedId !== topicId || attempts >= 60) {
-        topicsState.understandingPollTopicId = "";
-        return;
-      }
-      attempts += 1;
-      try {
-        const detail = await api(buildLivingTopicPath(topicId));
-        if (topicsState.selectedId !== topicId) return;
-        topicsState.detail = detail;
-        await refreshLivingTopicListProjection();
-        const understanding = detail?.topic?.understandingStatus || "idle";
-        if (!["pending", "running"].includes(understanding)) {
-          topicsState.understandingPollTopicId = "";
-          if (announce) {
-            topicsState.snapshotStatus = understanding === "failed"
-              ? { kind: "error", message: detail.topic.understandingLastError || "Automatic understanding refresh failed.", snapshotId: "" }
-              : { kind: "success", message: understanding === "insufficient_evidence" ? "More evidence is needed to build a useful understanding." : "Available topic evidence has been evaluated.", snapshotId: detail.topic.latestSnapshot?.id || "" };
-          }
-          renderLivingTopics();
-          return;
-        }
-        renderLivingTopics();
-      } catch (error) {
-        topicsState.understandingPollTopicId = "";
-        if (announce) topicsState.snapshotStatus = { kind: "error", message: error?.message || "Understanding refresh status could not be loaded.", snapshotId: "" };
-        renderLivingTopics();
-        return;
-      }
-      window.setTimeout(poll, 1000);
-    };
-    window.setTimeout(poll, 500);
+    watchTopic(topicId, "understanding", announce);
   }
 
   function scheduleLivingTopicActivationPoll(topicId) {
-    const topicsState = state.livingTopics;
-    if (!topicId || topicsState.activationPollTopicId === topicId) return;
-    topicsState.activationPollTopicId = topicId;
-    let attempts = 0;
+    watchTopic(topicId, "routing", false);
+  }
+
+  // Both jobs share a detail request. Only completion changes the visible panel.
+  function watchTopic(id, job, announce) {
+    if (!id) return;
+    if (topicPoll?.id === id) {
+      topicPoll[job] = true;
+      topicPoll.announce ||= announce;
+      return;
+    }
+    const watch = { id, [job]: true, announce, attempts: 0 };
+    topicPoll = watch;
+    const topics = state.livingTopics;
+    const active = () => topicPoll === watch && topics.selectedId === id && state.currentView === "topics";
+    const busy = status => ["pending", "running"].includes(status);
     const poll = async () => {
-      if (topicsState.selectedId !== topicId || attempts >= 120) {
-        topicsState.activationPollTopicId = "";
+      if (topicPoll !== watch) return;
+      if (!active()) {
+        topicPoll = null;
         return;
       }
-      attempts += 1;
+      const previous = topics.detail;
       try {
-        const detail = await api(buildLivingTopicPath(topicId));
-        if (topicsState.selectedId !== topicId) return;
-        topicsState.detail = detail;
-        await refreshLivingTopicListProjection();
-        if (!["pending", "running"].includes(detail?.topic?.routingStatus)) {
-          topicsState.activationPollTopicId = "";
-          renderLivingTopics();
-          return;
+        if (topics.mutationLoading || topics.detailLoading || topics.loading) return;
+        const detail = await api(buildLivingTopicPath(id));
+        if (!active() || topics.mutationLoading || previous !== topics.detail) return;
+        const understanding = detail.topic.understandingStatus;
+        const routing = detail.topic.routingStatus;
+        const finished = (watch.understanding && !busy(understanding)) || (watch.routing && !busy(routing));
+        watch.understanding = busy(understanding);
+        watch.routing = busy(routing);
+        if (!finished) return;
+        if (watch.announce && !watch.understanding) {
+          topics.snapshotStatus = understanding === "failed"
+            ? { kind: "error", message: detail.topic.understandingLastError || "Automatic understanding refresh failed.", snapshotId: "" }
+            : { kind: "success", message: understanding === "insufficient_evidence" ? "More evidence is needed to build a useful understanding." : "Available topic evidence has been evaluated.", snapshotId: detail.topic.latestSnapshot?.id || "" };
+          watch.announce = false;
         }
-        renderLivingTopics();
+        topics.detail = detail;
+        await refreshLivingTopicListProjection();
+        if (active() && topics.detail === detail) renderLivingTopics();
       } catch (error) {
-        topicsState.activationPollTopicId = "";
-        topicsState.error = error;
+        if (!active()) return;
+        topics.error = error;
+        if (watch.announce) topics.snapshotStatus = { kind: "error", message: "Understanding refresh status could not be loaded.", snapshotId: "" };
+        topicPoll = null;
         renderLivingTopics();
-        return;
+      } finally {
+        if (topicPoll === watch) {
+          if (active() && (watch.routing || watch.understanding) && ++watch.attempts < 120) {
+            window.setTimeout(poll, 1000);
+          } else {
+            topicPoll = null;
+          }
+        }
       }
-      window.setTimeout(poll, 1000);
     };
     window.setTimeout(poll, 500);
   }
