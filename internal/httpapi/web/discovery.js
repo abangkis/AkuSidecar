@@ -4,11 +4,23 @@ import { localQuery, groupMatches } from "./discovery-model.js";
 import { renderMatches, renderBrief, offerAnalysis } from "./discovery-view.js";
 import { opportunities } from "./discovery-opportunities.js";
 
-export function startQuestion(text, posts) {
-  const typed = text.trim();
+export function startQuestion(input, posts) {
+  const typed = input.trim();
   if (typed || !posts.length) return typed;
   const title = posts[0].item?.whatChanged || posts[0].evidence?.text || "this post";
-  return "What can I learn about " + title.slice(0, 140) + (posts.length > 1 ? " and the related posts" : "") + "?";
+  if (posts.length > 1) return "What can I learn about " + title.slice(0, 140) + " and the related posts?";
+  // Local intent hints only. Never infer eligibility or include a private profile.
+  const text = (title + " " + (posts[0].evidence?.text || "")).slice(0, 1800);
+  const business = /\b(start-?ups?|founders?|pre[- ]seed|seed[- ]stage|perintis)\b/i.test(text);
+  const capital = /\b(fund(?:ing)?|grants?|invest(?:s|ing|ment)?|pendanaan|hibah|equity[- ]free)\b/i.test(text);
+  if (business && capital) return /\b(hibah|pendanaan)\b/i.test(text)
+    ? "Peluang pendanaan startup apa yang bisa saya telusuri?"
+    : "Which startup funding opportunities can founders apply for?";
+  const subject = title.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim()
+    .replace(/^.{1,42}?\s+(?:says|reports|shares|announces)\s+(?:that\s+)?/i, "")
+    .split(/[.!?]\s/)[0].replace(/[.!?]+$/, "");
+  const short = subject.length > 76 ? subject.slice(0, 76).replace(/\s+\S*$/, "") : subject;
+  return short ? "What can I learn about \"" + short + "\"?" : "What can I learn about this post?";
 }
 
 export function sessionGuard() {

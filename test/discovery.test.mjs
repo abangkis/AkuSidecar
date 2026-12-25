@@ -153,7 +153,7 @@ test("a question, one post and multiple posts need no topic", () => {
   const post = { item: { whatChanged: "Startup funding" } };
   assert.equal(startQuestion("  Where? ", []), "Where?");
   assert.equal(startQuestion(" ", []), "");
-  assert.match(startQuestion("", [post]), /Startup funding/);
+  assert.match(startQuestion("", [post]), /startup funding/i);
   assert.match(startQuestion("", [post, post]), /related posts/);
   assert.equal(startQuestion("My edit", [post]), "My edit");
 });
@@ -266,4 +266,19 @@ test("refinement and Undo compare against the last visible ranking and restore t
   assert.match(rendered[0].priority, /Moved from 2 to 1/);
   assert.equal(dialog.scrollTop, 140);
   assert.equal(undo.disabled, true);
+});
+
+test("a scout post can start a local funding search without overriding edits", () => {
+  const post = {id:"speed",item:{whatChanged:"A scout says he was selected for a16z Speedrun"},evidence:{text:"Now I get to fund the founders up next."}};
+  const prompt = startQuestion("",[post]);
+  assert.ok(prompt.length < 85);
+  assert.equal(startQuestion("Where is the next cohort?",[post]),"Where is the next cohort?");
+  const q = localQuery(prompt,[post],["timeline"]);
+  assert.equal(q.startupFunding,true);
+  assert.deepEqual(q.sources,["timeline"]);
+  assert.deepEqual(q.seeds,[{kind:"timeline",id:"speed"}]);
+  assert.deepEqual(localQuery(prompt,[post],[],["speedrun"]).queries,["speedrun"]);
+  assert.match(startQuestion("",[{item:{whatChanged:"Hibah untuk startup Indonesia"}}]),/pendanaan/);
+  assert.equal(startQuestion("",[{item:{whatChanged:"Alex reports that SQLite improves indexing. More soon"}}]),"What can I learn about \"SQLite improves indexing\"?");
+  assert.doesNotMatch(startQuestion("",[{item:{whatChanged:"Research grants for universities"}}]),/startup/i);
 });
