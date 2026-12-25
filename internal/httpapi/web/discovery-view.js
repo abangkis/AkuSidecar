@@ -1,4 +1,5 @@
 import { fundingDetails } from "./discovery-funding.js";
+import { opportunities } from "./discovery-opportunities.js";
 
 const isLead = hit => ["Application mentioned","Possible offer"].includes(hit.kind);
 
@@ -44,8 +45,9 @@ function citation(number) {
   return button;
 }
 
-export function renderBrief(results, groups) {
-  const leads = groups.map(rows => rows[0]).filter(isLead);
+export function renderBrief(results, groups, query) {
+  const entries = opportunities(groups, query);
+  const leads = entries.map(e => e.hit).filter(isLead);
   const brief = element("article");
   brief.append(element("h3", "Local findings"));
   if (!groups.length) brief.append(element("p", "No local matches. Try other terms or allow another source."));
@@ -60,13 +62,25 @@ export function renderBrief(results, groups) {
     brief.append(element("p", "No clear application invitation detected. Review the source wording."));
     for (const [hit] of groups.slice(0, 3)) brief.append(citation(hit.number));
   }
+  for (const {hit,related,conflicts} of entries) {
+    if (related.length) {
+      const note = element("p","Possibly the same opportunity · same account, amount and compatible deadline clues. Confirm the program. ");
+      for (const post of [hit,...related]) note.append(citation(post.number));
+      brief.append(note);
+    }
+    for (const other of conflicts.filter(other=>other.number>hit.number)) {
+      const warning = element("p","Similar offers with different deadline clues · kept separate. ");
+      warning.append(citation(hit.number),citation(other.number));
+      brief.append(warning);
+    }
+  }
   results.append(brief);
 }
 
 // Keep one representative per visible group. Balance sources within equal
 // relevance tiers, preserving the original reference numbers for citations.
-export function selectEvidence(groups, query) {
-  const pool = groups.map(([hit]) => ({
+export function selectEvidence(groups, query, entries = opportunities(groups, query)) {
+  const pool = entries.map(({hit}) => ({
     hit, seed:hit.ref.kind === "timeline" && query.seeds.some(s=>s.id===hit.ref.id),
     relevance:query.startupFunding ? (isLead(hit) ? 2 : hit.kind === "Roundup" ? 1 : 0) : 0,
   }));
@@ -88,7 +102,8 @@ export function offerAnalysis(results, provider, api, query, groups, question, s
   if (!provider || !groups.length) return;
   const box = element("article"), button = element("button","Analyze once");
   const output = element("div");
-  const selected = selectEvidence(groups,query);
+  const entries = opportunities(groups,query);
+  const selected = selectEvidence(groups,query,entries);
   const reviewed = selected.map(({ref,title,source})=>({ref,title,source}));
   const preview = element("details");
   preview.append(element("summary","Review question and " + selected.length + " posts"),element("p",question));

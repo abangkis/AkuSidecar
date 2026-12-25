@@ -164,7 +164,7 @@ export function createDiscovery({ $, state, api, onAdded }) {
         const revision = analysis.begin();
         summary.replaceChildren();
         evidence.replaceChildren();
-        renderBrief(summary, rows);
+        renderBrief(summary, rows, body);
         const refined = [prompt, ...rules.map(r=>r.text)].join(" / ");
         offerAnalysis(summary, state.bootstrap?.provider, api, body, rows, refined, revision);
         renderMatches(evidence, rows);

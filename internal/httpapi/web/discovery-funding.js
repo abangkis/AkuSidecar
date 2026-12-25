@@ -18,7 +18,7 @@ function parseDate(label) {
     year = Number(parts[2]) || null;
   }
   if (!m || m>12 || !d || d>new Date(Date.UTC(year ?? 2000,m,0)).getUTCDate()) return null;
-  return {label, day:year ? Date.UTC(year,m-1,d) : null};
+  return {label, month:m, date:d, day:year ? Date.UTC(year,m-1,d) : null};
 }
 
 export function deadlines(title) {

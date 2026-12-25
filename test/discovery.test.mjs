@@ -1,6 +1,50 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { selectEvidence } from "../internal/httpapi/web/discovery-view.js";
+import { opportunities } from "../internal/httpapi/web/discovery-opportunities.js";
+const fundingQuery = {startupFunding:true,seeds:[]};
+function fundingPair() {
+  return [
+    [{number:14,ref:{kind:"candidate",id:"14"},url:"https://x.com/example/status/100",publishedAt:"2026-12-19T14:12:58Z",
+      title:"Five days remain to apply for $300,000 for startups without a pitch deck.",kind:"Application mentioned"}],
+    [{number:15,ref:{kind:"candidate",id:"15"},url:"https://x.com/example/status/101",publishedAt:"2026-12-17T20:40:58Z",
+      title:"Applications close December 24 for founders seeking $300,000.",kind:"Application mentioned"}]
+  ];
+}
+test("related posts occupy a single slot without changing the original groups",()=>{
+  const groups=fundingPair(), before=structuredClone(groups);
+  const [entry]=opportunities(groups,fundingQuery);
+  assert.deepEqual(entry.related,[groups[1][0]]);
+  assert.deepEqual(selectEvidence(groups,fundingQuery),groups[0]);
+  assert.deepEqual(groups,before);
+  assert.deepEqual(selectEvidence(groups.slice(1),fundingQuery),groups[1]);
+  assert.deepEqual(selectEvidence([...groups].reverse(),fundingQuery),groups[1]);
+  assert.equal(selectEvidence(groups,{seeds:[]}).length,2);
+  groups[1][0].ref.kind="timeline";
+  assert.deepEqual(selectEvidence(groups,{...fundingQuery,seeds:[{id:"15"}]}),groups[1]);
+});
+test("amount, account or timing alone cannot combine different opportunities",()=>{
+  const title=fundingPair()[1][0].title;
+  for(const change of [
+    {url:"https://x.com/other/status/101"},{url:"https://example.com/example/status/101"},
+    {url:""},{publishedAt:""},{publishedAt:"2025-12-17T20:40:58Z"},
+    {title:title.replace("$300,000","$500,000")},{title:title+" Also $50,000."},
+    {title:title.replace("December 24","soon")},{title:"Alpha Fund. "+title},
+    {title:"Cohort 2. "+title},{kind:"Background"}
+  ]) {
+    const groups=fundingPair();
+    Object.assign(groups[1][0],change);
+    assert.equal(selectEvidence(groups,fundingQuery).length,2,JSON.stringify(change));
+  }
+});
+test("conflicting dates remain separate with both references",()=>{
+  const groups=fundingPair();
+  groups[1][0].title=groups[1][0].title.replace("December 24","December 26");
+  const entries=opportunities(groups,fundingQuery);
+  assert.equal(entries.length,2);
+  assert.deepEqual(entries[0].conflicts,groups[1]);
+  assert.deepEqual(entries[1].conflicts,groups[0]);
+});
 test("review balances visible sources and preserves seeds, priorities and original references", () => {
   const groups = Array.from({length:24},(_,i)=>[{
     number:i+1, ref:{id:String(i),kind:i<12?"timeline":"candidate"},
