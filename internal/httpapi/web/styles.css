@@ -1392,3 +1392,24 @@ h3 { letter-spacing: -0.02em; }
 }
 
 .scroll-trace-banner button { margin-left: 10px; }
+
+/* Reading shell: keep service details available without pushing the first post down. */
+.runtime-details { position: relative; font-size: .85rem; }
+.runtime-details summary { padding: 10px; cursor: pointer; color: var(--muted); }
+.runtime-details:has(.status-warning) summary { color: var(--amber); }
+.runtime-details:has(.status-danger) summary { color: var(--danger); }
+.runtime-details[open] .system-status { position: absolute; z-index: 90; top: 100%; right: 0; width: min(360px, 88vw); background: var(--panel); padding: 16px; border: 1px solid var(--line); border-radius: 12px; justify-content: flex-start; }
+.runtime-details .status-pill { white-space: normal; overflow-wrap: anywhere; }
+.shell:has(#timeline-panel:not(.hidden)) { padding-top: 12px; }
+.shell:has(#timeline-panel:not(.hidden)) .topbar { align-items: center; gap: 14px; padding-bottom: 12px; }
+.shell:has(#timeline-panel:not(.hidden)) .topbar :is(.eyebrow,.subtitle) { display: none; }
+.shell:has(#timeline-panel:not(.hidden)) h1 { font-size: 1.6rem; margin: 0; letter-spacing: -.045em; }
+.shell:has(#timeline-panel:not(.hidden)) .topbar-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.topbar-actions .runtime-details { order: 1; }
+.timeline-panel { padding-top: 16px; }
+.timeline-heading-row { gap: 12px; padding: 0 0 12px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; box-shadow: none; background: none; margin-bottom: 0; }
+.timeline-heading-row h2 { font-size: 1.25rem; margin: 0; }
+.timeline-actions { flex-wrap: wrap; justify-content: flex-end; }
+.timeline-actions button { white-space: nowrap; min-height: 42px; padding: 8px 12px; font-size: .875rem; }
+.timeline-action-cluster { flex-shrink: 0; max-width: 100%; }
+.timeline-batch-marker:first-child { margin-top: 14px; }

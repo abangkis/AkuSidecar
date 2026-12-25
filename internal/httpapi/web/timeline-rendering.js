@@ -622,6 +622,8 @@ export function createTimelineRendering({
     preparedButton.textContent = "Load next batch (" + prepared + ")";
     preparedButton.classList.toggle("hidden", !prepared);
     finish.textContent = prepared ? "Continue below (" + prepared + ")" : "Check for updates";
+    primary.classList.toggle("primary-button", !prepared);
+    primary.classList.toggle("secondary-button", !!prepared);
     primary.classList.remove("hidden");
     syncRunButtons();
   }

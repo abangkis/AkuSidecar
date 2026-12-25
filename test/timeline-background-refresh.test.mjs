@@ -575,6 +575,7 @@ test("queue changes update both actions and the finish count without replacing c
     assert.equal(h.$("#finish-stats").textContent.includes("ready"), !!n);
     assert.equal(h.$("#done-button").textContent.includes("Continue below"), !!n);
     assert.equal(h.cards()[0], card);
+    assert.equal(h.$("#timeline-runner-button").classList.contains("primary-button"), !n);
   }
   h.ui.renderTimelineNow([], null, []);
   assert.ok(h.$("#finish-line").classList.contains("hidden"));

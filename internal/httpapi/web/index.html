@@ -16,13 +16,14 @@
           <p class="subtitle">Turn the feeds you trust into a focused intelligence stream, tuned to what matters to you.</p>
         </div>
         <div class="topbar-actions">
+          <details class="runtime-details"><summary>System status</summary>
           <div class="system-status" aria-live="polite">
             <span id="deployment-status" class="status-pill status-neutral">Mode checking</span>
             <span id="sidecar-status" class="status-pill status-neutral">AkuSidecar checking</span>
             <span id="bridge-status" class="status-pill status-neutral">AkuBridge checking</span>
             <button id="bridge-reload" class="status-recovery-action hidden" type="button" title="Reload AkuBridge and verify the expected runtime revision">Reload AkuBridge</button>
             <span id="reasoning-status" class="status-pill status-neutral">Reasoning config</span>
-          </div>
+          </div></details>
           <nav class="view-switch hidden" aria-label="AkuBrowser view">
             <button id="session-view-button" class="view-button selected" type="button" aria-current="page">Timeline</button>
             <button id="library-view-button" class="view-button" type="button" aria-current="false">Library</button>
@@ -890,14 +891,13 @@
         </section>
         <div class="timeline-heading-row">
           <div>
-            <p class="step-label">FINITE KNOWLEDGE TIMELINE</p>
-            <h2 id="timeline-heading" tabindex="-1">Latest evaluated updates</h2>
+            <h2 id="timeline-heading" tabindex="-1">Timeline</h2>
             <p id="timeline-meta" class="review-guidance">Restoring your Timeline and active check…</p>
           </div>
           <div class="timeline-action-cluster">
             <div class="timeline-actions">
-              <button id="timeline-prepared-button" class="secondary-button hidden" type="button">Load next batch</button>
-              <button id="timeline-runner-button" class="primary-button" type="button">Update now</button>
+              <button id="timeline-prepared-button" class="primary-button hidden" type="button">Load next batch</button>
+              <button id="timeline-runner-button" class="primary-button" type="button">Check for updates</button>
             </div>
             <div id="timeline-runner-guidance" class="timeline-runner-guidance hidden">
               <small id="timeline-runner-status" class="timeline-runner-status" role="status"></small>
