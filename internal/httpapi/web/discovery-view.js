@@ -11,6 +11,7 @@ export function renderMatches(results, groups) {
   for (const rows of groups) {
     const card = element("article");
     card.append(element("strong", rows[0].kind), element("p", rows[0].title));
+    if (rows[0].priority) card.append(element("small", rows[0].priority));
     if (rows.length > 1) card.append(element("small", "Repeated wording · counted once"));
     for (const hit of rows) {
       const source = element("p");

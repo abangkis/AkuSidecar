@@ -1,3 +1,4 @@
+import { refinePanel } from "./discovery-refine.js";
 import { localQuery, groupMatches } from "./discovery-model.js";
 import { renderMatches, renderBrief, offerAnalysis } from "./discovery-view.js";
 
@@ -119,9 +120,21 @@ export function createDiscovery({ $, state, api }) {
           status.textContent = "Evidence changed or became unavailable. Investigate again to refresh findings.";
         }
       };
-      renderBrief(results, groups);
-      offerAnalysis(results, state.bootstrap?.provider, api, body, hits, prompt, signal);
-      renderMatches(results, groups);
+      const summary = document.createElement("section"), evidence = document.createElement("section");
+      results.append(summary);
+      const show = (rows, rules) => {
+        summary.replaceChildren();
+        evidence.replaceChildren();
+        renderBrief(summary, rows);
+        if (!rules.some(rule => rule.strict)) {
+          const refined = [prompt, ...rules.map(r=>r.text)].join(" / ");
+          offerAnalysis(summary, state.bootstrap?.provider, api, body, hits, refined, signal);
+        }
+        renderMatches(evidence, rows);
+      };
+      if (groups.length) refinePanel(results, groups, show);
+      results.append(evidence);
+      show(groups, []);
     } catch {
       if (!signal.aborted) status.textContent = "Search unavailable. Try again or narrow the sources.";
     }

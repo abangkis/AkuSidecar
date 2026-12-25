@@ -39,3 +39,14 @@ test("publication dates never imply deadlines and conflicts stay visible", () =>
   assert.match(uncertainties([[{title:"Grant",publishedAt:"today"}]]),/No clear/);
   assert.match(uncertainties([[{title:"Apply by May 1"}],[{title:"Deadline: May 5"}]]),/may 1.*may 5/);
 });
+
+import { priority, rank } from "../internal/httpapi/web/discovery-model.js";
+test("funding priorities retain unknowns and only explicit strict rules filter", () => {
+  const groups = ["Deadline unclear", "Equity-free grant in Indonesia"].map(title => [{title}]);
+  const soft = priority("Prioritize equity-free programs for Indonesian founders. Keep unclear deadlines visible.",false);
+  const rows = rank(groups,[soft]);
+  assert.deepEqual(rows.map(r=>r.excluded),[false,false]);
+  assert.equal(rows[0].score,2);
+  assert.match(rows[1].reason,/Check Indonesia/);
+  assert.equal(rank(groups,[{...soft,strict:true}])[1].excluded,true);
+});

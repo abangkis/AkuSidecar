@@ -50,3 +50,36 @@ export function uncertainties(groups) {
   if (deadlines.size > 1) return "Different deadlines mentioned: " + [...deadlines].join(" · ") + ". Check the original programs and dates.";
   return deadlines.size ? "Reported deadline: " + [...deadlines][0] + ". Verify the year and availability." : "No clear deadline detected. A post date is not an application deadline.";
 }
+
+export function priority(text, strict) {
+  const words = [];
+  if (/indonesia/i.test(text)) words.push("Indonesia");
+  if (/equity.free|no equity|without equity|tanpa ekuitas/i.test(text)) words.push("No equity");
+  if (/applications? open|masih buka/i.test(text)) words.push("Applications open");
+  if (!words.length) words.push(...searchTerms(text).slice(-2));
+  return { text:text.trim(), words, strict };
+}
+
+function mentions(title, word) {
+  if (word === "No equity") return /equity.free|no equity|without equity|tanpa ekuitas/i.test(title);
+  if (word === "Applications open") return /applications? (are )?open|pendaftaran dibuka/i.test(title);
+  return title.toLowerCase().includes(word.toLowerCase());
+}
+
+export function rank(groups, rules) {
+  return groups.map(group => {
+    const matched = [], missing = [];
+    let excluded = false;
+    for (const rule of rules) {
+      for (const word of rule.words) {
+        if (mentions(group[0].title, word)) matched.push(word);
+        else {
+          missing.push(word);
+          if (rule.strict) excluded = true;
+        }
+      }
+    }
+    const reason = [matched.length && "Mentions " + matched.join(", "), missing.length && "Check " + missing.join(", ")].filter(Boolean).join(" · ");
+    return { group, excluded, reason, score:matched.length };
+  }).sort((a,b) => b.score - a.score);
+}
