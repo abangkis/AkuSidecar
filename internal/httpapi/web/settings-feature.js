@@ -1,3 +1,4 @@
+import { mergeSection, sectionChanged } from "./settings-sections.js";
 import { bindReaderRules } from "./reader-rules.js";
 import { renderRecommendationSwitch } from "./recommendation-switch.js";
 import { applyReasoningRuntimeResponse } from "./reasoning-runtime-state.js";
@@ -30,68 +31,81 @@ export function createSettingsFeature({
 }) {
   let saving = false;
 
-  function renderSettings(settings) {
+  function renderSettings(settings, section = null) {
     if (!settings) return;
-    renderRecommendationSwitch({ $, state, api, showError });
-    bindReaderRules({ $, api, showError });
-    renderReasoningProcesses(state.bootstrap?.reasoningProcesses ?? []);
-    const reasoningRuntime = state.bootstrap?.reasoningRuntime;
-    renderReasoningProviderControl(settings);
-    $("#reasoning-executable-label").textContent = reasoningRuntime?.label || "Inference executable";
-    renderExecutableSelection($("#reasoning-executable-path"), reasoningRuntime?.executablePath || settings.reasoningExecutablePath, reasoningRuntime?.selectionMode || settings.reasoningExecutableMode || "");
-    $("#reasoning-executable-path").disabled = reasoningRuntime?.editable === false;
-    $("#detect-reasoning-executable").disabled = reasoningRuntime?.editable === false;
-    $("#bounded-load-profile").value = settings.loadProfile;
-    $("#capture-visibility-policy").value = settings.captureVisibility;
-    renderCollectionRuntime();
-    $("#source-wait-mode").value = settings.sourceWaitMode || "progressive_wait";
-    $("#preference-eligibility-mode").value = settings.preferenceEligibilityMode;
-    $("#calibration-enabled").checked = settings.calibrationEnabled;
-    $("#calibration-batch-size").value = settings.calibrationBatchSize;
-    $("#show-learning-panel").checked = settings.showLearningPanel === true;
-    $("#open-missing-source").checked = settings.openMissingSource;
-    $("#timeline-capacity").value = settings.timelineCapacity;
-    $("#max-items-per-source").value = settings.maxItemsPerSource;
-    $("#max-scrolls").value = settings.maxScrolls;
-    $("#default-presentation").value = settings.defaultPresentation || "source";
-    $("#stream-width").value = settings.streamWidth || "social";
-    $("#single-image-fit").value = settings.singleImageFit || "cover";
-    $("#post-freshness-style").value = settings.postFreshnessStyle || "header_shade";
-    $("#content-context-up-scroll-mode").value = settings.contentContextUpScrollMode || "close_offscreen";
-    $("#timeline-batch-gap").value = settings.timelineBatchGapPx || DEFAULT_TIMELINE_BATCH_GAP_PX;
-    $("#timeline-boundary-follow").checked = settings.timelineBoundaryCueMode !== "static";
-    $("#timeline-boundary-return-ms").value = settings.timelineBoundaryReturnMs || DEFAULT_TIMELINE_BOUNDARY_RETURN_MS;
-    $("#semantic-event-mode").value = settings.semanticEventMode || "collapse";
-    $("#semantic-event-shortlist").value = String(settings.semanticEventShortlist || 10);
-    $("#semantic-event-merge-threshold").value = Number(settings.semanticEventMergeThreshold || DEFAULT_SEMANTIC_EVENT_MERGE_THRESHOLD).toFixed(2);
-    $("#knowledge-retention-days").value = String(settings.knowledgeRetentionDays || 30);
-    $("#knowledge-storage-limit").value = String(settings.knowledgeStorageLimitMb || 100);
-    $("#ai-detection-enabled").checked = settings.aiDetectionEnabled !== false;
-    $("#ai-detection-presentation").value = settings.aiDetectionPresentation || "drawer";
-    const mediaRuntime = state.bootstrap?.mediaProvenanceRuntime;
-    $("#c2pa-runtime-status").textContent = mediaRuntime?.available
-      ? `${mediaRuntime.provider} ready · ${mediaRuntime.version}`
-      : `${mediaRuntime?.provider || "c2patool"} unavailable`;
-    $("#resurface-mode").value = settings.resurfaceMode || "smart";
-    $("#resurface-cooldown-days").value = String(settings.resurfaceCooldownDays || 7);
-    $("#auto-update-enabled").checked = settings.autoUpdateEnabled !== false;
-    $("#auto-update-mode").value = settings.autoUpdateMode || "adaptive";
-    $("#auto-update-refill").value = String(settings.autoUpdateRefillMinutes || 15);
-    syncAutoUpdateModeSettings();
-    $("#prepared-batch-limit").value = String(settings.preparedBatchLimit || 2);
-    $("#auto-update-token-budget").value = String(settings.autoUpdateDailyTokenBudget || 2000000);
-    $("#auto-update-manual-reserve").value = String(settings.autoUpdateManualReservePct || 25);
-    $("#prepared-batch-max-age").value = String(settings.preparedBatchMaxAgeHours || 24);
-    $("#next-batch-behavior").value = settings.nextBatchBehavior || "require_action";
-    renderSourceSettingsValues(settings);
-    for (const input of document.querySelectorAll("#settings-source-options input[type='checkbox']")) {
-      input.checked = settings.activeSources?.includes(input.value) ?? false;
+    if (!section || section === "reading") {
+      $("#default-presentation").value = settings.defaultPresentation || "source";
+      $("#stream-width").value = settings.streamWidth || "social";
+      $("#single-image-fit").value = settings.singleImageFit || "cover";
+      $("#post-freshness-style").value = settings.postFreshnessStyle || "header_shade";
+      $("#content-context-up-scroll-mode").value = settings.contentContextUpScrollMode || "close_offscreen";
+      $("#timeline-batch-gap").value = settings.timelineBatchGapPx || DEFAULT_TIMELINE_BATCH_GAP_PX;
+      $("#timeline-boundary-follow").checked = settings.timelineBoundaryCueMode !== "static";
+      $("#timeline-boundary-return-ms").value = settings.timelineBoundaryReturnMs || DEFAULT_TIMELINE_BOUNDARY_RETURN_MS;
+      applyReadingSettings(settings);
     }
-    applyReadingSettings(settings);
-    syncLoadProfileSettings(false);
-    syncSemanticEventSettings();
-    syncAIDetectionSettings();
-    renderAutoUpdateStatus(state.bootstrap?.autoUpdate);
+    if (!section || section === "recommendations") {
+      renderRecommendationSwitch({ $, state, api, showError });
+      bindReaderRules({ $, api, showError });
+      $("#preference-eligibility-mode").value = settings.preferenceEligibilityMode;
+      $("#calibration-enabled").checked = settings.calibrationEnabled;
+      $("#calibration-batch-size").value = settings.calibrationBatchSize;
+      $("#show-learning-panel").checked = settings.showLearningPanel === true;
+      $("#resurface-mode").value = settings.resurfaceMode || "smart";
+      $("#resurface-cooldown-days").value = String(settings.resurfaceCooldownDays || 7);
+    }
+    if (!section || section === "sources") {
+      $("#bounded-load-profile").value = settings.loadProfile;
+      $("#capture-visibility-policy").value = settings.captureVisibility;
+      renderCollectionRuntime();
+      $("#source-wait-mode").value = settings.sourceWaitMode || "progressive_wait";
+      $("#open-missing-source").checked = settings.openMissingSource;
+      $("#timeline-capacity").value = settings.timelineCapacity;
+      $("#max-items-per-source").value = settings.maxItemsPerSource;
+      $("#max-scrolls").value = settings.maxScrolls;
+      renderSourceSettingsValues(settings, true);
+      for (const input of document.querySelectorAll("#settings-source-options input[type='checkbox']")) {
+        input.checked = settings.activeSources?.includes(input.value) ?? false;
+      }
+      syncLoadProfileSettings(false);
+    }
+    if (!section || section === "updates") {
+      $("#auto-update-enabled").checked = settings.autoUpdateEnabled !== false;
+      $("#auto-update-mode").value = settings.autoUpdateMode || "adaptive";
+      $("#auto-update-refill").value = String(settings.autoUpdateRefillMinutes || 15);
+      syncAutoUpdateModeSettings();
+      $("#prepared-batch-limit").value = String(settings.preparedBatchLimit || 2);
+      $("#auto-update-token-budget").value = String(settings.autoUpdateDailyTokenBudget || 2000000);
+      $("#auto-update-manual-reserve").value = String(settings.autoUpdateManualReservePct || 25);
+      $("#prepared-batch-max-age").value = String(settings.preparedBatchMaxAgeHours || 24);
+      $("#next-batch-behavior").value = settings.nextBatchBehavior || "require_action";
+      renderAutoUpdateStatus(state.bootstrap?.autoUpdate);
+    }
+    if (!section || section === "ai") {
+      renderReasoningProcesses(state.bootstrap?.reasoningProcesses ?? []);
+      const reasoningRuntime = state.bootstrap?.reasoningRuntime;
+      renderReasoningProviderControl(settings);
+      $("#reasoning-executable-label").textContent = reasoningRuntime?.label || "Inference executable";
+      renderExecutableSelection($("#reasoning-executable-path"), reasoningRuntime?.executablePath || settings.reasoningExecutablePath, reasoningRuntime?.selectionMode || settings.reasoningExecutableMode || "");
+      $("#reasoning-executable-path").disabled = reasoningRuntime?.editable === false;
+      $("#detect-reasoning-executable").disabled = reasoningRuntime?.editable === false;
+      $("#semantic-event-mode").value = settings.semanticEventMode || "collapse";
+      $("#semantic-event-shortlist").value = String(settings.semanticEventShortlist || 10);
+      $("#semantic-event-merge-threshold").value = Number(settings.semanticEventMergeThreshold || DEFAULT_SEMANTIC_EVENT_MERGE_THRESHOLD).toFixed(2);
+      $("#ai-detection-enabled").checked = settings.aiDetectionEnabled !== false;
+      $("#ai-detection-presentation").value = settings.aiDetectionPresentation || "drawer";
+      const mediaRuntime = state.bootstrap?.mediaProvenanceRuntime;
+      $("#c2pa-runtime-status").textContent = mediaRuntime?.available
+        ? `${mediaRuntime.provider} ready · ${mediaRuntime.version}`
+        : `${mediaRuntime?.provider || "c2patool"} unavailable`;
+      syncSemanticEventSettings();
+      syncAIDetectionSettings();
+    }
+    if (!section || section === "data") {
+      $("#knowledge-retention-days").value = String(settings.knowledgeRetentionDays || 30);
+      $("#knowledge-storage-limit").value = String(settings.knowledgeStorageLimitMb || 100);
+    }
+    if (section) return;
     const now = new Date();
     const since = new Date(now.getTime() - 24 * 60 * 60 * 1000);
     $("#diagnostics-since").value = since.toISOString().slice(0, 16);
@@ -134,16 +148,20 @@ export function createSettingsFeature({
       $("#runtime-settings-status").textContent = "Reasoning provider cannot be changed while an update is running.";
       return;
     }
+    if (state.settingsSections?.sync()) {
+      $("#runtime-settings-status").textContent = "Save or discard AI changes before switching providers.";
+      return;
+    }
     openSettingsProviderDialog(target);
   }
 
-  function renderSourceSettingsValues(settings) {
+  function renderSourceSettingsValues(settings, resetInputs = false) {
     if (!settings) return;
     const readiness = new Map(bridgeSourceReadiness().map((source) => [source.source, source]));
     for (const source of sourceDescriptors()) {
       const defaultMS = source.hydrationTimeoutDefaultMs;
       const input = document.querySelector(`[data-source-hydration="${source.id}"]`);
-      if (input && defaultMS) {
+      if (resetInputs && input && defaultMS) {
         input.value = String((settings.sourceHydrationTimeoutMs?.[source.id] || defaultMS) / 1000);
       }
       const status = document.querySelector(`[data-source-readiness="${source.id}"]`);
@@ -313,9 +331,11 @@ export function createSettingsFeature({
 
   function refreshSettingsDirtyState() {
     getSettingsDirty().refresh();
+    state.settingsSections?.sync();
   }
 
   function renderSettingsDirtyState(dirty) {
+    if (state.settingsSections) return state.settingsSections.sync(saving);
     const indicator = $("#settings-dirty-indicator");
     const save = $("#save-runtime-settings");
     if (!indicator || !save) return;
@@ -328,11 +348,14 @@ export function createSettingsFeature({
     event.preventDefault();
     const current = state.bootstrap.settings;
     const draft = readSettingsDraft(current);
-    if (!draft.activeSources.length) {
+    const sections = state.settingsSections;
+    refreshSettingsDirtyState();
+    if (!sections.validate()) return;
+    const settings = mergeSection(current, draft, sections.active);
+    if (!settings.activeSources.length) {
       $("#runtime-settings-status").textContent = "Choose at least one active source.";
       return;
     }
-    const settings = { ...current, ...draft };
     if (settings.aiDetectionEnabled && settings.aiDetectionPresentation === "hide" && current.aiDetectionPresentation !== "hide") {
       state.pendingSettings = settings;
       openResetDialog("ai-hide");
@@ -365,10 +388,22 @@ export function createSettingsFeature({
       saved = response.settings;
       if (response.retentionFailed) warning = "Storage cleanup failed. Check Diagnostics.";
       plan = settingsRefreshPlan(previous, saved);
-      const edited = JSON.stringify(readSettingsDraft(previous)) !== JSON.stringify(draft);
+      const sections = state.settingsSections;
+      const afterRequest = readSettingsDraft(previous);
+      const edited = sections ? sectionChanged(draft, afterRequest, sections.active)
+        : JSON.stringify(afterRequest) !== JSON.stringify(draft);
       state.bootstrap.collectionRuntime = response.collectionRuntime ?? state.bootstrap.collectionRuntime;
       applyReasoningRuntimeResponse(state.bootstrap, response);
-      if (plan.readingOnly || edited) {
+      if (sections) {
+        if (!edited) {
+          if (plan.readingOnly) applyReadingSettings(saved);
+          else renderSettings(saved, sections.active);
+        }
+        sections.acknowledge(edited ? draft : readSettingsDraft(saved));
+        if (sections.active === "ai") renderActiveReasoningProvider();
+        if (sections.active === "data") void sections.loadStorage();
+        if (sections.active === "recommendations") syncOnboardingLearning(shouldShowOnboardingLearning(state.session));
+      } else if (plan.readingOnly || edited) {
         // Keep newer edits dirty while acknowledging only the submitted draft.
         if (!edited) applyReadingSettings(saved);
         getSettingsDirty().setBaseline(draft);

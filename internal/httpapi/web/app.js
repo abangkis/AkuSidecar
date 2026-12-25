@@ -1,5 +1,6 @@
 import { bridgeNotice, renderBridgeNotice } from "./bridge-recovery-state.js";
 import { createTimelineFeedbackUI } from "./timeline-feedback.js";
+import { bindSettingsSections } from "./settings-sections.js";
 import { createDirtyStateTracker } from "./settings-dirty-state.js";
 import { normalizePage, renderPageNavigation, focusPageHeading } from "./page-navigation.js";
 
@@ -677,6 +678,7 @@ const xDailyControls = createXDailyControls({
   readActiveSources: () => state.bootstrap?.settings?.activeSources ?? [],
   onReviewSettings: () => {
     setView("settings");
+    state.settingsSections.select("sources");
     $("#x-daily-controls")?.scrollIntoView({ block: "center" });
   },
 });
@@ -690,7 +692,7 @@ const instagramTrialControls = createInstagramTrialControls({
   notices: ["timeline", "inbox"].map(surface => ({panel: $(`#instagram-trial-${surface}-notice`),
     title: $(`#instagram-trial-${surface}-notice-title`), detail: $(`#instagram-trial-${surface}-notice-detail`),
     button: $(`#instagram-trial-${surface}-notice-settings`)})),
-  onReviewSettings: () => { setView("settings"); $("#instagram-trial-controls")?.scrollIntoView({block: "center"}); },
+  onReviewSettings: () => { setView("settings"); state.settingsSections.select("sources"); $("#instagram-trial-controls")?.scrollIntoView({block: "center"}); },
 });
 const postScreenshotUI = createPostScreenshotUI({
   request: (path, options) => api(path, options),
@@ -904,6 +906,11 @@ $("#onboarding-learning-panel").addEventListener("focusin", () => pauseOnboardin
 $("#onboarding-learning-panel").addEventListener("focusout", () => {
   setTimeout(() => pauseOnboardingLearning($("#onboarding-learning-panel").contains(document.activeElement)), 0);
 });
+state.settingsSections = bindSettingsSections({
+  $, tracker: settingsDirty, read: () => readSettingsDraft(),
+  restore: section => renderSettings(state.bootstrap.settings, section),
+  loadStorage: loadSettingsStorage,
+});
 const settingsForm = $("#runtime-settings-form");
 settingsForm.addEventListener("submit", saveSettings);
 settingsForm.addEventListener("input", refreshSettingsDirtyState);
@@ -926,7 +933,13 @@ $("#timeline-batch-gap").addEventListener("input", () => applyTimelineBatchGap($
 $("#reset-timeline-batch-gap").addEventListener("click", resetTimelineBatchGap);
 $("#timeline-boundary-return-ms").addEventListener("input", () => applyTimelineBoundaryReturnDuration($("#timeline-boundary-return-ms").value));
 $("#reset-timeline-boundary-return").addEventListener("click", resetTimelineBoundaryReturnDuration);
-$("#edit-onboarding-profile").addEventListener("click", () => showOnboarding(true));
+$("#edit-onboarding-profile").addEventListener("click", () => {
+  if (settingsDirty.isDirty()) {
+    $("#runtime-settings-status").textContent = "Save or discard unsaved categories before editing the onboarding profile.";
+    return;
+  }
+  showOnboarding(true);
+});
 $("#open-chrome-extensions").addEventListener("click", openChromeExtensions);
 $("#bridge-notice-dismiss").addEventListener("click", () => {
   state.bridgeNotice = null;
@@ -1117,7 +1130,7 @@ function setView(view) {
     maybeLoadLibraryStorage();
   }
   if (topics) void loadLivingTopics(true);
-  if (settings) void loadSettingsStorage();
+  if (settings && state.settingsSections?.active === "data") void loadSettingsStorage();
   if (inbox) {
     syncInboxSubView();
     if (state.inboxSubView === "usage") loadAggregateModelUsage();

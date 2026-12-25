@@ -139,180 +139,34 @@
       </section>
 
       <section id="settings-panel" class="settings-panel hidden" aria-labelledby="settings-heading">
-          <div class="section-heading">
-            <div>
-              <p class="step-label">AKUBROWSER SETTINGS</p>
-              <h2 id="settings-heading" tabindex="-1">Settings</h2>
-              <p class="review-guidance">Personalization, source access, automation, and local reasoning controls for this device.</p>
-            </div>
-            <div class="settings-heading-actions">
+        <div class="section-heading">
+          <div>
+            <p class="step-label">AKUBROWSER SETTINGS</p>
+            <h2 id="settings-heading" tabindex="-1">Reading &amp; Appearance</h2>
+          </div>
+          <div class="settings-heading-actions">
               <span id="settings-dirty-indicator" class="settings-dirty-indicator hidden" role="status">Unsaved changes</span>
               <span id="runtime-settings-status" class="settings-detail" role="status"></span>
-              <button id="save-runtime-settings" class="primary-button" type="submit" form="runtime-settings-form" disabled>Save settings</button>
-            </div>
+            <button id="discard-runtime-settings" class="secondary-button" type="button" disabled>Discard</button>
+              <button id="save-runtime-settings" class="primary-button" type="submit" form="runtime-settings-form" disabled>Save reading</button>
           </div>
-        <div class="settings-card">
-          <div class="settings-row">
-            <span class="settings-copy"><strong>Timeline recommendations</strong>
-              <small id="recommendation-status" role="status">Loading next batch preference…</small>
-              <small>New is the default. Current is deprecated and remains available for rollback. Running and prepared batches keep their original version.</small>
-            </span>
-            <button type="button" class="secondary-button" id="switch-recommendation" disabled>Switch version</button>
-          </div>
-          <details id="reader-rules">
-            <summary>New · Interests and prior knowledge</summary>
-            <p class="settings-detail">Your rules affect only local ranking in New. Current ignores them. They are never sent to an AI provider or a social network. No reading history, Personal Memory or SI context is imported here.</p>
-            <p class="settings-detail">Use exact topic tags. A source-specific rule takes priority over an all-source rule. Changes affect upcoming selections, including queued work. Prepared items keep their order.</p>
-            <div data-rules-list></div>
-            <form autocomplete="off" class="settings-form" inert>
-              <label class="settings-row">Topic tag<input type="text" name="topic" maxlength="80" required></label>
-              <label class="settings-row">Apply to<select name="source"><option value="all">All supported sources</option><option value="linkedin">LinkedIn</option><option value="x">X</option><option value="instagram">Instagram</option></select></label>
-              <label class="settings-row">Interest<select name="layer"><option value="durable">Long term</option><option value="project">Active project</option><option value="temporary">Temporary curiosity</option></select></label>
-              <label class="settings-row">Expires at (local time)<input name="until" type="datetime-local"></label>
-              <label class="settings-row">Ranking<select name="direction"><option value="more">Raise priority</option><option value="neutral">Neutral</option><option value="less">Lower priority</option></select></label>
-              <label class="settings-row">I know the basics. Lower priority for low novelty.<input name="familiar" type="checkbox"></label>
-              <label class="settings-row">Lock this direction. Keep stronger preferences in the same direction. Neutral ignores learned preferences.<input name="locked" type="checkbox"></label>
-              <label class="settings-row">Allow local ranking in New<input name="enabled" type="checkbox"></label>
-              <small role="status" data-rule-preview></small>
-              <div><button type="submit" class="primary-button">Save rule</button> <button type="reset" class="secondary-button">Cancel edit</button></div>
-            </form>
-            <small role="status" data-rules-status></small>
-          </details>
         </div>
-        <form id="runtime-settings-form" class="settings-form">
+        <div class="settings-workspace">
+        <nav class="settings-nav" aria-label="Settings categories" aria-description="Personalization, source access, automation, and local reasoning controls for this device.">
+          <button type="button" data-settings-nav="reading" aria-controls="settings-reading" aria-pressed="true">Reading &amp; Appearance</button>
+          <button type="button" data-settings-nav="recommendations" aria-controls="settings-recommendations" aria-pressed="false">Recommendations</button>
+          <button type="button" data-settings-nav="sources" aria-controls="settings-sources" aria-pressed="false">Sources &amp; Collection</button>
+          <button type="button" data-settings-nav="updates" aria-controls="settings-updates" aria-pressed="false">Auto Update</button>
+          <button type="button" data-settings-nav="ai" aria-controls="settings-ai" aria-pressed="false">AI &amp; Analysis</button>
+          <button type="button" data-settings-nav="data" aria-controls="settings-data" aria-pressed="false">Data &amp; System</button>
+        </nav>
+        <div class="settings-content">
+        <form id="runtime-settings-form" class="settings-form" novalidate>
+        <section class="settings-category" id="settings-reading" data-settings-category="reading" aria-label="Reading &amp; Appearance">
+          <p class="settings-intro">Choose how posts look and how you move between batches.</p>
           <fieldset class="settings-group">
-            <legend>Personalization</legend>
+            <legend>Post display</legend>
             <div class="settings-card">
-              <label class="settings-row" for="preference-eligibility-mode">
-                <span class="settings-copy"><strong>Personalized eligibility</strong><small>Control whether preferences only rank, may fill unused capacity, or may use guarded filtering.</small></span>
-                <select id="preference-eligibility-mode" name="preferenceEligibilityMode">
-                  <option value="rank_only">Ranking only</option>
-                  <option value="promote_unused_budget">Fill unused capacity — recommended</option>
-                  <option value="guarded_live">Guarded live filtering — experimental</option>
-                </select>
-              </label>
-              <div class="settings-row">
-                <span class="settings-copy"><strong>Onboarding profile</strong><small>Edit the source feeds used by the next bounded update.</small></span>
-                <button id="edit-onboarding-profile" class="secondary-button" type="button">Edit profile</button>
-              </div>
-            </div>
-          </fieldset>
-
-          <fieldset class="settings-group">
-            <legend>Calibration</legend>
-            <div class="settings-card">
-              <label class="settings-row" for="show-learning-panel">
-                <span class="settings-copy"><strong>Learning panel</strong><small>Keep the learning carousel visible above the Timeline. It starts on for onboarding, turns off after calibration, and can be changed anytime.</small></span>
-                <input id="show-learning-panel" name="showLearningPanel" type="checkbox" />
-              </label>
-              <label class="settings-row" for="calibration-enabled">
-                <span class="settings-copy"><strong>First-run calibration</strong><small>Start one forced calibration lane after the first successful or partial update.</small></span>
-                <input id="calibration-enabled" name="calibrationEnabled" type="checkbox" />
-              </label>
-              <label class="settings-row" for="calibration-batch-size">
-                <span class="settings-copy"><strong>Calibration batch size</strong><small>Real pre-selection source candidates requiring a decision, from 2 to 10.</small></span>
-                <input id="calibration-batch-size" name="calibrationBatchSize" type="number" min="2" max="10" step="1" />
-              </label>
-            </div>
-          </fieldset>
-
-          <fieldset class="settings-group">
-            <legend>Auto Update</legend>
-            <p class="settings-group-note">Prepare bounded local batches while AkuSidecar is running. Automatic work stops at the queue and token boundaries below.</p>
-            <div class="settings-card">
-              <label class="settings-row" for="auto-update-enabled">
-                <span class="settings-copy"><strong>Automatic checks</strong><small>Prepare updates in the background and catch up after AkuBrowser is opened.</small></span>
-                <input id="auto-update-enabled" name="autoUpdateEnabled" type="checkbox" />
-              </label>
-              <div class="settings-row">
-                <span class="settings-copy"><strong>Budget today</strong><small id="auto-update-budget-status">Loading daily budget telemetry…</small><small>Reset changes AkuBrowser’s local allowance only; it does not clear a Codex provider pause.</small></span>
-                <span class="settings-inline-control auto-update-budget-control">
-                  <span id="auto-update-budget-detail" class="settings-detail">—</span>
-                  <button id="reset-auto-update-budget" type="button">Reset today’s quota</button>
-                </span>
-              </div>
-              <label class="settings-row" for="auto-update-mode">
-                <span class="settings-copy"><strong>Background policy</strong><small>Adaptive demand learns batch consumption pace, keeps one standby batch while idle, and uses decaying replenishment pressure for active refills. Continuous background uses one fixed interval.</small></span>
-                <select id="auto-update-mode" name="autoUpdateMode"><option value="adaptive">Adaptive demand — recommended</option><option value="fixed">Continuous background</option></select>
-              </label>
-              <label id="continuous-background-interval-row" class="settings-row hidden" for="auto-update-refill">
-                <span class="settings-copy"><strong>Continuous interval</strong><small>At each interval, check all stoppers once. A skipped tick waits for the next interval.</small></span>
-                <select id="auto-update-refill" name="autoUpdateRefillMinutes"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes — recommended</option><option value="30">30 minutes</option><option value="60">1 hour</option></select>
-              </label>
-              <label class="settings-row" for="prepared-batch-limit">
-                <span class="settings-copy"><strong>Prepared batch queue</strong><small>Maximum unread finite batches. Adaptive demand keeps at least one healthy standby batch and may prepare more after reading resumes.</small></span>
-                <select id="prepared-batch-limit" name="preparedBatchLimit"><option value="1">1 batch</option><option value="2">2 batches — recommended</option><option value="3">3 batches</option></select>
-              </label>
-              <div class="settings-row auto-update-status-row">
-                <span class="settings-copy auto-update-status-copy">
-                  <span class="auto-update-status-heading">
-                    <strong>Scheduler status</strong>
-                    <span id="auto-update-mode-badge" class="auto-update-mode-pill">Loading</span>
-                    <span id="auto-update-state-badge" class="auto-update-state-pill auto-update-state-neutral">Loading</span>
-                  </span>
-                  <small id="auto-update-mode-notice" class="auto-update-mode-notice hidden"></small>
-                  <small id="auto-update-status">Loading local queue and token telemetry…</small>
-                </span>
-                <span class="auto-update-scheduler-actions">
-                  <button id="confirm-codex-usage-restored" class="secondary-button hidden" type="button">Confirm Codex usage restored</button>
-                  <button id="prepare-batch-now" class="secondary-button" type="button">Prepare batch now</button>
-                </span>
-                <dl class="auto-update-metrics" aria-label="Scheduler summary">
-                  <div><dt>Prepared</dt><dd id="auto-update-prepared-metric">—</dd></div>
-                  <div><dt id="auto-update-runway-label">Ready posts</dt><dd id="auto-update-runway-metric">—</dd></div>
-                  <div><dt>Last result</dt><dd id="auto-update-result-metric">—</dd></div>
-                  <div><dt id="auto-update-pressure-label">Pressure</dt><dd id="auto-update-pressure-metric">—</dd></div>
-                  <div><dt id="auto-update-allowance-label">Attempts</dt><dd id="auto-update-allowance-metric">—</dd></div>
-                  <div><dt>Next check</dt><dd id="auto-update-next-metric">—</dd></div>
-                </dl>
-                <details class="auto-update-diagnostics">
-                  <summary>Technical details</summary>
-                  <span id="auto-update-queue-status" class="settings-detail">—</span>
-                </details>
-              </div>
-              <label class="settings-row" for="next-batch-behavior">
-                <span class="settings-copy"><strong>Next batch behavior</strong><small>Require an action by default, or reveal only batches present when this reading session began as you reach the finish line.</small></span>
-                <select id="next-batch-behavior" name="nextBatchBehavior"><option value="require_action">Require action — recommended</option><option value="auto_at_finish">Auto-load at finish line</option></select>
-              </label>
-              <label class="settings-row" for="prepared-batch-max-age">
-                <span class="settings-copy"><strong>Prepared batch freshness</strong><small>Discard an unread prepared batch after this age.</small></span>
-                <select id="prepared-batch-max-age" name="preparedBatchMaxAgeHours"><option value="6">6 hours</option><option value="12">12 hours</option><option value="24">24 hours — recommended</option><option value="48">48 hours</option></select>
-              </label>
-              <label class="settings-row" for="auto-update-token-budget">
-                <span class="settings-copy"><strong>Daily model budget</strong><small>Local token telemetry gates prepared work; user-visible updates retain a protected reserve.</small></span>
-                <select id="auto-update-token-budget" name="autoUpdateDailyTokenBudget"><option value="1000000">1M tokens</option><option value="2000000">2M tokens — recommended</option><option value="3000000">3M tokens</option><option value="5000000">5M tokens</option></select>
-              </label>
-              <label class="settings-row" for="auto-update-manual-reserve">
-                <span class="settings-copy"><strong>User reserve</strong><small>Keep this share unavailable to background preparation so Update now remains usable.</small></span>
-                <select id="auto-update-manual-reserve" name="autoUpdateManualReservePct"><option value="10">10%</option><option value="25">25% — recommended</option><option value="40">40%</option></select>
-              </label>
-            </div>
-          </fieldset>
-
-          <fieldset class="settings-group">
-            <legend>Live settings</legend>
-            <div class="settings-card">
-              <label class="settings-row" for="bounded-load-profile">
-                <span class="settings-copy"><strong>Bounded load profile</strong><small>Coordinates capture depth and selected-item capacity. Custom keeps the bounded values below.</small></span>
-                <select id="bounded-load-profile" name="loadProfile">
-                  <option value="standard">Standard 1×</option>
-                  <option value="expanded">Expanded 2×</option>
-                  <option value="stress">Stress 3×</option>
-                  <option value="custom">Custom</option>
-                </select>
-              </label>
-              <label class="settings-row" for="timeline-capacity">
-                <span class="settings-copy"><strong>Timeline capacity</strong><small>Maximum retained updates shown in the finite Timeline.</small></span>
-                <input id="timeline-capacity" name="timelineCapacity" type="number" min="1" max="50" step="1" />
-              </label>
-              <label class="settings-row" for="max-items-per-source">
-                <span class="settings-copy"><strong>Items per source</strong><small>Maximum selected results from one source.</small></span>
-                <input id="max-items-per-source" name="maxItemsPerSource" type="number" min="1" max="15" step="1" />
-              </label>
-              <label class="settings-row" for="max-scrolls">
-                <span class="settings-copy"><strong>Native scrolls per source</strong><small>Bounded browser movement, limited by the Bridge contract.</small></span>
-                <input id="max-scrolls" name="maxScrolls" type="number" min="0" max="6" step="1" />
-              </label>
               <label class="settings-row" for="default-presentation">
                 <span class="settings-copy"><strong>Default item layout</strong><small>Choose Source layout or the evaluated Brief when items first render.</small></span>
                 <select id="default-presentation" name="defaultPresentation">
@@ -344,6 +198,11 @@
                   <option value="off">Off — timestamp only</option>
                 </select>
               </label>
+            </div>
+          </fieldset>
+          <fieldset class="settings-group">
+            <legend>Reading and navigation</legend>
+            <div class="settings-card">
               <label class="settings-row" for="content-context-up-scroll-mode">
                 <span class="settings-copy"><strong>Related context on upward scroll</strong><small>Close the active context when its post leaves below the viewport, or preserve the open state so it returns with the post.</small></span>
                 <select id="content-context-up-scroll-mode" name="contentContextUpScrollMode">
@@ -366,7 +225,129 @@
                   <button id="reset-timeline-boundary-return" type="button">Reset to default</button>
                 </span>
               </div>
+            </div>
+          </fieldset>
+        </section>
+        <section class="settings-category" id="settings-recommendations" data-settings-category="recommendations" aria-label="Recommendations" hidden>
+          <p class="settings-intro">Adjust what appears in your Timeline and how often stories return.</p>
+          <fieldset class="settings-group">
+            <legend>Personalization</legend>
+            <div class="settings-card">
+              <label class="settings-row" for="preference-eligibility-mode">
+                <span class="settings-copy"><strong>Personalized eligibility</strong><small>Control whether preferences only rank, may fill unused capacity, or may use guarded filtering.</small></span>
+                <select id="preference-eligibility-mode" name="preferenceEligibilityMode">
+                  <option value="rank_only">Ranking only</option>
+                  <option value="promote_unused_budget">Fill unused capacity — recommended</option>
+                  <option value="guarded_live">Guarded live filtering — experimental</option>
+                </select>
+              </label>
+              <div class="settings-row">
+                <span class="settings-copy"><strong>Onboarding profile</strong><small>Edit the source feeds used by the next bounded update.</small></span>
+                <button id="edit-onboarding-profile" class="secondary-button" type="button">Edit profile</button>
+              </div>
+            </div>
+          </fieldset>
+          <fieldset class="settings-group">
+            <legend>Resurfaced content</legend>
+            <p class="settings-group-note">Recognize a native source post that the feed presents again without confusing it with a cross-author semantic duplicate.</p>
+            <div class="settings-card">
+              <label class="settings-row" for="resurface-mode">
+                <span class="settings-copy"><strong>Unchanged resurfaced posts</strong><small>Smart handling skips unchanged native replays before reasoning and records them in Inbox. Evaluate all disables this token-saving fast path.</small></span>
+                <select id="resurface-mode" name="resurfaceMode">
+                  <option value="smart">Smart handling &mdash; recommended</option>
+                  <option value="evaluate_all">Evaluate every resurface</option>
+                </select>
+              </label>
+              <label class="settings-row" for="resurface-cooldown-days">
+                <span class="settings-copy"><strong>Resurface cooldown</strong><small>After this interval, an unchanged native post may be evaluated again with explicit resurfaced context.</small></span>
+                <select id="resurface-cooldown-days" name="resurfaceCooldownDays">
+                  <option value="1">1 day</option>
+                  <option value="2">2 days</option>
+                  <option value="7">7 days &mdash; recommended</option>
+                  <option value="14">14 days</option>
+                  <option value="30">30 days</option>
+                </select>
+              </label>
+            </div>
+          </fieldset>
+          <fieldset class="settings-group">
+            <legend>Calibration</legend>
+            <div class="settings-card">
+              <label class="settings-row" for="show-learning-panel">
+                <span class="settings-copy"><strong>Learning panel</strong><small>Keep the learning carousel visible above the Timeline. It starts on for onboarding, turns off after calibration, and can be changed anytime.</small></span>
+                <input id="show-learning-panel" name="showLearningPanel" type="checkbox" />
+              </label>
+              <label class="settings-row" for="calibration-enabled">
+                <span class="settings-copy"><strong>First-run calibration</strong><small>Start one forced calibration lane after the first successful or partial update.</small></span>
+                <input id="calibration-enabled" name="calibrationEnabled" type="checkbox" />
+              </label>
+              <label class="settings-row" for="calibration-batch-size">
+                <span class="settings-copy"><strong>Calibration batch size</strong><small>Real pre-selection source candidates requiring a decision, from 2 to 10.</small></span>
+                <input id="calibration-batch-size" name="calibrationBatchSize" type="number" min="2" max="10" step="1" />
+              </label>
+            </div>
+          </fieldset>
+        </section>
+        <section class="settings-category" id="settings-sources" data-settings-category="sources" aria-label="Sources &amp; Collection" hidden>
+          <p class="settings-intro">Choose feeds, capture limits and access for each source.</p>
+          <fieldset class="settings-group source-settings-group">
+            <legend>Sources</legend>
+            <div class="settings-group-heading-actions">
+              <p class="settings-group-note">Activate the feeds you want AkuBrowser to check and tune each source's bounded hydration wait. Use each source's Grant access or Sign in action below; at least one source must remain active.</p>
+            </div>
+            <div class="settings-card">
+              <label class="settings-row" for="source-wait-mode">
+                <span class="settings-copy"><strong>Source update scheduling</strong><small>Progressive wait starts the next source capture while earlier evidence is evaluated. Global composition still waits for every source.</small></span>
+                <select id="source-wait-mode" name="sourceWaitMode">
+                  <option value="progressive_wait">Progressive wait — recommended</option>
+                  <option value="full_wait">Full wait</option>
+                </select>
+              </label>
+            </div>
+            <div id="settings-source-options" class="settings-card"></div>
+          </fieldset>
+          <fieldset class="settings-group">
+            <legend>Capture limits</legend>
+            <div class="settings-card">
+              <label class="settings-row" for="bounded-load-profile">
+                <span class="settings-copy"><strong>Bounded load profile</strong><small>Coordinates capture depth and selected-item capacity. Custom keeps the bounded values below.</small></span>
+                <select id="bounded-load-profile" name="loadProfile">
+                  <option value="standard">Standard 1×</option>
+                  <option value="expanded">Expanded 2×</option>
+                  <option value="stress">Stress 3×</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </label>
+              <label class="settings-row" for="timeline-capacity">
+                <span class="settings-copy"><strong>Timeline capacity</strong><small>Maximum retained updates shown in the finite Timeline.</small></span>
+                <input id="timeline-capacity" name="timelineCapacity" type="number" min="1" max="50" step="1" />
+              </label>
+              <label class="settings-row" for="max-items-per-source">
+                <span class="settings-copy"><strong>Items per source</strong><small>Maximum selected results from one source.</small></span>
+                <input id="max-items-per-source" name="maxItemsPerSource" type="number" min="1" max="15" step="1" />
+              </label>
+              <label class="settings-row" for="max-scrolls">
+                <span class="settings-copy"><strong>Native scrolls per source</strong><small>Bounded browser movement, limited by the Bridge contract.</small></span>
+                <input id="max-scrolls" name="maxScrolls" type="number" min="0" max="6" step="1" />
+              </label>
+              <details class="settings-advanced"><summary>Advanced</summary>
+              <label class="settings-row" for="capture-visibility-policy">
+                <span class="settings-copy"><strong>Capture visibility</strong><small id="capture-visibility-description">Quiet shares one background window or uses multiple windows in trial mode. Adaptive uses a normal Chrome tab.</small></span>
+                <select id="capture-visibility-policy" name="captureVisibility">
+                  <option value="quiet">Quiet capture — single window — recommended</option>
+                  <option value="quiet_multi_window">Quiet capture — multiple windows (trial)</option>
+                  <option value="adaptive_fidelity">Adaptive fidelity</option>
+                </select>
+              </label>
+              <label class="settings-row" for="open-missing-source">
+                <span class="settings-copy"><strong>Missing source tab</strong><small>Allow AkuBridge to open a canonical source tab for initial acquisition.</small></span>
+                <input id="open-missing-source" name="openMissingSource" type="checkbox" />
+              </label>
+              </details>
+            </div>
+          </fieldset>
               <p id="collection-runtime-status" class="field-note" role="status"></p>
+<p class="settings-action-note">These actions work independently of Save.</p>
               <section id="x-daily-controls" class="x-daily-controls" hidden aria-labelledby="x-daily-heading">
                 <div class="x-daily-heading">
                   <strong id="x-daily-heading">X concurrent capture</strong>
@@ -397,21 +378,114 @@
                 <div class="x-daily-actions"><button id="instagram-trial-start" type="button" class="primary-button" disabled>Start IG</button><button id="instagram-trial-stop" type="button" class="secondary-button" disabled>Stop IG</button></div>
                 <p id="instagram-trial-feedback" class="settings-detail" role="status" aria-live="polite"></p>
               </section>
-              <label class="settings-row" for="capture-visibility-policy">
-                <span class="settings-copy"><strong>Capture visibility</strong><small id="capture-visibility-description">Quiet shares one background window or uses multiple windows in trial mode. Adaptive uses a normal Chrome tab.</small></span>
-                <select id="capture-visibility-policy" name="captureVisibility">
-                  <option value="quiet">Quiet capture — single window — recommended</option>
-                  <option value="quiet_multi_window">Quiet capture — multiple windows (trial)</option>
-                  <option value="adaptive_fidelity">Adaptive fidelity</option>
-                </select>
+        </section>
+        <section class="settings-category" id="settings-updates" data-settings-category="updates" aria-label="Auto Update" hidden>
+          <p class="settings-intro">Control when updates run and how many batches stay ready.</p>
+          <fieldset class="settings-group">
+            <legend>Auto Update</legend>
+            <p class="settings-group-note">Prepare bounded local batches while AkuSidecar is running. Automatic work stops at the queue and token boundaries below.</p>
+            <div class="settings-card">
+              <label class="settings-row" for="auto-update-enabled">
+                <span class="settings-copy"><strong>Automatic checks</strong><small>Prepare updates in the background and catch up after AkuBrowser is opened.</small></span>
+                <input id="auto-update-enabled" name="autoUpdateEnabled" type="checkbox" />
               </label>
-              <label class="settings-row" for="open-missing-source">
-                <span class="settings-copy"><strong>Missing source tab</strong><small>Allow AkuBridge to open a canonical source tab for initial acquisition.</small></span>
-                <input id="open-missing-source" name="openMissingSource" type="checkbox" />
+              <label class="settings-row" for="auto-update-mode">
+                <span class="settings-copy"><strong>Background policy</strong><small>Adaptive demand learns batch consumption pace, keeps one standby batch while idle, and uses decaying replenishment pressure for active refills. Continuous background uses one fixed interval.</small></span>
+                <select id="auto-update-mode" name="autoUpdateMode"><option value="adaptive">Adaptive demand — recommended</option><option value="fixed">Continuous background</option></select>
               </label>
+              <label id="continuous-background-interval-row" class="settings-row hidden" for="auto-update-refill">
+                <span class="settings-copy"><strong>Continuous interval</strong><small>At each interval, check all stoppers once. A skipped tick waits for the next interval.</small></span>
+                <select id="auto-update-refill" name="autoUpdateRefillMinutes"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes — recommended</option><option value="30">30 minutes</option><option value="60">1 hour</option></select>
+              </label>
+              <label class="settings-row" for="prepared-batch-limit">
+                <span class="settings-copy"><strong>Prepared batch queue</strong><small>Maximum unread finite batches. Adaptive demand keeps at least one healthy standby batch and may prepare more after reading resumes.</small></span>
+                <select id="prepared-batch-limit" name="preparedBatchLimit"><option value="1">1 batch</option><option value="2">2 batches — recommended</option><option value="3">3 batches</option></select>
+              </label>
+              <label class="settings-row" for="next-batch-behavior">
+                <span class="settings-copy"><strong>Next batch behavior</strong><small>Require an action by default, or reveal only batches present when this reading session began as you reach the finish line.</small></span>
+                <select id="next-batch-behavior" name="nextBatchBehavior"><option value="require_action">Require action — recommended</option><option value="auto_at_finish">Auto-load at finish line</option></select>
+              </label>
+              <label class="settings-row" for="prepared-batch-max-age">
+                <span class="settings-copy"><strong>Prepared batch freshness</strong><small>Discard an unread prepared batch after this age.</small></span>
+                <select id="prepared-batch-max-age" name="preparedBatchMaxAgeHours"><option value="6">6 hours</option><option value="12">12 hours</option><option value="24">24 hours — recommended</option><option value="48">48 hours</option></select>
+              </label>
+              <details class="settings-advanced"><summary>Advanced</summary>
+              <label class="settings-row" for="auto-update-token-budget">
+                <span class="settings-copy"><strong>Daily model budget</strong><small>Local token telemetry gates prepared work; user-visible updates retain a protected reserve.</small></span>
+                <select id="auto-update-token-budget" name="autoUpdateDailyTokenBudget"><option value="1000000">1M tokens</option><option value="2000000">2M tokens — recommended</option><option value="3000000">3M tokens</option><option value="5000000">5M tokens</option></select>
+              </label>
+              <label class="settings-row" for="auto-update-manual-reserve">
+                <span class="settings-copy"><strong>User reserve</strong><small>Keep this share unavailable to background preparation so Update now remains usable.</small></span>
+                <select id="auto-update-manual-reserve" name="autoUpdateManualReservePct"><option value="10">10%</option><option value="25">25% — recommended</option><option value="40">40%</option></select>
+              </label>
+              </details>
             </div>
           </fieldset>
-
+<p class="settings-action-note">These actions work independently of Save.</p>
+          <fieldset class="settings-group">
+            <legend>Activity and controls</legend>
+            <div class="settings-card">
+              <div class="settings-row">
+                <span class="settings-copy"><strong>Budget today</strong><small id="auto-update-budget-status">Loading daily budget telemetry…</small><small>Reset changes AkuBrowser’s local allowance only; it does not clear a Codex provider pause.</small></span>
+                <span class="settings-inline-control auto-update-budget-control">
+                  <span id="auto-update-budget-detail" class="settings-detail">—</span>
+                  <button id="reset-auto-update-budget" type="button">Reset today’s quota</button>
+                </span>
+              </div>
+              <div class="settings-row auto-update-status-row">
+                <span class="settings-copy auto-update-status-copy">
+                  <span class="auto-update-status-heading">
+                    <strong>Scheduler status</strong>
+                    <span id="auto-update-mode-badge" class="auto-update-mode-pill">Loading</span>
+                    <span id="auto-update-state-badge" class="auto-update-state-pill auto-update-state-neutral">Loading</span>
+                  </span>
+                  <small id="auto-update-mode-notice" class="auto-update-mode-notice hidden"></small>
+                  <small id="auto-update-status">Loading local queue and token telemetry…</small>
+                </span>
+                <span class="auto-update-scheduler-actions">
+                  <button id="confirm-codex-usage-restored" class="secondary-button hidden" type="button">Confirm Codex usage restored</button>
+                  <button id="prepare-batch-now" class="secondary-button" type="button">Prepare batch now</button>
+                </span>
+                <dl class="auto-update-metrics" aria-label="Scheduler summary">
+                  <div><dt>Prepared</dt><dd id="auto-update-prepared-metric">—</dd></div>
+                  <div><dt id="auto-update-runway-label">Ready posts</dt><dd id="auto-update-runway-metric">—</dd></div>
+                  <div><dt>Last result</dt><dd id="auto-update-result-metric">—</dd></div>
+                  <div><dt id="auto-update-pressure-label">Pressure</dt><dd id="auto-update-pressure-metric">—</dd></div>
+                  <div><dt id="auto-update-allowance-label">Attempts</dt><dd id="auto-update-allowance-metric">—</dd></div>
+                  <div><dt>Next check</dt><dd id="auto-update-next-metric">—</dd></div>
+                </dl>
+                <details class="auto-update-diagnostics">
+                  <summary>Technical details</summary>
+                  <span id="auto-update-queue-status" class="settings-detail">—</span>
+                </details>
+              </div>
+            </div>
+          </fieldset>
+        </section>
+        <section class="settings-category" id="settings-ai" data-settings-category="ai" aria-label="AI &amp; Analysis" hidden>
+          <p class="settings-intro">Choose reasoning models, duplicate handling and AI detection.</p>
+          <fieldset class="settings-group">
+            <legend>Reasoning processes</legend>
+            <p class="settings-group-note">The active inference backend is replaceable behind schema-bound process contracts. AI Fast Detection stays local and deterministic.</p>
+            <div class="settings-card reasoning-processes-card">
+              <label class="settings-row" for="reasoning-provider">
+                <span class="settings-copy"><strong>Reasoning provider</strong><small>Provider changes use a separate confirmation.</small><small>Choose the inference backend used by every reasoning process. The switch applies when no update is running; no restart is needed.</small></span>
+                <span class="reasoning-provider-control">
+                  <select id="reasoning-provider" name="reasoningProvider" class="reasoning-profile-select" aria-describedby="reasoning-provider-status"></select>
+                  <small id="reasoning-provider-status" class="reasoning-provider-status" aria-live="polite"></small>
+                </span>
+              </label>
+              <label class="settings-row reasoning-executable-row" for="reasoning-executable-path">
+                <span class="settings-copy"><strong id="reasoning-executable-label">Codex executable</strong><small>The validated local runtime used by every Codex-backed reasoning process. Changes apply immediately when no reasoning work is active.</small></span>
+                <span class="reasoning-executable-control">
+                  <input id="reasoning-executable-path" name="reasoningExecutablePath" type="text" spellcheck="false" autocomplete="off" aria-describedby="reasoning-executable-detail" />
+                  <button id="detect-reasoning-executable" class="secondary-button" type="button">Use detected</button>
+                  <small id="reasoning-executable-detail">Full local path</small>
+                </span>
+              </label>
+              <div id="reasoning-processes" aria-live="polite"></div>
+            </div>
+          </fieldset>
           <fieldset class="settings-group">
             <legend>Semantic event engine</legend>
             <p class="settings-group-note">Tune cross-source event merging. Every control is intentionally bounded to a safe operating range.</p>
@@ -424,6 +498,7 @@
                   <option value="hide">Hide duplicate reports</option>
                 </select>
               </label>
+              <details class="settings-advanced"><summary>Advanced</summary>
               <label class="settings-row" for="semantic-event-shortlist">
                 <span class="settings-copy"><strong>Resolver shortlist maximum</strong><small>Maximum retained event threads sent to one bounded semantic resolution. Disabled when every report is shown.</small></span>
                 <select id="semantic-event-shortlist" name="semanticEventShortlist">
@@ -439,27 +514,9 @@
                   <button id="reset-semantic-event-merge-threshold" type="button">Reset to default</button>
                 </span>
               </div>
-              <div class="settings-row">
-                <span class="settings-copy"><strong>Local event memory</strong><small>Only expired operational history is trimmed. The storage boundary includes the whole SQLite database; pressure never shortens retention. Database health is checked before and after trimming.</small></span>
-                <span class="paired-setting-control">
-                  <label><span>Retention</span><select id="knowledge-retention-days" name="knowledgeRetentionDays" aria-label="Semantic event retention">
-                    <option value="30">30 days</option>
-                    <option value="60">60 days</option>
-                    <option value="90">90 days</option>
-                  </select></label>
-                  <label><span>Storage</span><select id="knowledge-storage-limit" name="knowledgeStorageLimitMb" aria-label="Semantic event storage limit">
-                    <option value="100">100 MB</option>
-                    <option value="200">200 MB</option>
-                    <option value="300">300 MB</option>
-                    <option value="400">400 MB</option>
-                    <option value="500">500 MB</option>
-                    <option value="1024">1 GB</option>
-                  </select></label>
-                </span>
-              </div>
+              </details>
             </div>
           </fieldset>
-
           <fieldset class="settings-group">
             <legend>AI Detector</legend>
             <p class="settings-group-note">AI origin signals never influence selection or ranking. Fast Detection is local and deterministic; Deep Detection reviews retained posts asynchronously.</p>
@@ -486,71 +543,32 @@
               </div>
             </div>
           </fieldset>
-
+        </section>
+        <section class="settings-category" id="settings-data" data-settings-category="data" aria-label="Data &amp; System" hidden>
+          <p class="settings-intro">Manage local history, storage and recovery.</p>
           <fieldset class="settings-group">
-            <legend>Resurfaced content</legend>
-            <p class="settings-group-note">Recognize a native source post that the feed presents again without confusing it with a cross-author semantic duplicate.</p>
+            <legend>History and retention</legend>
             <div class="settings-card">
-              <label class="settings-row" for="resurface-mode">
-                <span class="settings-copy"><strong>Unchanged resurfaced posts</strong><small>Smart handling skips unchanged native replays before reasoning and records them in Inbox. Evaluate all disables this token-saving fast path.</small></span>
-                <select id="resurface-mode" name="resurfaceMode">
-                  <option value="smart">Smart handling &mdash; recommended</option>
-                  <option value="evaluate_all">Evaluate every resurface</option>
-                </select>
-              </label>
-              <label class="settings-row" for="resurface-cooldown-days">
-                <span class="settings-copy"><strong>Resurface cooldown</strong><small>After this interval, an unchanged native post may be evaluated again with explicit resurfaced context.</small></span>
-                <select id="resurface-cooldown-days" name="resurfaceCooldownDays">
-                  <option value="1">1 day</option>
-                  <option value="2">2 days</option>
-                  <option value="7">7 days &mdash; recommended</option>
-                  <option value="14">14 days</option>
-                  <option value="30">30 days</option>
-                </select>
-              </label>
-            </div>
-          </fieldset>
-
-          <fieldset class="settings-group">
-            <legend>Reasoning processes</legend>
-            <p class="settings-group-note">The active inference backend is replaceable behind schema-bound process contracts. AI Fast Detection stays local and deterministic.</p>
-            <div class="settings-card reasoning-processes-card">
-              <label class="settings-row" for="reasoning-provider">
-                <span class="settings-copy"><strong>Reasoning provider</strong><small>Choose the inference backend used by every reasoning process. The switch applies when no update is running; no restart is needed.</small></span>
-                <span class="reasoning-provider-control">
-                  <select id="reasoning-provider" name="reasoningProvider" class="reasoning-profile-select" aria-describedby="reasoning-provider-status"></select>
-                  <small id="reasoning-provider-status" class="reasoning-provider-status" aria-live="polite"></small>
+              <div class="settings-row">
+                <span class="settings-copy"><strong>Local event memory</strong><small>Only expired operational history is trimmed. The storage boundary includes the whole SQLite database; pressure never shortens retention. Database health is checked before and after trimming.</small></span>
+                <span class="paired-setting-control">
+                  <label><span>Retention</span><select id="knowledge-retention-days" name="knowledgeRetentionDays" aria-label="Semantic event retention">
+                    <option value="30">30 days</option>
+                    <option value="60">60 days</option>
+                    <option value="90">90 days</option>
+                  </select></label>
+                  <label><span>Storage</span><select id="knowledge-storage-limit" name="knowledgeStorageLimitMb" aria-label="Semantic event storage limit">
+                    <option value="100">100 MB</option>
+                    <option value="200">200 MB</option>
+                    <option value="300">300 MB</option>
+                    <option value="400">400 MB</option>
+                    <option value="500">500 MB</option>
+                    <option value="1024">1 GB</option>
+                  </select></label>
                 </span>
-              </label>
-              <label class="settings-row reasoning-executable-row" for="reasoning-executable-path">
-                <span class="settings-copy"><strong id="reasoning-executable-label">Codex executable</strong><small>The validated local runtime used by every Codex-backed reasoning process. Changes apply immediately when no reasoning work is active.</small></span>
-                <span class="reasoning-executable-control">
-                  <input id="reasoning-executable-path" name="reasoningExecutablePath" type="text" spellcheck="false" autocomplete="off" aria-describedby="reasoning-executable-detail" />
-                  <button id="detect-reasoning-executable" class="secondary-button" type="button">Use detected</button>
-                  <small id="reasoning-executable-detail">Full local path</small>
-                </span>
-              </label>
-              <div id="reasoning-processes" aria-live="polite"></div>
+              </div>
             </div>
           </fieldset>
-
-          <fieldset class="settings-group source-settings-group">
-            <legend>Sources</legend>
-            <div class="settings-group-heading-actions">
-              <p class="settings-group-note">Activate the feeds you want AkuBrowser to check and tune each source's bounded hydration wait. Use each source's Grant access or Sign in action below; at least one source must remain active.</p>
-            </div>
-            <div class="settings-card">
-              <label class="settings-row" for="source-wait-mode">
-                <span class="settings-copy"><strong>Source update scheduling</strong><small>Progressive wait starts the next source capture while earlier evidence is evaluated. Global composition still waits for every source.</small></span>
-                <select id="source-wait-mode" name="sourceWaitMode">
-                  <option value="progressive_wait">Progressive wait — recommended</option>
-                  <option value="full_wait">Full wait</option>
-                </select>
-              </label>
-            </div>
-            <div id="settings-source-options" class="settings-card"></div>
-          </fieldset>
-
           <fieldset class="settings-group">
             <legend>Storage</legend>
             <div class="settings-card settings-storage-card" aria-live="polite">
@@ -589,22 +607,7 @@
               </dl>
             </div>
           </fieldset>
-
-          <fieldset class="settings-group reset-recovery-group">
-            <legend>Reset and recovery</legend>
-            <p class="settings-group-note">Destructive operations require the exact typed confirmation and are blocked while an update is running.</p>
-            <div class="settings-card">
-              <div class="settings-row">
-                <span class="settings-copy"><strong>Reset learning</strong><small>Erase calibration, More/Less feedback, New's local rules and the fitted preference model. Timeline, sources and runtime settings remain.</small></span>
-                <button id="open-reset-learning" class="secondary-button" type="button">Reset learning…</button>
-              </div>
-              <div class="settings-row reset-danger-row">
-                <span class="settings-copy"><strong>Full reset and onboard again</strong><small>Create a verified local backup, erase the fresh Go database state and settings, then return to source onboarding.</small></span>
-                <button id="open-full-reset" class="danger-button" type="button">Full reset…</button>
-              </div>
-            </div>
-          </fieldset>
-
+<p class="settings-action-note">These actions work independently of Save.</p>
           <fieldset class="settings-group diagnostics-group">
             <legend>Diagnostics</legend>
             <p class="settings-group-note">Export a diagnostic bundle for troubleshooting. Includes config, recent sessions, model usage, reasoning telemetry, and bridge status. PII is redacted by default.</p>
@@ -639,7 +642,55 @@
               </div>
             </div>
           </fieldset>
+          <fieldset class="settings-group reset-recovery-group">
+            <legend>Reset and recovery</legend>
+            <p class="settings-group-note">Destructive operations require the exact typed confirmation and are blocked while an update is running.</p>
+            <div class="settings-card">
+              <div class="settings-row">
+                <span class="settings-copy"><strong>Reset learning</strong><small>Erase calibration, More/Less feedback, New's local rules and the fitted preference model. Timeline, sources and runtime settings remain.</small></span>
+                <button id="open-reset-learning" class="secondary-button" type="button">Reset learning…</button>
+              </div>
+              <div class="settings-row reset-danger-row">
+                <span class="settings-copy"><strong>Full reset and onboard again</strong><small>Create a verified local backup, erase the fresh Go database state and settings, then return to source onboarding.</small></span>
+                <button id="open-full-reset" class="danger-button" type="button">Full reset…</button>
+              </div>
+            </div>
+          </fieldset>
+        </section>
         </form>
+        <div id="settings-recommendation-actions" hidden>
+          <p class="settings-action-note">These actions work independently of Save.</p>
+        <div class="settings-card">
+          <div class="settings-row">
+            <span class="settings-copy"><strong>Timeline recommendations</strong>
+              <small id="recommendation-status" role="status">Loading next batch preference…</small>
+              <small>New is the default. Current is deprecated and remains available for rollback. Running and prepared batches keep their original version.</small>
+            </span>
+            <button type="button" class="secondary-button" id="switch-recommendation" disabled>Switch version</button>
+          </div>
+          <details id="reader-rules">
+            <summary>New · Interests and prior knowledge</summary>
+            <p class="settings-detail">Your rules affect only local ranking in New. Current ignores them. They are never sent to an AI provider or a social network. No reading history, Personal Memory or SI context is imported here.</p>
+            <p class="settings-detail">Use exact topic tags. A source-specific rule takes priority over an all-source rule. Changes affect upcoming selections, including queued work. Prepared items keep their order.</p>
+            <div data-rules-list></div>
+            <form autocomplete="off" class="settings-form" inert>
+              <label class="settings-row">Topic tag<input type="text" name="topic" maxlength="80" required></label>
+              <label class="settings-row">Apply to<select name="source"><option value="all">All supported sources</option><option value="linkedin">LinkedIn</option><option value="x">X</option><option value="instagram">Instagram</option></select></label>
+              <label class="settings-row">Interest<select name="layer"><option value="durable">Long term</option><option value="project">Active project</option><option value="temporary">Temporary curiosity</option></select></label>
+              <label class="settings-row">Expires at (local time)<input name="until" type="datetime-local"></label>
+              <label class="settings-row">Ranking<select name="direction"><option value="more">Raise priority</option><option value="neutral">Neutral</option><option value="less">Lower priority</option></select></label>
+              <label class="settings-row">I know the basics. Lower priority for low novelty.<input name="familiar" type="checkbox"></label>
+              <label class="settings-row">Lock this direction. Keep stronger preferences in the same direction. Neutral ignores learned preferences.<input name="locked" type="checkbox"></label>
+              <label class="settings-row">Allow local ranking in New<input name="enabled" type="checkbox"></label>
+              <small role="status" data-rule-preview></small>
+              <div><button type="submit" class="primary-button">Save rule</button> <button type="reset" class="secondary-button">Cancel edit</button></div>
+            </form>
+            <small role="status" data-rules-status></small>
+          </details>
+        </div>
+        </div>
+        </div>
+        </div>
       </section>
 
       <section id="inbox-panel" class="inbox-panel hidden" aria-labelledby="inbox-heading">

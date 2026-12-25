@@ -17,7 +17,7 @@ export function rulePreview(rule, others, now = Date.now()) {
   const scope = "“" + rule.topic + "” on " + sourceName[rule.source];
   if (same) {
     const state = expired(same, now) ? "Expired" : same.enabled ? "Active" : "Paused";
-    return { error: state + " rule for " + scope + ". Edit or forget it in Settings → New." };
+    return { error: state + " rule for " + scope + ". Edit or forget it in Settings → Recommendations → New." };
   }
   if (!rule.until && rule.layer !== "durable") return { error: "Choose an end date and time." };
   if (rule.until && !(Date.parse(rule.until) > now)) return { error: "Choose a future end date and time." };

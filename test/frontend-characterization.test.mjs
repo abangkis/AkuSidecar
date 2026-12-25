@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import vm from "node:vm";
+import { mergeSection } from "../internal/httpapi/web/settings-sections.js";
 import { settingsRefreshPlan } from "../internal/httpapi/web/settings-feature.js";
 import { readFrontendAppSource, frontendFunction } from "./fixtures/frontend-source.mjs";
 import { buildTimelineReadLaterPath, timelineReadLaterConfirmation } from "../internal/httpapi/web/timeline-memory-state.js";
@@ -40,8 +41,8 @@ test("Read later shares admission across a rebuilt card and keeps the completed 
 test("Settings admission retains empty-source rejection and explicit AI Hide confirmation",async t=>{
   for(const mode of ['empty','hide','ordinary'])await t.test(mode,async()=>{
     const calls=[],elements=new Map();const $=id=>{if(!elements.has(id))elements.set(id,new Element());return elements.get(id);};
-    const state={bootstrap:{settings:{aiDetectionPresentation:'drawer',reasoningProvider:'old'}}};const draft={activeSources:mode==='empty'?[]:['x'],aiDetectionEnabled:true,aiDetectionPresentation:mode==='hide'?'hide':'drawer'};
-    const context=vm.createContext({state,$,readSettingsDraft:()=>draft,openResetDialog:k=>calls.push(k),persistSettings:async v=>calls.push(v)});vm.runInContext(fn('saveSettings','function reasoningProfileValue('),context);await context.saveSettings({preventDefault(){}});
+    const state={settingsSections:{active:mode==='empty'?'sources':'ai',validate:()=>true},bootstrap:{settings:{activeSources:['x'],aiDetectionPresentation:'drawer',reasoningProvider:'old'}}};const draft={activeSources:mode==='empty'?[]:['x'],aiDetectionEnabled:true,aiDetectionPresentation:mode==='hide'?'hide':'drawer'};
+    const context=vm.createContext({state,$,mergeSection,refreshSettingsDirtyState:()=>{},readSettingsDraft:()=>draft,openResetDialog:k=>calls.push(k),persistSettings:async v=>calls.push(v)});vm.runInContext(fn('saveSettings','function reasoningProfileValue('),context);await context.saveSettings({preventDefault(){}});
     if(mode==='empty'){assert.equal(calls.length,0);assert.match($('#runtime-settings-status').textContent,/at least one/);}else if(mode==='hide'){assert.deepEqual(calls,['ai-hide']);assert.equal(state.pendingSettings.reasoningProvider,'old');}else assert.equal(calls[0].reasoningProvider,'old');
   });
 });

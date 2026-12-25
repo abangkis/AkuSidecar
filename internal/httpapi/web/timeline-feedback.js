@@ -137,7 +137,7 @@ export function createTimelineFeedbackUI({
         try {
           const saved = await api(path);
           if (saved.revision !== savedRevision) {
-            notice.textContent = "Rules changed. Review them in Settings → New.";
+            notice.textContent = "Rules changed. Review them in Settings → Recommendations → New.";
           } else {
             // Only the exact revision that appended this rule can be undone.
             await api(path, { method: "PUT", body: { revision: savedRevision, rules: saved.rules.slice(0, -1) } });
