@@ -106,6 +106,23 @@ func (e *Engine) RequestLivingTopicActivation(ctx context.Context, topicID, trig
 	return e.store.LivingTopicDetail(ctx, topicID)
 }
 
+func (e *Engine) SearchTopicEvidence(ctx context.Context, query string) ([]domain.TopicHit, error) {
+	return e.store.SearchTopicEvidence(ctx, query)
+}
+
+func (e *Engine) InvestigateTopic(ctx context.Context, req domain.TopicInvestigation) (string, error) {
+	e.operation.Lock()
+	id, err := e.store.InvestigateTopic(ctx, req)
+	e.operation.Unlock()
+	if err == nil {
+		if req.TopicID == "" {
+			e.launchLivingTopicActivation(id, "topic_created")
+		}
+		e.launchLivingTopicUnderstanding(id, "evidence_added")
+	}
+	return id, err
+}
+
 func (e *Engine) AddLivingTopicMember(ctx context.Context, topicID, memoryID string) (domain.LivingTopicDetail, error) {
 	e.operation.Lock()
 	_, err := e.store.AddLivingTopicMember(ctx, topicID, memoryID)

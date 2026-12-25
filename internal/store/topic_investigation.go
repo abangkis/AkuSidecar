@@ -1,0 +1,260 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/personalmemory"
+)
+
+var ErrTopicSelection = errors.New("select available evidence and one destination topic")
+
+type investigationItem struct {
+	hit        domain.TopicHit
+	normalized *personalmemory.NormalizedInput
+}
+
+// Search summaries, never raw observations or full copies. Each source has
+// its own limit so a busy feed cannot crowd out explicit Memory results.
+func (s *Store) SearchTopicEvidence(ctx context.Context, query string) ([]domain.TopicHit, error) {
+	terms := strings.Fields(strings.ToLower(query))
+	if len(terms) == 0 || len(terms) > 8 || utf8.RuneCountInString(query) > 200 {
+		return nil, ErrTopicSelection
+	}
+	ads, err := s.timelineAdIDs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	const text = "lower(coalesce(json_extract(item_json,'$.whatChanged'),'')||' '||coalesce(json_extract(item_json,'$.whyItMatters'),'')||' '||coalesce(json_extract(item_json,'$.author'),''))"
+	sources := []struct {
+		kind, stmt, field, order string
+		args                     []any
+	}{
+		{"timeline", "SELECT id,'' FROM timeline_items WHERE " + organicTimelineSQL, text, "created_at DESC,id", []any{ads}},
+		{"memory", "SELECT id,'' FROM memory_items WHERE id IN (SELECT id FROM (" + discoverableMemory + "))", "lower(title||' '||summary||' '||author)", "updated_at DESC,id", nil},
+		{"candidate", `SELECT a.run_id,a.evidence_key FROM candidate_assessments a JOIN runs r ON r.id=a.run_id
+ WHERE a.selected=0 AND r.status='completed' AND json_valid(a.item_json)
+ AND NOT EXISTS(SELECT 1 FROM timeline_items t WHERE t.run_id=a.run_id AND t.evidence_key=a.evidence_key)`, text, "a.created_at DESC,a.run_id,a.evidence_key", nil},
+	}
+	refs := []domain.TopicEvidenceRef{}
+	for _, src := range sources {
+		for _, term := range terms {
+			src.stmt += " AND instr(" + src.field + ",?)>0"
+			src.args = append(src.args, term)
+		}
+		rows, err := s.db.QueryContext(ctx, src.stmt+" ORDER BY "+src.order+" LIMIT 12", src.args...)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			ref := domain.TopicEvidenceRef{Kind: src.kind}
+			var key string
+			if err := rows.Scan(&ref.ID, &key); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if key != "" {
+				ref.Candidate = candidateRef(ref.ID, key)
+			}
+			refs = append(refs, ref)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, err
+		}
+	}
+	key, err := s.existingMemoryTombstoneKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	hits := []domain.TopicHit{}
+	seen := map[string]bool{}
+	for _, ref := range refs {
+		item, err := s.investigationEvidence(ctx, ref, ads)
+		if errors.Is(err, ErrTopicSelection) || errors.Is(err, sql.ErrNoRows) || errors.Is(err, errReviewExpired) || errors.Is(err, ErrMemoryNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return nil, err
+		}
+		id, err := item.available(ctx, tx, key)
+		tx.Rollback()
+		if errors.Is(err, ErrTopicSelection) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if id == "" {
+			id = memoryIdentityDigest(key, item.normalized.Identity)
+		}
+		if !seen[id] {
+			hits = append(hits, item.hit)
+			seen[id] = true
+		}
+	}
+	return hits, nil
+}
+
+func (s *Store) investigationEvidence(ctx context.Context, ref domain.TopicEvidenceRef, ads string) (investigationItem, error) {
+	var result investigationItem
+	result.hit.Ref = ref
+	if ref.ID == "" || len(ref.ID) > 256 || len(ref.Candidate) > 128 {
+		return result, ErrTopicSelection
+	}
+	var item domain.TimelineItem
+	switch ref.Kind {
+	case "memory":
+		m, err := memoryItemByQueryer(ctx, s.db, ref.ID)
+		if err != nil {
+			return result, err
+		}
+		result.hit.Title, result.hit.Source, result.hit.Author = m.Title, m.Source, m.Author
+		return result, nil
+	case "timeline":
+		var ok bool
+		if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM timeline_items WHERE id=? AND "+organicTimelineSQL+")", ref.ID, ads).Scan(&ok); err != nil {
+			return result, err
+		}
+		if !ok {
+			return result, ErrTopicSelection
+		}
+		t, err := s.TimelineItem(ctx, ref.ID)
+		if err != nil {
+			return result, err
+		}
+		item = t
+	case "candidate":
+		c, err := s.selectionCorrectionCandidate(ctx, ref.ID, ref.Candidate)
+		if err != nil {
+			return result, err
+		}
+		if c.OriginallySelected || c.Run.Status != "completed" || c.Item.Item.EvidenceKey != c.Item.EvidenceKey {
+			return result, ErrTopicSelection
+		}
+		item = c.Item
+		blocks, err := continuityBlocksForRun(ctx, s.db, item.Source, item.RunID)
+		if err != nil {
+			return result, err
+		}
+		if b, ok := blocks[item.EvidenceKey]; ok {
+			item.Evidence = &b
+		}
+	default:
+		return result, ErrTopicSelection
+	}
+	if item.Evidence != nil && domain.TimelineAd(item.Source, *item.Evidence) {
+		return result, ErrTopicSelection
+	}
+	input := routineMoreMemoryInput(item)
+	input.Reason = "living_topic_manual"
+	input.Provenance = []domain.MemoryProvenance{{
+		ProvenanceKind: "captured", Source: item.Source, CanonicalEvidenceKey: input.Identity.CanonicalEvidenceKey,
+		SourceURL: input.Identity.CanonicalPermalink, Reason: input.Reason,
+		CaptureContext: map[string]any{"surface": ref.Kind, "action": "manual_topic_evidence", "timelineId": item.ID, "sessionId": item.SessionID},
+	}}
+	n, err := s.normalizeMemoryInput("topic_member", input)
+	if err != nil {
+		return result, ErrTopicSelection
+	}
+	result.normalized = &n
+	result.hit.Title, result.hit.Source, result.hit.Author = input.Title, item.Source, input.Author
+	return result, nil
+}
+
+func (i investigationItem) available(ctx context.Context, tx *sql.Tx, key []byte) (string, error) {
+	id := i.hit.Ref.ID
+	if n := i.normalized; n != nil {
+		forgotten, err := tombstonedMemoryID(ctx, tx, key, n.Identity)
+		if err != nil {
+			return "", err
+		}
+		if forgotten != "" {
+			return "", ErrTopicSelection
+		}
+		id, err = resolveMemoryIdentity(ctx, tx, n.Identity)
+		if err != nil {
+			return "", err
+		}
+	}
+	if id != "" {
+		ok, err := memoryDiscoverable(ctx, tx, id)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			return "", ErrTopicSelection
+		}
+	}
+	return id, nil
+}
+
+func (s *Store) InvestigateTopic(ctx context.Context, req domain.TopicInvestigation) (string, error) {
+	id := strings.TrimSpace(req.TopicID)
+	if (id == "") == (strings.TrimSpace(req.Name) == "") || len(req.Evidence) < 1 || len(req.Evidence) > LivingTopicMaxMembers {
+		return "", ErrTopicSelection
+	}
+	ads, err := s.timelineAdIDs(ctx)
+	if err != nil {
+		return "", err
+	}
+	key, err := s.memoryTombstoneKey(ctx)
+	if err != nil {
+		return "", err
+	}
+	items := make([]investigationItem, 0, len(req.Evidence))
+	for _, ref := range req.Evidence {
+		item, err := s.investigationEvidence(ctx, ref, ads)
+		if err != nil {
+			return "", err
+		}
+		items = append(items, item)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	if id == "" {
+		input, err := normalizeLivingTopicCriteria(domain.LivingTopicCriteriaInput{Name: req.Name})
+		if err != nil {
+			return "", err
+		}
+		id = domain.NewID("topic")
+		now := memoryNow(s)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO living_topics(id,name,description,aliases_json,include_criteria,exclude_criteria,created_at,updated_at) VALUES(?,?,'','[]','','',?,?)`, id, input.Name, now, now); err != nil {
+			return "", err
+		}
+	}
+	for _, item := range items {
+		mid, err := item.available(ctx, tx, key)
+		if err != nil {
+			return "", err
+		}
+		if mid == "" {
+			mid, err = s.upsertMemoryRecallStubTx(ctx, tx, key, *item.normalized)
+			if err != nil {
+				return "", err
+			}
+		}
+		var exists bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM living_topic_memberships WHERE topic_id=? AND memory_item_id=?)", id, mid).Scan(&exists); err != nil {
+			return "", err
+		}
+		if exists {
+			continue
+		}
+		if err := s.addTopicMemberTx(ctx, tx, id, mid); err != nil {
+			return "", err
+		}
+	}
+	return id, tx.Commit()
+}

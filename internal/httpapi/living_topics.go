@@ -11,6 +11,35 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/store"
 )
 
+func (s *Server) topicInvestigation(w http.ResponseWriter, r *http.Request) error {
+	switch r.Method {
+	case http.MethodGet:
+		hits, err := s.engine.SearchTopicEvidence(r.Context(), r.URL.Query().Get("q"))
+		if errors.Is(err, store.ErrTopicSelection) {
+			return badRequest("Enter 1 to 8 search terms, up to 200 characters.")
+		}
+		if err != nil {
+			return errors.New("local history search failed")
+		}
+		return writeJSON(w, http.StatusOK, map[string]any{"hits": hits})
+	case http.MethodPost:
+		var req domain.TopicInvestigation
+		if err := readJSON(r, &req); err != nil {
+			return err
+		}
+		id, err := s.engine.InvestigateTopic(r.Context(), req)
+		if errors.Is(err, store.ErrLivingTopicMemberMax) {
+			return badRequest("A topic can contain up to 30 items. Remove some selections.")
+		}
+		if err != nil {
+			return badRequest("Could not add evidence. Check the topic name and refresh your selections.")
+		}
+		return writeJSON(w, http.StatusOK, map[string]string{"topicId": id})
+	default:
+		return badRequest("unsupported investigation method")
+	}
+}
+
 type livingTopicDetailView struct {
 	Topic       domain.LivingTopic             `json:"topic"`
 	Members     []libraryItemView              `json:"members"`

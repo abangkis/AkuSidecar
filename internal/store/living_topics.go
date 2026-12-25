@@ -283,51 +283,58 @@ func (s *Store) AddLivingTopicMember(ctx context.Context, topicID, memoryID stri
 		return domain.LivingTopicDetail{}, err
 	}
 	defer tx.Rollback()
-	var exists int
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM living_topics WHERE id=?`, topicID).Scan(&exists); err != nil {
-		return domain.LivingTopicDetail{}, err
-	}
-	if exists == 0 {
-		return domain.LivingTopicDetail{}, ErrLivingTopicNotFound
-	}
-	var lifecycle string
-	if err := tx.QueryRowContext(ctx, `SELECT lifecycle_state FROM memory_items WHERE id=?`, memoryID).Scan(&lifecycle); err != nil {
-		if !errors.Is(err, sql.ErrNoRows) {
-			return domain.LivingTopicDetail{}, err
-		}
-		return domain.LivingTopicDetail{}, ErrMemoryNotFound
-	}
-	if lifecycle != string(domain.MemoryStateActive) {
-		return domain.LivingTopicDetail{}, ErrMemoryNotFound
-	}
-	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM living_topic_memberships WHERE topic_id=? AND memory_item_id=?`, topicID, memoryID).Scan(&exists); err != nil {
-		return domain.LivingTopicDetail{}, err
-	}
-	if exists == 0 {
-		var count int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM living_topic_memberships WHERE topic_id=?`, topicID).Scan(&count); err != nil {
-			return domain.LivingTopicDetail{}, err
-		}
-		if count >= LivingTopicMaxMembers {
-			return domain.LivingTopicDetail{}, ErrLivingTopicMemberMax
-		}
-		now := memoryNow(s)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO living_topic_memberships(topic_id,memory_item_id,added_at,origin,match_mode,confidence,reason) VALUES(?,?,?,'manual','manual',1,'Added by user')`, topicID, memoryID, now); err != nil {
-			return domain.LivingTopicDetail{}, err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE living_topics SET updated_at=? WHERE id=?`, now, topicID); err != nil {
-			return domain.LivingTopicDetail{}, err
-		}
-	} else if _, err := tx.ExecContext(ctx, `UPDATE living_topic_memberships SET origin='manual',match_mode='manual',confidence=1,reason='Added by user',move_id=NULL WHERE topic_id=? AND memory_item_id=?`, topicID, memoryID); err != nil {
-		return domain.LivingTopicDetail{}, err
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO living_topic_feedback_events(id,topic_id,memory_item_id,verdict,created_at) VALUES(?,?,?,'include',?)`, domain.NewID("topic_feedback"), topicID, memoryID, memoryNow(s)); err != nil {
+	if err := s.addTopicMemberTx(ctx, tx, topicID, memoryID); err != nil {
 		return domain.LivingTopicDetail{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return domain.LivingTopicDetail{}, err
 	}
 	return s.LivingTopicDetail(ctx, topicID)
+}
+
+func (s *Store) addTopicMemberTx(ctx context.Context, tx *sql.Tx, topicID, memoryID string) error {
+	var exists int
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM living_topics WHERE id=?`, topicID).Scan(&exists); err != nil {
+		return err
+	}
+	if exists == 0 {
+		return ErrLivingTopicNotFound
+	}
+	var lifecycle string
+	if err := tx.QueryRowContext(ctx, `SELECT lifecycle_state FROM memory_items WHERE id=?`, memoryID).Scan(&lifecycle); err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		return ErrMemoryNotFound
+	}
+	if lifecycle != string(domain.MemoryStateActive) {
+		return ErrMemoryNotFound
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM living_topic_memberships WHERE topic_id=? AND memory_item_id=?`, topicID, memoryID).Scan(&exists); err != nil {
+		return err
+	}
+	if exists == 0 {
+		var count int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM living_topic_memberships WHERE topic_id=?`, topicID).Scan(&count); err != nil {
+			return err
+		}
+		if count >= LivingTopicMaxMembers {
+			return ErrLivingTopicMemberMax
+		}
+		now := memoryNow(s)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO living_topic_memberships(topic_id,memory_item_id,added_at,origin,match_mode,confidence,reason) VALUES(?,?,?,'manual','manual',1,'Added by user')`, topicID, memoryID, now); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE living_topics SET updated_at=? WHERE id=?`, now, topicID); err != nil {
+			return err
+		}
+	} else if _, err := tx.ExecContext(ctx, `UPDATE living_topic_memberships SET origin='manual',match_mode='manual',confidence=1,reason='Added by user',move_id=NULL WHERE topic_id=? AND memory_item_id=?`, topicID, memoryID); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO living_topic_feedback_events(id,topic_id,memory_item_id,verdict,created_at) VALUES(?,?,?,'include',?)`, domain.NewID("topic_feedback"), topicID, memoryID, memoryNow(s)); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (s *Store) RemoveLivingTopicMember(ctx context.Context, topicID, memoryID string) (domain.LivingTopicDetail, error) {

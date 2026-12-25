@@ -56,6 +56,7 @@ import { createPassiveMediaUi } from "./passive-media-ui.js";
 import { createTimelineContent } from "./timeline-content.js";
 import { createTimelineAiUi } from "./timeline-ai-ui.js";
 import { createTimelineMedia } from "./timeline-media.js";
+import { createTopicInvestigation } from "./topic-investigation.js";
 import { createTimelineActions } from "./timeline-actions.js";
 import { createTimelineContext } from "./timeline-context.js";
 // Frontend composition imports: end
@@ -608,6 +609,7 @@ const {
 const {
   buildActions, buildTimelineReadLaterAction, buildSemanticCorrectionActions, showEventSuggestions, applySemanticCorrection, showCorrectionNotice, buildSourceLink, mediaRecaptureReasonForEntry, buildMediaRecaptureButton, buildForegroundRecaptureOffer, recaptureMedia, dispatchMediaRecapture
 } = createTimelineActions({
+  openInvestigation: entry => investigation.open(entry),
   $: (...args) => $(...args),
   api,
   clearNotice,
@@ -849,6 +851,12 @@ $("#library-clear-button").addEventListener("click", clearLibrarySearch);
 $("#library-refresh-button").addEventListener("click", refreshLibrary);
 $("#library-load-more").addEventListener("click", loadMoreLibrary);
 $("#library-detail-close").addEventListener("click", closeLibraryDetail);
+const investigation = createTopicInvestigation({ $, api, state, onAdded: id => {
+  state.livingTopics.selectedId = id;
+  if (state.currentView === "topics") void loadLivingTopics(true);
+  else setView("topics");
+} });
+$("#topic-history").addEventListener("click", () => investigation.open());
 $("#topics-refresh-button").addEventListener("click", () => loadLivingTopics(true));
 $("#living-topic-create-form").addEventListener("submit", createLivingTopic);
 $("#living-topic-rename-form").addEventListener("submit", renameLivingTopic);

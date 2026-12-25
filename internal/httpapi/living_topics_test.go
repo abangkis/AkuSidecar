@@ -11,6 +11,37 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+func TestTopicInvestigationHTTP(t *testing.T) {
+	server, state := openLibraryHTTPFixture(t)
+	input := libraryHTTPInput("9201")
+	input.Title = "Funding opportunity"
+	item, err := state.CreateMemoryRecallStub(context.Background(), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const route = "/api/living-topics/investigation"
+	run := func(method, path, body string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(method, path, strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		server.api().ServeHTTP(response, request)
+		return response
+	}
+	response := run(http.MethodGet, route+"?q=funding", "")
+	var result struct{ Hits []domain.TopicHit }
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &result) != nil || len(result.Hits) != 1 || result.Hits[0].Ref.ID != item.ID || strings.Contains(response.Body.String(), "canonicalPermalink") {
+		t.Fatal(response.Code, response.Body)
+	}
+	response = run(http.MethodPost, route, `{"name":"Funding","evidence":[{"kind":"memory","id":"`+item.ID+`"}]}`)
+	var topic struct{ TopicID string }
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &topic) != nil || topic.TopicID == "" {
+		t.Fatal(response.Code, response.Body)
+	}
+	if run(http.MethodPost, route, `{"name":"Empty","evidence":[]}`).Code != 400 {
+		t.Fatal("empty evidence allowed")
+	}
+}
+
 func TestLivingTopicsHTTPManualWorkflowAndPrivacy(t *testing.T) {
 	server, state := openLibraryHTTPFixture(t)
 	ctx := context.Background()

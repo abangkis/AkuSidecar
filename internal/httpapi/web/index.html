@@ -867,10 +867,11 @@
                 </div>
                 <div id="living-topic-move-status" class="living-topic-move-status hidden" role="status" aria-live="polite"></div>
                 <div id="living-topic-members" class="living-topic-members" role="list"></div>
+                <button type="button" id="topic-history">Find evidence in local history</button>
                 <form id="living-topic-evidence-search-form" class="living-topic-evidence-search-form" role="search">
-                  <label for="living-topic-evidence-query">Add existing Memory</label>
+                  <label for="living-topic-evidence-query">Add from Library</label>
                   <div>
-                    <input id="living-topic-evidence-query" type="search" maxlength="200" autocomplete="off" placeholder="Search local Memory" />
+                    <input id="living-topic-evidence-query" type="search" maxlength="200" autocomplete="off" placeholder="Search Library" />
                     <button class="secondary-button" type="submit">Search</button>
                   </div>
                 </form>
@@ -1188,6 +1189,20 @@
       </form>
     </dialog>
 
+    <dialog id="investigate" aria-labelledby="investigate-heading">
+      <h2 id="investigate-heading">Add evidence to a Living Topic</h2>
+      <p>Only the topic keeps these items. This action does not save them to Library or change Timeline preferences.</p>
+      <label>Destination<select id="investigate-topic"></select></label>
+      <label id="investigate-create">New topic name<input id="investigate-name" maxlength="120" autocomplete="off"></label>
+      <form id="investigate-search" role="search">
+        <input id="investigate-query" type="search" maxlength="200" aria-label="Search local history" placeholder="e.g. startup funding">
+        <button>Search history</button>
+      </form>
+      <small>Up to 12 recent matches each from Timeline, Memory and unselected candidates. Clear search to see the current Timeline.</small>
+      <p id="investigate-status" role="status"></p>
+      <div id="investigate-list"></div>
+      <footer><button id="investigate-cancel">Cancel</button><button id="investigate-add" class="primary">Add evidence</button></footer>
+    </dialog>
     <script src="/startup-watchdog.js?runtime=release-0.9.0-rc.8"></script>
     <script src="/diagnostic-state-core.js"></script>
     <script src="/diagnostic-recorder.js"></script>

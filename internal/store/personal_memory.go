@@ -58,7 +58,7 @@ type memoryStoredRow struct {
 // rows and avoids using guessable plain hashes; it is pseudonymization, not a
 // secrecy boundary against an actor who can read the entire database. FullReset
 // removes the key and all derived tombstone rows together.
-func (s *Store) memoryTombstoneKey(ctx context.Context) ([]byte, error) {
+func (s *Store) existingMemoryTombstoneKey(ctx context.Context) ([]byte, error) {
 	var encoded string
 	err := s.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key=?`, memoryTombstoneKeyMeta).Scan(&encoded)
 	if err == nil {
@@ -71,11 +71,18 @@ func (s *Store) memoryTombstoneKey(ctx context.Context) ([]byte, error) {
 	if !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("read memory tombstone key: %w", err)
 	}
+	return nil, nil
+}
+
+func (s *Store) memoryTombstoneKey(ctx context.Context) ([]byte, error) {
+	if existing, err := s.existingMemoryTombstoneKey(ctx); err != nil || existing != nil {
+		return existing, err
+	}
 	var key [32]byte
 	if _, err := rand.Read(key[:]); err != nil {
 		return nil, fmt.Errorf("generate memory tombstone key: %w", err)
 	}
-	encoded = hex.EncodeToString(key[:])
+	encoded := hex.EncodeToString(key[:])
 	if _, err := s.db.ExecContext(ctx, `
 		INSERT INTO meta(key,value) VALUES(?,?)
 		ON CONFLICT(key) DO NOTHING`, memoryTombstoneKeyMeta, encoded); err != nil {

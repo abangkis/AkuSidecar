@@ -1,9 +1,11 @@
 import { LIVING_TOPIC_MAX_MEMBERS, LIVING_TOPIC_TAB_EVIDENCE, LIVING_TOPIC_TAB_SNAPSHOT, buildLivingTopicActivationPath, buildLivingTopicCandidateActionPath, buildLivingTopicMemberMovePath, buildLivingTopicMemberPath, buildLivingTopicMembersPath, buildLivingTopicMoveUndoPath, buildLivingTopicNotificationsPath, buildLivingTopicPath, buildLivingTopicSeenPath, buildLivingTopicSnapshotsPath, buildLivingTopicsPath, livingTopicClaimGroups, livingTopicStatementLabel, livingTopicStatusLabel, livingTopicUnderstandingLabel, normalizeLivingTopicName, normalizeLivingTopicNotifications, normalizeLivingTopicTab } from "./living-topics-state.js";
 import { buildLibraryRequestPath } from "./library-state.js";
+import { createTopicCriteriaDrafts } from "./topic-criteria-drafts.js";
 
 export function createLivingTopicsUi({
   $, api, formatDate, humanize, sourceLabel, state
 }) {
+  const criteriaDrafts = createTopicCriteriaDrafts($);
   async function loadLivingTopics(force = false) {
     const topicsState = state.livingTopics;
     if (topicsState.loading || (!force && topicsState.topics.length && topicsState.detail)) return;
@@ -154,12 +156,15 @@ export function createLivingTopicsUi({
     const includeCriteria = $("#living-topic-includes").value.trim();
     const excludeCriteria = $("#living-topic-excludes").value.trim();
     const path = buildLivingTopicPath(topicsState.selectedId);
-    if (!name || !path || topicsState.mutationLoading) return;
+    if (!name || !path || topicsState.mutationLoading || topicsState.detail?.topic.id !== topicsState.selectedId) return;
+    const saved = criteriaDrafts.onSaved(topicsState.selectedId);
     topicsState.mutationLoading = true;
     topicsState.error = null;
     renderLivingTopics();
     try {
-      await api(path, { method: "PATCH", body: { name, description, aliases, includeCriteria, excludeCriteria } });
+      const response = await api(path, { method: "PATCH", body: { name, description, aliases, includeCriteria, excludeCriteria } });
+      saved();
+      if (topicsState.detail?.topic.id === response.topic.id) topicsState.detail.topic = response.topic;
       await loadLivingTopics(true);
     } catch (error) {
       topicsState.error = error;
@@ -481,16 +486,13 @@ export function createLivingTopicsUi({
     const topicsState = state.livingTopics;
     const panel = $("#living-topic-detail");
     const detail = topicsState.detail;
-    panel.classList.toggle("hidden", !detail);
-    if (!detail) return;
+    const selected = detail && detail.topic.id === topicsState.selectedId;
+    panel.classList.toggle("hidden", !selected);
+    if (!selected) return;
     const topic = detail.topic;
     renderLivingTopicDetailTabs();
     $("#living-topic-detail-heading").textContent = topic.name;
-    $("#living-topic-rename-name").value = topic.name;
-    $("#living-topic-description").value = topic.description || "";
-    $("#living-topic-aliases").value = (topic.aliases || []).join(", ");
-    $("#living-topic-includes").value = topic.includeCriteria || "";
-    $("#living-topic-excludes").value = topic.excludeCriteria || "";
+    criteriaDrafts.render(topic);
     $("#living-topic-rename-form").querySelector("button").disabled = topicsState.mutationLoading;
     $("#living-topic-member-count").textContent = `${detail.members.length} / ${LIVING_TOPIC_MAX_MEMBERS}${detail.members.length >= LIVING_TOPIC_MAX_MEMBERS ? " (full, new evidence paused)" : ""} | Last updated: ${topic.updatedAt || "unknown"}`;
     const snapshotButton = $("#living-topic-snapshot-button");
@@ -532,7 +534,7 @@ export function createLivingTopicsUi({
     if (!detail.members.length) {
       const empty = document.createElement("p");
       empty.className = "library-state";
-      empty.textContent = "No evidence attached. Search the local Library below.";
+      empty.textContent = "No evidence attached. Find posts in local history or add from Library below.";
       members.replaceChildren(empty);
     } else {
       const membershipByID = new Map((detail.memberships || []).map((membership) => [membership.memoryItemId, membership]));
@@ -545,12 +547,12 @@ export function createLivingTopicsUi({
     if (topicsState.candidatesLoading) {
       const loading = document.createElement("p");
       loading.className = "library-state";
-      loading.textContent = "Searching local Memory…";
+      loading.textContent = "Searching Library…";
       candidates.replaceChildren(loading);
     } else if (!available.length) {
       const empty = document.createElement("p");
       empty.className = "library-state";
-      empty.textContent = "No additional local Memory evidence matches this search.";
+      empty.textContent = "No additional Library evidence matches this search.";
       candidates.replaceChildren(empty);
     } else {
       candidates.replaceChildren(...available.map((item) => buildLivingTopicEvidenceCard(item, "Add", () => addLivingTopicMember(item.id), detail.members.length >= LIVING_TOPIC_MAX_MEMBERS)));

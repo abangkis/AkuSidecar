@@ -4,6 +4,7 @@ import { mediaRecaptureTransport, waitForMediaRecapture } from "./media-recaptur
 import { videoPlaybackMissing } from "./video-recapture-policy.js";
 
 export function createTimelineActions({
+  openInvestigation,
   $, api, clearNotice, configureNativePostLink, createNoticeDismissButton, endpoint, humanize, invalidateLibraryStorage, originalPostUrl, refreshTimeline, safePlaybackUrl, safeSourceUrl, setNoticeText, showError, sourceDescriptor, state, syncRunButtons, getTimelineFeedbackUI
 }) {
   function buildActions(entry) {
@@ -14,6 +15,14 @@ export function createTimelineActions({
     primary.className = "timeline-primary-actions";
     if (link) primary.append(link);
     primary.append(buildTimelineReadLaterAction(entry));
+    if (openInvestigation && state.timelineItems?.some(item => item.id === entry.id)) {
+      const investigate = document.createElement("button");
+      investigate.type = "button";
+      investigate.className = "feedback-button";
+      investigate.textContent = "Add to topic";
+      investigate.onclick = () => openInvestigation(entry);
+      primary.append(investigate);
+    }
     const feedback = getTimelineFeedbackUI().build(entry);
     actions.append(primary, feedback);
     if (entry.semanticEvent) actions.append(buildSemanticCorrectionActions(entry));
