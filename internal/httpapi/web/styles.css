@@ -1357,7 +1357,25 @@ h3 { letter-spacing: -0.02em; }
   .model-usage-view-actions { justify-content: flex-start; }
   .system-status { justify-content: flex-start; }
   .timeline-actions, .settings-heading-actions { width: 100%; justify-content: space-between; }
-  .settings-panel > .section-heading { position: static; }
+  .settings-panel > .section-heading { display:contents; }
+  #settings-title {
+    position:sticky; top:env(safe-area-inset-top, 0px); z-index:18;
+    min-height:68px; padding:10px 66px 10px 14px;
+    background:var(--panel); border:1px solid var(--line); border-radius:14px;
+  }
+  /* Leave a separate tap target beside the Timeline update notice. */
+  body:has(> #back-to-top:not(.hidden)) .timeline-refresh-notice {
+    left:10px; transform:none; max-width:calc(100% - 78px);
+    align-items:stretch; flex-direction:column; gap:8px;
+  }
+  #settings-title .step-label { margin:0 0 3px; }
+  #settings-heading { margin:0; font-size:1.15rem; overflow-wrap:anywhere; }
+  #settings-title .back-to-top {
+    position:absolute; inset:0 10px 0 auto; margin-block:auto;
+    box-shadow:none; transition:none;
+  }
+  .settings-panel .settings-heading-actions { margin:12px 0 18px; }
+  .settings-panel :is(button,input,select,summary) { scroll-margin-top:100px; }
   .settings-row { grid-template-columns: 1fr; gap: 10px; }
   .settings-row input[type="checkbox"] { justify-self: start; }
   .auto-update-scheduler-actions, .auto-update-metrics, .auto-update-diagnostics { grid-column: 1; }

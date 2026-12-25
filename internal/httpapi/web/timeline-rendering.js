@@ -199,8 +199,21 @@ export function createTimelineRendering({
   function syncBackToTopNow() {
     const top = document.scrollingElement?.scrollTop ?? window.scrollY ?? 0;
     const measurements = state.currentView === "timeline" ? measureTimelineContentContextTabs() : [];
-    $("#back-to-top").classList.toggle("hidden", top < BACK_TO_TOP_THRESHOLD_PX);
-    if (top >= BACK_TO_TOP_THRESHOLD_PX) syncBackToTopPosition(top, measurements);
+    const button = $("#back-to-top");
+    // Reserve space in the mobile title instead of floating over form controls.
+    const docked = state.currentView === "settings" && window.innerWidth <= 760
+      && !$("#settings-panel").classList.contains("hidden");
+    const host = docked ? $("#settings-title") : document.body;
+    if (button.parentElement !== host) {
+      host.append(button);
+      if (docked) {
+        releaseBackToTopBoundary();
+        setInlineStyle(button, "left", "");
+        setInlineStyle(button, "right", "");
+      }
+    }
+    button.classList.toggle("hidden", top < BACK_TO_TOP_THRESHOLD_PX);
+    if (!docked && top >= BACK_TO_TOP_THRESHOLD_PX) syncBackToTopPosition(top, measurements);
     syncTimelineContentContextTabs(measurements);
   }
 

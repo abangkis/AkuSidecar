@@ -58,6 +58,40 @@ test("scroll shares one geometry snapshot across collision placement and Related
   assert.equal(shared.length, 50);
   assert.equal(reads, 100, "one anchor and one tab read per card, with no second measurement pass");
 });
+test("mobile Settings docks the same Back to top button only while in that view", () => {
+  const app = readFrontendAppSource();
+  const source = app.slice(app.indexOf("function syncBackToTopNow("), app.indexOf("function timelineContentContextObstacles("));
+  const body = { append(button) { button.parentElement = this; } };
+  const title = { append: body.append };
+  const button = { parentElement: body, classList: { toggle(_, hidden) { button.hidden = hidden; } } };
+  const elements = { "#back-to-top": button, "#settings-title": title, "#settings-panel": { classList: { contains: () => false } } };
+  let positions = 0;
+  const context = { state: { currentView: "settings" }, window: { innerWidth: 390 },
+    document: { body, scrollingElement: { scrollTop: 479 } }, $: name => elements[name],
+    BACK_TO_TOP_THRESHOLD_PX: 480, measureTimelineContentContextTabs: () => [],
+    syncTimelineContentContextTabs() {}, releaseBackToTopBoundary() {}, setInlineStyle() {},
+    syncBackToTopPosition() { positions++; } };
+  const sync = vm.runInNewContext(source + "\nsyncBackToTopNow", context);
+  sync();
+  assert.equal(button.hidden, true);
+  context.document.scrollingElement.scrollTop = 480;
+  context.window.innerWidth = 760;
+  sync();
+  assert.equal(button.hidden, false);
+  assert.equal(button.parentElement, title);
+  assert.equal(positions, 0);
+  context.window.innerWidth = 761;
+  sync();
+  assert.equal(button.parentElement, body);
+  context.window.innerWidth = 390;
+  sync();
+  assert.equal(button.parentElement, title);
+  context.state.currentView = "timeline";
+  sync();
+  assert.equal(button.parentElement, body);
+  assert.equal(positions, 2);
+});
+
 test("actual back-to-top path finishes geometry reads before position writes", () => {
   const operations = [];
   function element(rect) { return { classList: { contains: () => false }, getBoundingClientRect() { operations.push("read"); return rect; } }; }
