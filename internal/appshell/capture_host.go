@@ -10,23 +10,35 @@ import (
 // NavigateCaptureHost starts only the uniquely identified, caller-owned static
 // host after server bindings exist. It retains the root pipe and detaches only
 // the temporary page session; command acceptance is not Bridge readiness.
-func NavigateCaptureHost(ctx context.Context, protocol CaptureProtocol, launchURL string) error {
-	if protocol == nil || launchURL == "" {
+func NavigateCaptureHost(ctx context.Context, protocol CaptureProtocol, launchURL, hostURL string) error {
+	if protocol == nil || launchURL == "" || hostURL == "" {
 		return errors.New("capture host protocol unavailable")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	targetID, err := findCaptureHost(ctx, protocol, launchURL)
 	if err != nil {
 		return err
 	}
 	return withCaptureHost(ctx, protocol, targetID, func(sessionID string) error {
-		raw, err := protocol.Call(ctx, "Page.navigate", map[string]string{"url": launchURL}, sessionID)
+		// Recheck ownership after attaching, before sending the ephemeral key.
+		current, err := findCaptureHost(ctx, protocol, launchURL)
+		if err != nil || current != targetID {
+			return errors.New("capture host target changed")
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		raw, err := protocol.Call(ctx, "Page.navigate", map[string]string{"url": hostURL}, sessionID)
 		if err != nil {
 			return errors.New("capture host navigation command failed")
 		}
 		var navigation struct {
 			ErrorText string `json:"errorText"`
+			LoaderID  string `json:"loaderId"`
 		}
-		if json.Unmarshal(raw, &navigation) != nil || navigation.ErrorText != "" {
+		if json.Unmarshal(raw, &navigation) != nil || navigation.ErrorText != "" || (launchURL != hostURL && navigation.LoaderID == "") {
 			return errors.New("capture host navigation rejected")
 		}
 		return nil

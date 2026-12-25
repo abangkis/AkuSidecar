@@ -504,6 +504,7 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 	profilePath := browserProfilePath(options, cfg)
 	var capture *appshell.Window
 	var captureProfileDirectory string
+	var captureStartURL string
 	extensionPath := options.BridgeExtensionPath
 	uiResult := result
 	var uiArgs []string
@@ -552,10 +553,11 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 		startupTrace := server.CaptureStartupTrace()
 		observation := startupTrace.PrepareChromeObservation(sidecarExecutable, captureProfile, captureURL, cfg.Bridge.TrustedExtensionOrigins)
 		captureArgs := append([]string{"--start-minimized", "--profile-directory=" + captureProfileDirectory}, observation.Flags()...)
+		captureStartURL = httpapi.SplitCaptureStartURL(target)
 		startupTrace.Launch()
 		capture, err = appshell.Launch(context.Background(), appshell.LaunchOptions{
 			Executable: result.Executable, ExtensionPath: extensionPath,
-			UserDataDir: captureProfile, URL: captureURL, StartMinimized: true, PrivateCDP: true, ExtraArgs: captureArgs,
+			UserDataDir: captureProfile, URL: captureStartURL, StartMinimized: true, PrivateCDP: true, ExtraArgs: captureArgs,
 			MainBrowserTransport: mainTransport, MainProfileDirectory: captureProfileDirectory,
 		})
 		if err != nil {
@@ -736,7 +738,8 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 			if err != nil {
 				return nil, err
 			}
-			process, err := appshell.Launch(ctx, appshell.LaunchOptions{Executable: result.Executable, ExtensionPath: options.BridgeExtensionPath, UserDataDir: captureProfile, URL: url, StartMinimized: true, PrivateCDP: true, ExtraArgs: []string{"--start-minimized", "--profile-directory=" + captureProfileDirectory}})
+			startURL := httpapi.SplitCaptureStartURL(target)
+			process, err := appshell.Launch(ctx, appshell.LaunchOptions{Executable: result.Executable, ExtensionPath: options.BridgeExtensionPath, UserDataDir: captureProfile, URL: startURL, StartMinimized: true, PrivateCDP: true, ExtraArgs: []string{"--start-minimized", "--profile-directory=" + captureProfileDirectory}})
 			if err != nil {
 				return process, err
 			}
@@ -754,7 +757,7 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 			}); ok {
 				server.SetSplitSourceWindowPreparation(source.PrepareSourceWindowLifetime)
 			}
-			if err := appshell.NavigateCaptureHost(ctx, process.CaptureProtocol(), url); err != nil {
+			if err := appshell.NavigateCaptureHost(ctx, process.CaptureProtocol(), startURL, url); err != nil {
 				return process, err
 			}
 			tick := time.NewTicker(100 * time.Millisecond)
@@ -783,7 +786,7 @@ func launchAppShell(logger *log.Logger, options config.Options, cfg config.Confi
 					return err
 				}
 			}
-			err = appshell.NavigateCaptureHost(ctx, capture.CaptureProtocol(), url)
+			err = appshell.NavigateCaptureHost(ctx, capture.CaptureProtocol(), captureStartURL, url)
 			server.CaptureStartupTrace().Navigation(err == nil)
 			return err
 		}

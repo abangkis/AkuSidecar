@@ -10,6 +10,21 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/diagnostics/capturestartup"
 )
 
+func TestCaptureStartPageIsInert(t *testing.T) {
+	s, _ := splitTestServer(t)
+	const origin = "http://localhost:11122"
+	start := SplitCaptureStartURL(origin + "/")
+	if !strings.HasPrefix(start, origin+"/split-capture-start#") || start == SplitCaptureStartURL(origin) || strings.Contains(start, s.splitCapture.key) {
+		t.Fatal("expected a distinct launch tab without a capture key")
+	}
+	w := httptest.NewRecorder()
+	s.http.Handler.ServeHTTP(w, httptest.NewRequest("GET", strings.Split(start, "#")[0], nil))
+	body := w.Body.String()
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(body, "capture startup") || strings.Contains(body, "<script") || strings.Contains(body, s.splitCapture.key) {
+		t.Fatal("expected an inert uncached page")
+	}
+}
+
 func TestCaptureStartupRequiresDevelopmentAndCurrentHost(t *testing.T) {
 	s, _ := splitTestServer(t)
 	const path = "/api/bridge/split-capture/startup-sample"

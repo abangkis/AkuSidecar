@@ -49,14 +49,17 @@ func TestCaptureHostRecoveryChrome(t *testing.T) {
 	defer proxy.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
 	defer cancel()
+	startURL := SplitCaptureStartURL("http://localhost:11122")
+	profile := t.TempDir()
 	window, err := appshell.Launch(ctx, appshell.LaunchOptions{
-		Executable: chrome, UserDataDir: t.TempDir(), URL: "about:blank",
-		PrivateCDP: true, StartMinimized: true, ExtraArgs: []string{"--start-minimized", "--disable-extensions", "--disable-background-networking",
+		Executable: chrome, UserDataDir: profile, URL: startURL,
+		PrivateCDP: true, NormalWindow: true, ExtraArgs: []string{"--headless=new", "--disable-extensions", "--disable-background-networking",
 			"--disable-background-timer-throttling", "--proxy-server=" + proxy.URL, "--proxy-bypass-list=<-loopback>"},
 	})
 	if err != nil {
 		t.Fatal("launch disposable Chrome:", err)
 	}
+	t.Logf("Chrome pid=%d profile=%s", window.PID(), profile)
 	defer func() {
 		window.Terminate()
 		select {
@@ -69,7 +72,7 @@ func TestCaptureHostRecoveryChrome(t *testing.T) {
 	if err != nil {
 		t.Fatal("open independent fixture tab:", err)
 	}
-	_, err = window.CaptureProtocol().Call(ctx, "Target.createTarget", map[string]any{"url": "http://localhost:11122/split-capture-host#" + s.splitCapture.key}, "")
+	err = appshell.NavigateCaptureHost(ctx, window.CaptureProtocol(), startURL, "http://localhost:11122/split-capture-host#" + s.splitCapture.key)
 	if err != nil {
 		t.Fatal("open fixture capture host:", err)
 	}

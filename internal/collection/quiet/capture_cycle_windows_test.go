@@ -120,7 +120,7 @@ func TestQuietCaptureCycleWithoutHeadlessLauncher(t *testing.T) {
 		for len(hostLoads) > 0 {
 			<-hostLoads
 		}
-		if err := appshell.NavigateCaptureHost(ctx, host, hostURL); err != nil {
+		if err := appshell.NavigateCaptureHost(ctx, host, hostURL, hostURL); err != nil {
 			t.Fatalf("navigate fixture host: %v", err)
 		}
 		select {

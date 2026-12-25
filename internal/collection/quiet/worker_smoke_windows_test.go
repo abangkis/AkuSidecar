@@ -40,7 +40,7 @@ func TestQuietWorkerIsolationWindowsSmoke(t *testing.T) {
 	}
 	defer window.Terminate()
 	protocol := window.CaptureProtocol()
-	if err := appshell.NavigateCaptureHost(ctx, protocol, hostURL); err != nil {
+	if err := appshell.NavigateCaptureHost(ctx, protocol, hostURL, hostURL); err != nil {
 		t.Fatal(err)
 	}
 	list := func() map[string]string {

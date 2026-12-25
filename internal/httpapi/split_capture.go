@@ -741,6 +741,12 @@ func (t *splitCaptureTransport) cancelReaderBrokersLocked(now time.Time) {
 	}
 }
 
+// SplitCaptureStartURL identifies the launch tab without exposing the host key
+// or starting the capture handshake before the runtime is bound.
+func SplitCaptureStartURL(origin string) string {
+	return strings.TrimSuffix(origin, "/") + "/split-capture-start#" + rand.Text()
+}
+
 // SplitCaptureLaunchURL is never logged; its fragment carries only an ephemeral
 // bootstrap capability, not the persistent Bridge token or profile credentials.
 func (s *Server) SplitCaptureLaunchURL(origin string) (string, error) {
@@ -1553,6 +1559,10 @@ func (s *Server) serveSplitCaptureAsset(w http.ResponseWriter, r *http.Request) 
 		}
 		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
 		_, _ = w.Write(captureStartupScript)
+		return true
+	case "/split-capture-start":
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = io.WriteString(w, "<!doctype html><title>AkuBrowser capture startup</title>")
 		return true
 	case "/split-capture-host":
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
