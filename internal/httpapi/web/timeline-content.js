@@ -168,12 +168,40 @@ export function createTimelineContent({
       if (!entry.evidence) toggle.textContent = "Source layout unavailable";
     };
     toggle.addEventListener("click", () => {
+      trigger.click();
       layout = layout === "source" ? "brief" : "source";
       render();
+      trigger.focus();
     });
     const presentationActions = document.createElement("div");
     presentationActions.className = "item-presentation-actions";
-    presentationActions.append(toggle, getPostScreenshotUI().createMenu(entry));
+    const overflow = getPostScreenshotUI().createMenu(entry);
+    const trigger = overflow.querySelector("button");
+    const panel = overflow.querySelector(".post-screenshot-menu-list");
+    // The combined panel also contains form controls and disclosures.
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.textContent = "•••";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Post options");
+    for (const item of panel.querySelectorAll('[role="menuitem"]')) item.removeAttribute("role");
+    panel.prepend(toggle);
+    for (const button of actions.querySelectorAll(".feedback-actions > button[aria-pressed]")) {
+      if (button.textContent === "More like this") button.textContent = "More";
+      if (button.textContent === "Less like this") button.textContent = "Less";
+    }
+    const options = actions.querySelector(".post-options");
+    if (options) {
+      panel.append(...Array.from(options.children).slice(1));
+      options.remove();
+    }
+    if (ai.badge.classList.contains("ai-origin-neutral")) {
+      panel.append(ai.badge);
+      ai.badge.addEventListener("click", () => {
+        trigger.click();
+        trigger.focus();
+      });
+    }
+    presentationActions.append(overflow);
     toolbar.append(signalSlot, label, presentationActions);
     container.append(toolbar);
     container.append(ai.details);

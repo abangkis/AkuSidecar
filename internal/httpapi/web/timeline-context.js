@@ -54,7 +54,7 @@ export function createTimelineContext({
     for (const measurement of measured) {
       const { tab, id, rect: postRect, width, eligible } = measurement;
       const active = state.timelineContentContextDrawerOpen && state.timelineContentContextActiveID === id;
-      const inline = window.matchMedia?.("(max-width: 1100px)").matches;
+      const inline = tab.dataset.inlineContext === "true" || window.matchMedia?.("(max-width: 1100px)").matches;
       const fits = (inline && eligible) || state.currentView === "timeline"
         && id === visibleID
         && eligible
@@ -520,6 +520,12 @@ export function createTimelineContext({
     const { anchor, tab } = buildTimelineContentContextTab(entry, () => toggleTimelineContentContext(entry), document);
     tab.dataset.timelineContentContextId = entry.id;
     anchor.prepend(item);
+    const primary = item.querySelector?.(".reading-post .timeline-primary-actions");
+    if (primary) {
+      tab.classList.add("inline-context");
+      tab.dataset.inlineContext = "true";
+      primary.append(tab);
+    }
     return anchor;
   }
 

@@ -9,6 +9,8 @@ export function createTimelineFeedbackUI({
     feedback.className = "feedback-actions";
     const more = feedbackButton("More like this");
     const less = feedbackButton("Less like this");
+    more.setAttribute("aria-label", "More like this");
+    less.setAttribute("aria-label", "Less like this");
     const moreEffect = "More can raise the priority of similar posts. It does not save a post.";
     const lessEffect = "Less can lower priority without hiding this post. It leaves saved items unchanged.";
     more.setAttribute("aria-description", moreEffect);

@@ -40,6 +40,11 @@ test("scroll shares one geometry snapshot across collision placement and Related
   const tabs = Array.from({ length: 50 }, (_, id) => ({ dataset: { timelineContentContextId: String(id) },
     closest: selector => selector === ".timeline-content-context-anchor" ? { getBoundingClientRect() { reads++; return { top: id * 500, bottom: id * 500 + 450, right: 800 }; } } : null,
     getBoundingClientRect() { reads++; return { width: 35, height: 75 }; }, classList: { toggle() {} } }));
+  const visible = new Set();
+  tabs[2].dataset.inlineContext = "true";
+  tabs.forEach((tab, i) => {
+    tab.classList.toggle = (name, on) => { if (name === "is-visible" && on) visible.add(i); };
+  });
   const context = { state: { currentView: "timeline", timelineContentContextDrawerOpen: false },
     document: { scrollingElement: { scrollTop: 800 }, documentElement: { clientWidth: 1200 }, querySelectorAll: () => tabs },
     window: { innerWidth: 1200, innerHeight: 900 }, $: () => ({ classList: { toggle() {} } }),
@@ -49,6 +54,7 @@ test("scroll shares one geometry snapshot across collision placement and Related
   vm.createContext(context);
   vm.runInContext(app.slice(app.indexOf("function measureTimelineContentContextTabs()"), app.indexOf("function timelineContentContextFeedbackKey")), context);
   vm.runInContext(app.slice(app.indexOf("function syncBackToTopNow()"), app.indexOf("function timelineContentContextObstacles(")) + "\nsyncBackToTopNow()", context);
+  assert.deepEqual([...visible], [1, 2], "inline context stays available alongside the selected rail tab");
   assert.equal(shared.length, 50);
   assert.equal(reads, 100, "one anchor and one tab read per card, with no second measurement pass");
 });

@@ -24,7 +24,7 @@ export function createTimelineVisibility({ beforeHide, afterReplace }) {
         hidden.delete(id);
         placeholder.replaceWith(card);
         afterReplace(card, true);
-        const target = card.querySelector(".semantic-duplicate-toggle") || card.querySelector(".hide-timeline-post");
+        const target = card.querySelector(".semantic-duplicate-toggle") || card.querySelector(".post-screenshot-menu-button") || card.querySelector(".hide-timeline-post");
         target?.focus({ preventScroll: true });
         target?.scrollIntoView?.({ block: "nearest", behavior: "instant" });
       });
@@ -52,7 +52,8 @@ export function createTimelineVisibility({ beforeHide, afterReplace }) {
         afterReplace(placeholder, false);
         placeholder.querySelector("button").focus();
       });
-      controls.append(hide);
+      const panel = card.querySelector?.('.reading-post .post-screenshot-menu-list[role="dialog"]');
+      (panel ?? controls).append(hide);
       return card;
     }
   }
