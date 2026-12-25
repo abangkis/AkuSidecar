@@ -218,10 +218,14 @@ type LivingTopicDetail struct {
 }
 
 type LivingTopicSnapshotResult struct {
-	Status        string                    `json:"status"`
-	Overview      string                    `json:"overview"`
-	Claims        []LivingTopicClaim        `json:"claims"`
-	Deltas        []LivingTopicDelta        `json:"deltas"`
-	EvidenceRoles []LivingTopicEvidenceRole `json:"evidenceRoles"`
-	CoverageState string                    `json:"coverageState"`
+	// Only for local diagnostics. Never persist rejected evidence or claims.
+	SubmittedClaims    int                       `json:"-"`
+	UnsupportedCentral bool                      `json:"-"`
+	InvalidCitation    bool                      `json:"-"`
+	Status             string                    `json:"status"`
+	Overview           string                    `json:"overview"`
+	Claims             []LivingTopicClaim        `json:"claims"`
+	Deltas             []LivingTopicDelta        `json:"deltas"`
+	EvidenceRoles      []LivingTopicEvidenceRole `json:"evidenceRoles"`
+	CoverageState      string                    `json:"coverageState"`
 }

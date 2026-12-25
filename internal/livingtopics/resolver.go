@@ -177,10 +177,8 @@ Current evidence: %s`, time.Now().UTC().Format(time.RFC3339), mustJSON(map[strin
 		return domain.LivingTopicSnapshotResult{}, usage, duration, fmt.Errorf("decode Living Topics snapshot: %w", err)
 	}
 	result, err := validateStructuredResultWithEvidence(decoded, aliases, retainedByAlias)
-	if err != nil {
-		return domain.LivingTopicSnapshotResult{}, usage, duration, err
-	}
-	return result, usage, duration, nil
+	result.SubmittedClaims = len(decoded.Claims)
+	return result, usage, duration, err
 }
 
 type routingTopicReference struct {
@@ -310,7 +308,7 @@ func validateStructuredResultWithEvidence(value structuredResult, aliases map[st
 		}
 		ids, err := resolveEvidenceAliases(claim.EvidenceAliases, aliases)
 		if err != nil {
-			return domain.LivingTopicSnapshotResult{}, err
+			return domain.LivingTopicSnapshotResult{InvalidCitation: true}, err
 		}
 		key, materialValue, centrality, subtopic := strings.TrimSpace(claim.Key), strings.TrimSpace(claim.MaterialValue), strings.TrimSpace(claim.Centrality), strings.TrimSpace(claim.Subtopic)
 		key = strings.ToLower(key)
@@ -355,7 +353,7 @@ func validateStructuredResultWithEvidence(value structuredResult, aliases map[st
 		}
 		ids, err := resolveEvidenceAliases(delta.EvidenceAliases, aliases)
 		if err != nil {
-			return domain.LivingTopicSnapshotResult{}, err
+			return domain.LivingTopicSnapshotResult{InvalidCitation: true}, err
 		}
 		result.Deltas = append(result.Deltas, domain.LivingTopicDelta{Kind: delta.Kind, Text: text, EvidenceIDs: ids})
 	}
@@ -411,7 +409,7 @@ func validateStructuredResultWithEvidence(value structuredResult, aliases map[st
 			}
 		}
 		if onlyPeripheral {
-			return domain.LivingTopicSnapshotResult{}, fmt.Errorf("central Living Topic claim is supported only by peripheral evidence")
+			return domain.LivingTopicSnapshotResult{UnsupportedCentral: true}, fmt.Errorf("central Living Topic claim is supported only by peripheral evidence")
 		}
 		centralSupported = true
 	}
@@ -422,7 +420,7 @@ func validateStructuredResultWithEvidence(value structuredResult, aliases map[st
 		return result, nil
 	}
 	if value.Status == "ready" && !centralSupported {
-		return domain.LivingTopicSnapshotResult{Status: "insufficient_evidence", Overview: "Current evidence is not reliable enough to support a central claim.", Claims: []domain.LivingTopicClaim{}, Deltas: []domain.LivingTopicDelta{}}, nil
+		return domain.LivingTopicSnapshotResult{UnsupportedCentral: true, Status: "insufficient_evidence", Overview: "Current evidence is not reliable enough to support a central claim.", Claims: []domain.LivingTopicClaim{}, Deltas: []domain.LivingTopicDelta{}}, nil
 	}
 	return result, nil
 }

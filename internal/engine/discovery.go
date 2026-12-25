@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/diagnostics/operational"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
@@ -56,11 +57,30 @@ func (e *Engine) AnalyzeDiscovery(ctx context.Context, in DiscoveryAnalysis) ([]
 	}
 	scope := domain.LivingTopic{Name: "Temporary investigation", Description: in.Question}
 	answer, usage, duration, err := e.topics.ResolveWithProfile(ctx, scope, items, nil, settings.ReasoningEvaluationProfile)
+	report := func(outcome string, findings int) {
+		operational.Report(e.logger, "living_topic_discovery", "analysis", outcome, operational.Fields{
+			"reviewed": len(items), "claims": max(answer.SubmittedClaims, len(answer.Claims)),
+			"validated": len(answer.Claims), "findings": findings,
+		})
+	}
 	e.recordLivingTopicModelInvocation("living_topic_understanding", "preview", settings.ReasoningEvaluationProfile, usage, duration, err)
 	if err != nil {
+		switch {
+		case answer.InvalidCitation:
+			report("invalid_citation", 0)
+		case answer.UnsupportedCentral:
+			report("unsupported_central_claim", 0)
+		case errors.Is(err, context.DeadlineExceeded):
+			report("timeout", 0)
+		case errors.Is(err, context.Canceled):
+			report("cancelled", 0)
+		default:
+			report("resolver_error", 0)
+		}
 		return nil, err
 	}
 	if _, err = validate(); err != nil {
+		report("revalidation_failed", 0)
 		return nil, err
 	}
 	out := []DiscoveryFinding{}
@@ -78,5 +98,23 @@ func (e *Engine) AnalyzeDiscovery(ctx context.Context, in DiscoveryAnalysis) ([]
 			out = append(out, finding)
 		}
 	}
+	report(discoveryOutcome(answer, len(out)), len(out))
 	return out, nil
+}
+
+func discoveryOutcome(answer domain.LivingTopicSnapshotResult, findings int) string {
+	switch {
+	case findings > 0 && findings < len(answer.Claims):
+		return "partial_citations"
+	case findings > 0:
+		return "findings_ready"
+	case len(answer.Claims) > 0:
+		return "invalid_citation"
+	case answer.UnsupportedCentral:
+		return "unsupported_central_claim"
+	case answer.Status == "insufficient_evidence":
+		return "insufficient_evidence"
+	default:
+		return "no_claims"
+	}
 }

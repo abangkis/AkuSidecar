@@ -63,8 +63,8 @@ func TestResolverMapsBoundedAliasesAndUsesDedicatedProfile(t *testing.T) {
 func TestResolverRejectsUnknownEvidenceAlias(t *testing.T) {
 	invoker := &fakeInvoker{raw: `{"status":"ready","overview":"Update.","claims":[{"key":"claim","lifecycleSubject":"release","lifecycleEvidenceAlias":"","lifecycleEvidenceQuote":"","materialValue":"claim","text":"Claim.","assessment":"supported","centrality":"central","subtopic":"release","temporalStatus":"current","eventStatus":"ongoing","evidenceAliases":["evidence_999"]}],"deltas":[],"evidenceRoles":[{"evidenceAlias":"evidence_001","role":"core","subtopic":"release","sourceCluster":"release","epistemicClass":"primary"}],"coverageState":"focused"}`}
 	resolver := &StructuredResolver{invoker: invoker, model: config.ModelConfig{Model: "test"}, schema: []byte(`{}`)}
-	_, _, _, err := resolver.ResolveWithProfile(context.Background(), domain.LivingTopic{Name: "Topic"}, []domain.MemoryItem{{ID: "memory", Title: "Evidence"}}, nil, "")
-	if err == nil || !strings.Contains(err.Error(), "unknown evidence alias") {
+	result, _, _, err := resolver.ResolveWithProfile(context.Background(), domain.LivingTopic{Name: "Topic"}, []domain.MemoryItem{{ID: "memory", Title: "Evidence"}}, nil, "")
+	if err == nil || !strings.Contains(err.Error(), "unknown evidence alias") || !result.InvalidCitation || result.SubmittedClaims != 1 {
 		t.Fatalf("err=%v", err)
 	}
 }
@@ -81,7 +81,7 @@ func TestResolverInsufficientEvidenceDropsStatements(t *testing.T) {
 
 func TestValidationDowngradesUnsupportedEpistemicConfidence(t *testing.T) {
 	value, err := validateStructuredResult(structuredResult{Status: "ready", Overview: "Rumor.", Claims: []structuredClaim{{Key: "release", LifecycleSubject: "release", MaterialValue: "release next week", Text: "A release is expected next week.", Assessment: "supported", Centrality: "central", Subtopic: "release", TemporalStatus: "current", EventStatus: "announced", EvidenceAliases: []string{"evidence_001"}}}, EvidenceRoles: []structuredEvidenceRole{{EvidenceAlias: "evidence_001", Role: "core", Subtopic: "release", SourceCluster: "rumor", EpistemicClass: "speculative"}}, CoverageState: "focused"}, map[string]string{"evidence_001": "memory"})
-	if err != nil || value.Status != "insufficient_evidence" || len(value.Claims) != 0 {
+	if err != nil || value.Status != "insufficient_evidence" || !value.UnsupportedCentral || len(value.Claims) != 0 {
 		t.Fatalf("a topic with no central reliable claim must degrade safely, value=%+v err=%v", value, err)
 	}
 }
