@@ -1475,6 +1475,9 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 				}
 				select {
 				case entry.result <- result:
+					if entry.action.Type == "reload_self" && !result.OK {
+						s.engine.RejectBridgeReload(entry.action.ActionID, result.Error)
+					}
 					entry.completed = true
 					entry.completionResult = &result
 					if entry.action.Type == "open_native_post" {

@@ -513,6 +513,48 @@ func TestCapturePollDiagnosticCorrelatesClaim(t *testing.T) {
 	}
 }
 
+func TestSplitCaptureReloadRefusalRequiresCurrentOwner(t *testing.T) {
+	s, token := splitTestServer(t)
+	action, err := s.engine.RequestBridgeReload("request", nil, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.engine.NextBridgeAction(0, nil); err != nil {
+		t.Fatal(err)
+	}
+	ui := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		ui <- splitRequest(s, token, "", "POST", "/api/split-capture/actions", `{"type":"reload_self","actionId":"`+action.ID+`"}`)
+	}()
+	w := splitRequest(s, token, s.splitCapture.key, "GET", "/api/bridge/split-capture/next", "")
+	var claim struct{ Action splitCaptureAction }
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &claim) != nil || claim.Action.ActionID != action.ID {
+		t.Fatal("missing reload claim", w.Code)
+	}
+	path := "/api/bridge/split-capture/results/" + claim.Action.ID
+	const refusal = `{"ok":false,"error":"cleanup_pending","message":"fixture"}`
+	if w := splitRequest(s, token, "stale", "POST", path, refusal); w.Code != 409 {
+		t.Fatal(w.Code)
+	}
+	if a, _ := s.engine.BridgeAction(action.ID); a.Status != "delivered" {
+		t.Fatal("stale owner changed action")
+	}
+	if w := splitRequest(s, token, s.splitCapture.key, "POST", path, refusal); w.Code != 204 {
+		t.Fatal(w.Code)
+	}
+	if a, _ := s.engine.BridgeAction(action.ID); a.Status != "failed" || a.ErrorCategory != "cleanup_pending" || a.Message == "fixture" {
+		t.Fatal("expected an immediate classified refusal")
+	}
+	select {
+	case w := <-ui:
+		if !strings.Contains(w.Body.String(), "cleanup_pending") {
+			t.Fatal(w.Body)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("missing reload reply")
+	}
+}
+
 func TestSplitCaptureActionRoundTripAndBoundedQueue(t *testing.T) {
 	s, token := splitTestServer(t)
 	ui := make(chan *httptest.ResponseRecorder, 1)

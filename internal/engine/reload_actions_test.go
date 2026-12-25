@@ -8,6 +8,36 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+func TestReloadActionRefusalIsScopedAndTerminal(t *testing.T) {
+	r := NewReloadActions(time.Minute)
+	first, _ := r.Request("one", nil, "test", "")
+	r.reject(first.ID, "reload_busy")
+	if a, _ := r.Next(0, nil); a == nil || a.ID != first.ID {
+		t.Fatal("undelivered action was rejected")
+	}
+	r.reject("other", "reload_busy")
+	r.reject(first.ID, "unknown")
+	if a, _ := r.Get(first.ID); a.Status != "delivered" {
+		t.Fatal("invalid rejection changed the action")
+	}
+	r.reject(first.ID, "reload_startup_timeout")
+	if a, _ := r.Get(first.ID); a.Status != "failed" || a.ErrorCategory != "reload_startup_timeout" || a.CompletedAt == nil {
+		t.Fatal("refusal did not settle the action")
+	}
+	second, err := r.Request("two", nil, "retry", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Next(0, nil)
+	if _, err := r.Accept(second.ID); err != nil {
+		t.Fatal(err)
+	}
+	r.reject(second.ID, "cleanup_pending")
+	if a, _ := r.Get(second.ID); a.Status != "accepted" {
+		t.Fatal("late rejection overrode accepted action")
+	}
+}
+
 func TestReloadActionCompletesOnlyOnExpectedBuild(t *testing.T) {
 	actions := NewReloadActions(time.Second)
 	actor := map[string]any{"kind": "supervisor", "instance": "test"}

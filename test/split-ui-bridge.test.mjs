@@ -8,6 +8,9 @@ const script = fs.readFileSync(new URL("../internal/httpapi/split_ui_bridge.js",
 const origin = "http://127.0.0.1:11122";
 
 test("relay distinguishes blocked probes from rejected reload requests", async () => {
+  const probe = fixture({ ok: false, error: "reload_fenced", message: "wait" });
+  await probe.send({ type: "AKU_BROWSER_PROBE_SOURCE_SESSIONS" });
+  assert.equal(probe.messages.at(-1).type, "AKU_BROWSER_PASSIVE_PROBE_SKIPPED");
   for (const [type, operation] of [["AKU_BROWSER_BRIDGE_PING", "ping"], ["AKU_BROWSER_BRIDGE_RELOAD_SELF", "reload_self"]]) {
     const f = fixture({ ok: false, error: "reload_fenced", message: "wait" });
     await f.send({ type });

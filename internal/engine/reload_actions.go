@@ -11,7 +11,7 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
-const ExpectedBridgeBuildID = "aku-bridge-0.9.66-source-adapters-v193"
+const ExpectedBridgeBuildID = "aku-bridge-0.9.67-source-adapters-v194"
 const ExpectedBridgeFocusPolicyRevision = "quiet-containment-only-v2"
 
 var ErrActionNotFound = errors.New("bridge action not found")
@@ -106,6 +106,36 @@ func (r *ReloadActions) Next(wait time.Duration, done <-chan struct{}) (*ReloadA
 		}
 	}
 }
+
+// RejectBridgeReload records a pre-acceptance refusal from the current capture
+// owner. Late or duplicate results cannot override an accepted reload.
+func (e *Engine) RejectBridgeReload(id, category string) {
+	e.reloads.reject(id, category)
+}
+
+func (r *ReloadActions) reject(id, category string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.expire()
+	if r.active == nil || r.active.ID != id || r.active.Status != "delivered" {
+		return
+	}
+	message := map[string]string{
+		"reload_busy":              "Reload blocked by ongoing work or unresolved operation state.",
+		"reload_startup_timeout":   "Startup operations did not finish in time. Retry reload after startup.",
+		"reload_state_unavailable": "Reload state could not be verified.",
+		"reload_owner_changed":     "The capture owner changed before reload.",
+		"cleanup_pending":          "Capture surface cleanup remains unverified.",
+	}[category]
+	if message == "" {
+		return
+	}
+	now := domain.Now()
+	r.active.Status, r.active.ErrorCategory, r.active.Message = "failed", category, message
+	r.active.CompletedAt = &now
+	r.retain(r.active)
+}
+
 func (r *ReloadActions) Accept(id string) (ReloadAction, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
