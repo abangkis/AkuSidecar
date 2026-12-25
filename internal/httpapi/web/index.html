@@ -1197,6 +1197,13 @@
         <label for="discover-question">Your question</label>
         <textarea id="discover-question" maxlength="600" rows="2" placeholder="Which funding programs might fit my startup?"></textarea>
         <details id="discover-posts"><summary>Starting posts</summary><div></div></details>
+        <fieldset id="discover-sources">
+          <legend>Search local history</legend>
+          <label><input type="checkbox" value="timeline" checked> Timeline history</label>
+          <label><input type="checkbox" value="candidate" checked> Unselected candidates</label>
+          <label><input type="checkbox" value="memory"> Memory, including Library</label>
+          <small>Starting posts are always included. Local analysis only. No external AI or new capture. Closing discards this session.</small>
+        </fieldset>
         <button class="primary" id="discover-go">Investigate</button>
       </form>
       <p id="discover-status" role="status"></p>

@@ -5,14 +5,29 @@ export function startQuestion(text, posts) {
   return "What can I learn about " + title.slice(0, 140) + (posts.length > 1 ? " and the related posts" : "") + "?";
 }
 
+export function sessionGuard() {
+  let controller;
+  function cancel() {
+    controller?.abort();
+    controller = null;
+  }
+  return { cancel, begin() {
+    cancel();
+    controller = new AbortController();
+    return controller.signal;
+  } };
+}
+
 export function createDiscovery({ $, state, api }) {
+  const guard = sessionGuard();
+  const sources = () => Array.from(ui("sources").querySelectorAll("input:checked"), el => el.value);
   const dialog = $("#discovery");
   const ui = id => $("#discover-" + id);
   const selection = new Map();
   const question = ui("question"), results = ui("results"), status = ui("status");
   function update() {
     ui("posts").querySelector("summary").textContent = "Starting posts · " + selection.size + " selected";
-    ui("go").disabled = !selection.size && !question.value.trim();
+    ui("go").disabled = !selection.size && (!question.value.trim() || !sources().length);
   }
   function open(entry) {
     const list = ui("posts").querySelector("div");
@@ -36,21 +51,36 @@ export function createDiscovery({ $, state, api }) {
     dialog.showModal();
     question.focus();
   }
-  question.oninput = update;
+  function invalidate() {
+    guard.cancel();
+    results.replaceChildren();
+    status.textContent = "";
+    update();
+  }
+  question.oninput = ui("sources").oninput = ui("posts").oninput = invalidate;
   ui("end").onclick = () => dialog.close();
-  dialog.onclose = () => {
+  function discard() {
+    guard.cancel();
     selection.clear();
+    ui("form").reset();
     question.value = status.textContent = "";
     results.replaceChildren();
     ui("posts").querySelector("div").replaceChildren();
-  };
+  }
+  dialog.onclose = discard;
+  window.addEventListener("pagehide", () => {
+    dialog.close();
+    discard();
+  });
   ui("form").onsubmit = async event => {
     event.preventDefault();
     const posts = [...selection.values()];
     const prompt = startQuestion(question.value, posts);
-    if (!prompt) return;
+    if (!prompt || ui("go").disabled) return;
+    const signal = guard.begin();
+    const allowed = sources();
     question.value = prompt;
-    status.textContent = "Temporary question · " + posts.length + " starting posts";
+    status.textContent = "Temporary question · " + posts.length + " starting posts · " + allowed.length + " local sources";
   };
   return { open };
 }
