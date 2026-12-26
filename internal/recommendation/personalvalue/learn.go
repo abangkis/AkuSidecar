@@ -44,7 +44,21 @@ func lifetime(dim string) time.Duration {
 	days := map[string]int{"item": 7, "interest": 90, "intent": 14, "utility": 30, "quality": 120, "discovery": 7}
 	return time.Duration(days[strings.SplitN(dim, ":", 2)[0]]) * 24 * time.Hour
 }
-func (p Profile) Learn(a Access, now time.Time) map[Aspect]Finding {
+func (e Event) halfLife() time.Duration {
+	life := lifetime(aspectOf(e).Dimension)
+	if weight(e) < 0 {
+		return min(life, 30*24*time.Hour)
+	}
+	return life
+}
+func (e Event) expired(now time.Time) bool {
+	life := e.halfLife()
+	return life > 0 && !now.Before(e.At.Add(4*life))
+}
+
+// Resolve duplicate judgments before expiry. An expired replacement must
+// never bring back an older, superseded judgment with a longer lifetime.
+func (p Profile) effective(a Access, now time.Time) []Event {
 	type identity struct {
 		Aspect
 		Item     string
@@ -52,7 +66,7 @@ func (p Profile) Learn(a Access, now time.Time) map[Aspect]Finding {
 	}
 	best := map[identity]Event{}
 	var order []identity
-	for _, e := range p.Authorized(a, now) {
+	for _, e := range p.accessible(a, now, true) {
 		dim := aspectOf(e).Dimension
 		if lifetime(dim) == 0 || !strings.Contains(dim, ":") || weight(e) == 0 {
 			continue
@@ -66,18 +80,22 @@ func (p Profile) Learn(a Access, now time.Time) map[Aspect]Finding {
 		}
 		best[k] = e
 	}
-	out := map[Aspect]Finding{}
+	events := make([]Event, 0, len(order))
 	for _, k := range order {
-		e := best[k]
-		life := lifetime(k.Dimension)
-		if weight(e) < 0 {
-			life = min(life, 30*24*time.Hour)
+		if e := best[k]; !e.expired(now) {
+			events = append(events, e)
 		}
+	}
+	return events
+}
+
+func (p Profile) Learn(a Access, now time.Time) map[Aspect]Finding {
+	out := map[Aspect]Finding{}
+	for _, e := range p.effective(a, now) {
+		k := aspectOf(e)
+		life := e.halfLife()
 		expiry := e.At.Add(4 * life)
-		if !now.Before(expiry) {
-			continue
-		}
-		f := out[k.Aspect]
+		f := out[k]
 		w := weight(e) * math.Exp2(-float64(now.Sub(e.At))/float64(life))
 		if w < 0 {
 			f.Oppose = append(f.Oppose, e.ID)
@@ -101,7 +119,7 @@ func (p Profile) Learn(a Access, now time.Time) map[Aspect]Finding {
 		default:
 			f.State = "established"
 		}
-		out[k.Aspect] = f
+		out[k] = f
 	}
 	for _, c := range p.Corrections {
 		if (c.Action == "correct" || c.Action == "lock") && !now.Before(c.At) && (c.Until.IsZero() || now.Before(c.Until)) {

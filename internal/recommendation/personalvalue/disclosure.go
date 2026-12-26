@@ -17,7 +17,7 @@ func (p Profile) Summary(a Access, d Disclosure, allow map[Disclosure]bool, sens
 		return out, false
 	}
 	seen := map[string]bool{}
-	for _, e := range p.Authorized(a, now) {
+	for _, e := range p.effective(a, now) {
 		private, classified := sensitive[e.ID]
 		if !classified || private || e.Dimension != d.Dimension || d.Grant != (Grant{e.Kind, e.Scope, e.Source}) || seen[e.Item] {
 			continue

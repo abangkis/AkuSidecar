@@ -15,7 +15,7 @@ type Trace struct {
 func (p Profile) Explain(t Trace, a Access, now time.Time) Trace {
 	out := Trace{t.Item, t.Reason, t.At, map[Aspect]Finding{}}
 	valid := make(map[string]Event)
-	for _, e := range p.Authorized(a, now) {
+	for _, e := range p.effective(a, now) {
 		valid[e.ID] = e
 	}
 	for k, f := range t.Factors {

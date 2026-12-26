@@ -8,7 +8,8 @@ import (
 func TestLearn(t *testing.T) {
 	p := Fresh(now.Add(-24 * time.Hour))
 	e := Event{Kind: "open", ID: "1", Item: "same", Source: "x", Dimension: "quality:video", Origin: "personal-value", At: now}
-	a := Access{Learn: map[Grant]time.Time{{"open", "", "x"}: p.Start}}
+	a := Access{}
+	a.SetLearning(Grant{"open", "", "x"}, true, p.Start)
 	for _, id := range []string{"1", "2", "3"} {
 		e.ID = id
 		p.Record(e, a, now)

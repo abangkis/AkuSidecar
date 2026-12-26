@@ -8,7 +8,8 @@ import (
 func TestConsent(t *testing.T) {
 	p := Fresh(now.Add(-time.Hour))
 	g := Grant{"library", "work", "x"}
-	a := Access{map[Grant]time.Time{g: p.Start}, map[Grant]bool{}}
+	a := Access{}
+	a.SetLearning(g, true, p.Start)
 	e := Event{ID: "1", Item: "a", At: now, Kind: g.Kind, Scope: g.Scope, Source: g.Source, Origin: "personal-value"}
 	if !p.Record(e, a, now) || !p.Record(e, a, now) || len(p.Events) != 1 {
 		t.Fatal("idempotence")
@@ -22,17 +23,14 @@ func TestConsent(t *testing.T) {
 			t.Fatal(key)
 		}
 	}
-	a.Denied[g] = true
+	a.SetLearning(g, false, now)
 	if len(p.Authorized(a, now)) != 0 {
 		t.Fatal("excluded")
 	}
-	delete(a.Learn, g)
-	delete(a.Denied, g)
-	if len(p.Authorized(a, now)) != 0 {
+	if a.SetLearning(g, true, p.Start) || a.SetLearning(g, true, now) || len(p.Authorized(a, now)) != 0 {
 		t.Fatal("revocation")
 	}
-	a.Learn[g] = now
-	if len(p.Authorized(a, now)) != 0 {
+	if !a.SetLearning(g, true, now.Add(time.Minute)) || len(p.Authorized(a, now.Add(time.Minute))) != 0 {
 		t.Fatal("backfill")
 	}
 }
