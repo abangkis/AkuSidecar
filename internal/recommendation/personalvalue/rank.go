@@ -22,6 +22,8 @@ type Decision struct {
 	NoveltyOverridden bool
 }
 
+const maxLearnedAdjustment = .15
+
 // Only a current, explicit judgment on this exact source and item can
 // waive priority. Learned topic scores cannot stand in for that judgment.
 func directJudgments(events []Event) map[Aspect]Event {
@@ -130,7 +132,7 @@ func (policy Policy) Evaluate(pool []Candidate, now time.Time) []Decision {
 			}
 		}
 		if len(d.Factors) > 0 {
-			d.Score += .15 * sum / float64(len(d.Factors))
+			d.Score += maxLearnedAdjustment * sum / float64(len(d.Factors))
 		}
 	}
 	return out

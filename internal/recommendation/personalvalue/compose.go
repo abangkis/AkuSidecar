@@ -24,7 +24,11 @@ func prefer(first, protected, incumbent bool, score, best float64) bool {
 // Compose consumes a bounded window of recent admissions supplied by the host.
 // Explore only when eligible alternatives exist. Charge each pick to one lane.
 func (p Policy) Compose(pool []Candidate, recent []Slot, discovery map[string]string, limit, capacity int, at time.Time) Page {
-	result := Page{Decisions: p.Evaluate(pool, at)}
+	return compose(pool, p.Evaluate(pool, at), recent, discovery, limit, capacity)
+}
+
+func compose(pool []Candidate, decisions []Decision, recent []Slot, discovery map[string]string, limit, capacity int) Page {
+	result := Page{Decisions: decisions}
 	counts := map[string]int{}
 	topics := map[string]int{}
 	seen := map[string]bool{}
