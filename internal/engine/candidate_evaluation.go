@@ -80,6 +80,9 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 		},
 	}
 	var scored []domain.ScoredAssessment
+	var shadow *valueTrial
+	var rules domain.ReaderRules
+	var asOf time.Time
 	if version == domain.RecommendationNew {
 		// Resolve permissions after provider work, including for queued runs.
 		// Serialize edits only with local selection and its durable receipt.
@@ -89,7 +92,10 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 		if readErr != nil {
 			return readErr
 		}
-		scored, err = e.assessNew(ctx, repeatedPolicy{signals: inputs, rules: p.ForRanking(run.Source, time.Now())}, batch)
+		asOf = time.Now()
+		shadow = e.valueShadow.waiting(asOf)
+		rules = p
+		scored, err = e.assessNew(ctx, repeatedPolicy{signals: inputs, rules: p.ForRanking(run.Source, asOf)}, batch)
 	} else {
 		scored, err = assessBatch(ctx, e.recommendationPolicy(), batch)
 	}
@@ -103,6 +109,9 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 		return err
 	}
 	_ = e.store.SaveRunStageTiming(context.Background(), runID, "added", time.Since(addedStarted))
+	if shadow != nil && ctx.Err() == nil {
+		e.valueShadow.observe(shadow, run.Source, asOf, rules, batch, scored)
+	}
 	if signals != nil && ctx.Err() == nil {
 		e.comparison.observe(run, *signals, batch, scored)
 	}

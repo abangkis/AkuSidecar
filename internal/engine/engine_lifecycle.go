@@ -95,6 +95,7 @@ func (e *Engine) CancelSession(ctx context.Context, id string) error {
 
 func (e *Engine) Shutdown() {
 	e.comparison.clear("")
+	e.ClearValuePreview()
 	e.mu.Lock()
 	e.work.beginShutdown()
 	e.scheduler.stop()

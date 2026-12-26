@@ -1,0 +1,83 @@
+package personalvalue
+
+import (
+	"github.com/abangkis/AkuSidecar/internal/domain"
+	"math"
+	"slices"
+	"strings"
+	"time"
+)
+
+type Correction struct {
+	Aspect    Aspect
+	Action    string
+	Score     float64
+	At, Until time.Time
+}
+
+func aspectOf(e Event) Aspect {
+	k := Aspect{domain.TopicKey(e.Dimension), e.Source}
+	if strings.HasPrefix(k.Dimension, "interest:") {
+		k.Source = "all"
+	}
+	return k
+}
+func (p Profile) visible(e Event, now time.Time) bool {
+	for _, c := range p.Corrections {
+		if aspectOf(e) != c.Aspect || now.Before(c.At) {
+			continue
+		}
+		switch c.Action {
+		case "forget":
+			if !e.At.After(c.At) {
+				return false
+			}
+		case "pause", "correct", "lock":
+			if c.Until.IsZero() || now.Before(c.Until) {
+				return false
+			}
+		case "temporary":
+			if !now.Before(c.Until) && !e.At.After(c.Until) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Confirmed controls belong to the reader. Keep forget boundaries when
+// changing a control so replay cannot silently restore an old inference.
+func (p *Profile) Correct(c Correction, confirmed bool) bool {
+	if !confirmed || c.At.Before(p.Start) || c.Aspect.Dimension == "" || math.IsNaN(c.Score) || math.Abs(c.Score) > 1 {
+		return false
+	}
+	if !c.Until.IsZero() && !c.Until.After(c.At) {
+		return false
+	}
+	if !slices.Contains([]string{"temporary", "pause", "resume", "forget", "correct", "lock"}, c.Action) || c.Action == "temporary" && c.Until.IsZero() {
+		return false
+	}
+	for _, v := range p.Corrections {
+		if v.Aspect == c.Aspect && v.At.After(c.At) {
+			return false
+		}
+	}
+	p.Corrections = slices.DeleteFunc(p.Corrections, func(old Correction) bool {
+		return old.Aspect == c.Aspect && old.Action != "forget" && (c.Action != "resume" || old.Action == "pause")
+	})
+	if c.Action != "resume" {
+		p.Corrections = append(p.Corrections, c)
+	}
+	if c.Action == "forget" {
+		p.Events = slices.DeleteFunc(p.Events, func(e Event) bool { return aspectOf(e) == c.Aspect && !e.At.After(c.At) })
+	}
+	return true
+}
+func (p *Profile) Reset(at time.Time, confirmed bool) {
+	if !confirmed || !at.After(p.Start) {
+		return
+	}
+	keep := slices.DeleteFunc(slices.Clone(p.Corrections), func(c Correction) bool { return c.Action != "lock" })
+	*p = Fresh(at)
+	p.Corrections = keep
+}

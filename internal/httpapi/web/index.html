@@ -668,6 +668,18 @@
             </span>
             <button type="button" class="secondary-button" id="switch-recommendation" disabled>Switch version</button>
           </div>
+          <details id="personal-value-preview" hidden>
+            <summary>Personal Value · Preview only</summary>
+            <p><strong>Empty profile.</strong> No feedback history, reading activity, Library or Living Topics are imported. Your explicit local topic rules and delivery exclusions still apply.</p>
+            <p>Compare one upcoming New source evaluation locally. No extra capture, AI call or learning. Only anonymous results remain in memory for up to 15 minutes.</p>
+            <p>A future switch would affect upcoming recommendations and replace More/Less with Feedback. Existing cards and prepared batches keep their version. This preview cannot switch algorithms.</p>
+            <div data-preview-report role="status" aria-live="polite"></div>
+            <div class="value-preview-actions">
+              <button type="button" class="secondary-button" data-preview-start disabled>Compare next evaluation</button>
+              <button type="button" class="secondary-button" data-preview-refresh>Refresh result</button>
+              <button type="button" class="secondary-button" data-preview-clear>Decline pilot and clear</button>
+            </div>
+          </details>
           <details id="reader-rules">
             <summary>New · Interests and prior knowledge</summary>
             <p class="settings-detail">Your rules affect only local ranking in New. Current ignores them. They are never sent to an AI provider or a social network. No reading history, Personal Memory or SI context is imported here.</p>
