@@ -403,11 +403,8 @@ export function createTimelineMedia({
       const codecError = video.error?.code === 4 || video.error?.code === 3 || failure?.name === "NotSupportedError";
       fallbackUsed = true;
       if (!hlsPlaybackSessions.has(video)) qualityControl?.dispose();
-      stopObservingInlineVideoVisibility(video);
+      retireInlineVideo(video);
       if (!video.isConnected) return;
-      video.pause();
-      video.removeAttribute("src");
-      video.load?.();
       video.replaceWith(buildVideoPosterControl({
         width,
         height,
@@ -473,6 +470,7 @@ export function createTimelineMedia({
     const playback = video.play();
     if (playback?.catch) {
       playback.catch(error => {
+        if (retiredPlayers.has(video)) return;
         reportRejection?.(error);
         if (error?.name === "AbortError") { cancelled = true; return; }
         if (error?.name === "NotAllowedError") cancelled = true;
@@ -526,7 +524,7 @@ export function createTimelineMedia({
         for (const entry of entries) {
           const observedVideo = entry.target;
           if (!observedVideo.isConnected) {
-            stopObservingInlineVideoVisibility(observedVideo);
+            retireInlineVideo(observedVideo);
             continue;
           }
           if (!entry.isIntersecting && !observedVideo.paused) observedVideo.pause();
@@ -543,9 +541,19 @@ export function createTimelineMedia({
     hlsPlaybackSessions.delete(video);
   }
 
+  // Retire before resetting the element. A late error or aborted play promise
+  // belongs to the old card and must not start recovery on its replacement.
+  function retireInlineVideo(video) {
+    if (retiredPlayers.has(video)) return;
+    stopObservingInlineVideoVisibility(video);
+    video.pause();
+    video.removeAttribute("src");
+    video.load?.();
+  }
+
   function stopObservingInlineVideoVisibilityWithin(root) {
     for (const video of root?.querySelectorAll?.("video.source-layout-inline-video") ?? []) {
-      stopObservingInlineVideoVisibility(video);
+      retireInlineVideo(video);
     }
   }
 

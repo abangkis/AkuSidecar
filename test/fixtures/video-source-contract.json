@@ -1,0 +1,81 @@
+[
+  {
+    "source": "x",
+    "block": {
+      "evidenceKey": "fixture-x",
+      "platformId": "x:status:1000000000000001111",
+      "permalink": "https://x.com/fixture/status/1000000000000001111",
+      "media": [
+        {
+          "kind": "video",
+          "url": "https://pbs.twimg.com/ext_tw_video_thumb/12345/img/test.jpg",
+          "posterUrl": "https://pbs.twimg.com/ext_tw_video_thumb/12345/img/test.jpg",
+          "playbackUrl": "https://video.twimg.com/ext_tw_video/12345/pu/vid/fixture.mp4",
+          "playbackMode": "inline",
+          "alt": "Video preview",
+          "width": 640,
+          "height": 360
+        }
+      ],
+      "relationshipType": "quote",
+      "parentPermalink": "https://x.com/second/status/1000000000000002222",
+      "quotedPost": {
+        "permalink": "https://x.com/second/status/1000000000000002222",
+        "author": "second",
+        "text": "Quote",
+        "media": [
+          {
+            "kind": "video",
+            "url": "https://pbs.twimg.com/ext_tw_video_thumb/45678/img/test.jpg",
+            "posterUrl": "https://pbs.twimg.com/ext_tw_video_thumb/45678/img/test.jpg",
+            "playbackUrl": "https://video.twimg.com/ext_tw_video/45678/pu/pl/master.m3u8",
+            "playbackMode": "inline",
+            "alt": "Video preview",
+            "width": 640,
+            "height": 360
+          }
+        ]
+      }
+    }
+  },
+  {
+    "source": "instagram",
+    "block": {
+      "evidenceKey": "fixture-ig",
+      "platformId": "instagram:p:Ab_C",
+      "permalink": "https://www.instagram.com/p/Ab_C/",
+      "media": [
+        {
+          "kind": "video",
+          "url": "https://s.cdninstagram.com/poster.jpg",
+          "posterUrl": "https://s.cdninstagram.com/poster.jpg",
+          "playbackUrl": "https://s.cdninstagram.com/fixture.mp4",
+          "playbackMode": "inline",
+          "alt": "Video preview",
+          "width": 640,
+          "height": 360
+        }
+      ]
+    }
+  },
+  {
+    "source": "linkedin",
+    "block": {
+      "evidenceKey": "fixture-li",
+      "platformId": "linkedin:activity:7411111111111111111",
+      "permalink": "https://www.linkedin.com/feed/update/urn:li:activity:7411111111111111111/",
+      "media": [
+        {
+          "kind": "video",
+          "url": "https://media.licdn.com/dms/image/v2/abc/videocover/0/frame",
+          "posterUrl": "https://media.licdn.com/dms/image/v2/abc/videocover/0/frame",
+          "playbackUrl": "https://dms.licdn.com/playlist/abc/mp4-720p/fixture.mp4",
+          "playbackMode": "inline",
+          "alt": "Video preview",
+          "width": 640,
+          "height": 360
+        }
+      ]
+    }
+  }
+]

@@ -90,6 +90,22 @@ test("resume A after B restores recovery to A exactly once", async t=>{
   resumed.fail();
   assert.deepEqual(f.requests.map(r=>r.id),["100","200"]);
 });
+test("replacing a Timeline card retires a playing MP4 exactly once without affecting the next card", t => {
+  const f = fixture(t);
+  const old = f.start("101").current;
+  const card = { querySelectorAll: () => [old] };
+  let removed = false;
+  old.removeAttribute = name => { if (name === "src") removed = true; };
+  f.ui.stopObservingInlineVideoVisibilityWithin(card);
+  assert.ok(old.paused && removed);
+  const next = f.start("202").current;
+  f.ui.stopObservingInlineVideoVisibilityWithin(card);
+  old.fail();
+  assert.equal(next.paused, false);
+  assert.deepEqual(f.events, ["release"]);
+  assert.deepEqual(f.requests, []);
+});
+
 test("detached, paused and retired carousel players cannot recover",async t=>{
   const f=fixture(t);
   const paused=f.start("123");

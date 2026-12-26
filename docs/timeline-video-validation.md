@@ -40,3 +40,11 @@ A single authorized Browser Update ran 18:19:36–18:20:05 UTC on 2026-12-26 (se
 | X | 3 | 5 | 2 | 0 | 0 |
 
 The captures completed. Zero video entries yielded zero playback attempts. The independent video denominator is known for the synthetic DOM only. The live API retains extracted blocks, so it cannot rule out a player missed before extraction. Stream acquisition, storage, selection, load, decoding, elapsed playback and completion for live video remain unmeasured. This sample is not evidence of either success or failure of live playback. No private post, token, cookie or signed media URL is included.
+
+## 02. Storage through rendering
+
+Compare the JSON from AkuBridge `node test/video-source-sample.mjs --contract` to AkuSidecar `test/fixtures/video-source-contract.json`. The three post envelopes are synthetic. Four media records come from the registered Browser DOM extractors. Only X quote placement is supplied externally in this sample. The store test uses SaveObservation and CompleteRun with deterministic selection, closes and reopens SQLite, then compares each card and all four independent references. It bypasses live recommendation ranking.
+
+The current lab runs TestTimelineVideoPipeline with Go before launching Chrome. It renders the reopened records, including different X primary and quote asset IDs. Each candidate is scoped by card, source, owner, role, asset and generation. A stamp on the candidate also binds the URL. Instagram and LinkedIn in this simple DOM sample only provide single-video identity. An observed URL never grants authority to replace a neighboring asset.
+
+All four videos reached the end after pause and resume. Conflict, missing stream and a generation change before click produced no video request. The extra removal test found that retiring a running MP4 unregistered visibility observers but left the element playing with its source intact. The new cleanup stops and resets that element once, with no stale recovery or side effects on the next card. The same Chrome case failed before the fix and passed afterwards. All 82 selected UI tests and the targeted Go store suite passed. Synthetic evidence does not establish delivery or live site compatibility.

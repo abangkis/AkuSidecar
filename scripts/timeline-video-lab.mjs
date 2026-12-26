@@ -14,7 +14,7 @@ const web = new URL("../internal/httpapi/web/", import.meta.url);
 const x = "https://video.twimg.com/ext_tw_video/12345/pu/";
 const sources = [
   ["x", "primary", x + "vid/fixture.mp4"],
-  ["x", "quote", x + "pl/master.m3u8"],
+  ["x", "quote", x.replace("12345", "45678") + "pl/master.m3u8"],
   ["instagram", "primary", "https://s.cdninstagram.com/fixture.mp4"],
   ["linkedin", "primary", "https://dms.licdn.com/playlist/abc/mp4-720p/fixture.mp4"],
 ];
@@ -50,16 +50,24 @@ async function serve(req, res) {
   } catch { res.writeHead(404).end(); }
 }
 
-async function runCase(source, role, url, mode) {
+function projectCards(dir) {
+  const cwd = fileURLToPath(new URL("../", import.meta.url));
+  const output = execFileSync("go", ["test", "./internal/store", "-run", "^TestTimelineVideoPipeline$", "-count=1", "-v", "-timeout=120s"],
+    { ...checkOptions, cwd, timeout: 150000, env: { ...process.env, AKU_VIDEO_LAB_PROJECT: "1",
+      TEMP: dir, TMP: dir, GOTMPDIR: dir, GOCACHE: join(cwd, ".go-build"), GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "0" } });
+  const cards = JSON.parse(output.match(/SYNTHETIC_CARDS=(.+)/)?.[1] ?? "null");
+  assert.equal(cards?.length, 3);
+  return cards;
+}
+
+async function runCase(source, role, url, mode, evidence) {
   const { createTimelineMedia } = await import("/timeline-media.js");
   const { safeMediaUrl, safePlaybackUrl } = await import("/lab-policy.js");
-  const posterUrl = source === "x" ? "https://pbs.twimg.com/ext_tw_video_thumb/12345/img/test.jpg" : "https://img.invalid/poster.jpg";
-  const videoIdentity = { version: 1, recoveryVersion: 1, generation: 1, role, strength: source === "linkedin" ? "single" : "native",
-    assetRef: source + role, candidateRef: "first" };
-  const media = [{ kind: "video", posterUrl, url: posterUrl, playbackMode: "inline", playbackUrl: url, videoIdentity }];
+  const media = (role === "quote" ? evidence.quotedPost : evidence).media;
+  if (media[0].playbackUrl !== url) throw new Error("unexpected projected candidate");
   if (mode === "missing") delete media[0].playbackUrl;
   if (mode === "conflict") media[0].videoConflict = true;
-  const entry = { id: "lab", evidence: role === "quote" ? { quotedPost: { media } } : { media } };
+  const entry = { id: "fixture-" + source, evidence };
   const notices = [];
   const renderer = createTimelineMedia({ safeMediaUrl, safePlaybackUrl, sourceLabel: s => s, recordUIActivity() {},
     configureNativePostLink() {}, showNotice: text => notices.push(text), state: { timelineItems: [entry] } });
@@ -77,9 +85,10 @@ async function runCase(source, role, url, mode) {
   });
   observer.observe(panel, { subtree: true, childList: true });
   try {
+    if (mode === "stale") media[0].videoIdentity.generation++;
     play.click();
     const v = panel.querySelector("video");
-    if (!v) return result;
+    if (!v) return { ...result, refused: true };
     v.muted = true;
     let paused = false;
     const frame = (_, data) => {
@@ -89,6 +98,10 @@ async function runCase(source, role, url, mode) {
     };
     v.requestVideoFrameCallback(frame);
     while (!v.ended && !v.error && v.isConnected && performance.now() - start < 9000) {
+      if (mode === "retire" && v.currentTime > 0.2) {
+        renderer.stopObservingInlineVideoVisibilityWithin(panel);
+        return { ...result, released: v.paused && !v.hasAttribute("src") };
+      }
       if (!paused && v.currentTime > 0.35) {
         v.pause();
         const position = v.currentTime;
@@ -107,7 +120,7 @@ async function runCase(source, role, url, mode) {
   }
 }
 
-async function exercise(browser, origin, dir) {
+async function exercise(browser, origin, dir, cards) {
   const { browserContextId } = await browser.send("Target.createBrowserContext");
   const page = await browser.page(origin, browserContextId);
   await browser.send("Target.activateTarget", { targetId: page.targetId });
@@ -116,9 +129,10 @@ async function exercise(browser, origin, dir) {
   const assets = new Map();
   const mp4 = await readFile(join(dir, "fixture.mp4"));
   for (const [, , url] of sources) if (url.endsWith(".mp4")) assets.set(url, mp4);
-  assets.set(x + "pl/master.m3u8", Buffer.from("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=160x96\nlevel.m3u8\n"));
+  const hls = sources[1][2];
+  assets.set(hls, Buffer.from("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=160x96\nlevel.m3u8\n"));
   for (const name of ["init.mp4", "level.m3u8", "level0.m4s", "level1.m4s"]) {
-    assets.set(x + "pl/" + name, await readFile(join(dir, name)));
+    assets.set(new URL(name, hls).href, await readFile(join(dir, name)));
   }
   const errors = [];
   let requests = 0;
@@ -138,7 +152,9 @@ async function exercise(browser, origin, dir) {
     }
   });
   await send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
-  for (const args of [...sources.map(s => [...s, "play"]), [...sources[0], "conflict"], [...sources[2], "missing"]]) {
+  for (const args of [...sources.map(s => [...s, "play"]), [...sources[0], "conflict"], [...sources[2], "missing"],
+    [...sources[0], "stale"], [...sources[3], "retire"]]) {
+    args.push(cards[["x", "instagram", "linkedin"].indexOf(args[0])]);
     const before = requests;
     const expression = "void (" + runCase + ")(..." + JSON.stringify(args) +
       ").then(r => window.lab = r, e => window.lab = { failure: String(e), stack: e.stack })";
@@ -150,6 +166,11 @@ async function exercise(browser, origin, dir) {
     if (r.mode === "play") {
       assert.ok(r.play && r.firstFrameMs >= 0 && r.lastFrameTime > 1 && r.ended && r.paused && r.frames > 10 && !r.error);
       assert.ok(r.audioDecoded);
+    } else if (r.mode === "stale") {
+      assert.ok(r.refused && r.notices.length);
+      assert.equal(requests, before);
+    } else if (r.mode === "retire") {
+      assert.ok(r.released, "a removed card must release its MP4");
     } else {
       assert.ok(!r.play && r.fallback);
       assert.equal(requests, before);
@@ -172,6 +193,7 @@ async function main() {
   let browser, timer;
   const ids = new Set();
   try {
+    const cards = projectCards(dir);
     makeClips(ffmpeg, dir);
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
@@ -179,7 +201,7 @@ async function main() {
     ids.add(browser.pid);
     console.log(JSON.stringify({ pid: browser.pid, profile: browser.profile, product: browser.product }));
     assert.match(browser.product, /^Chrome\//);
-    await Promise.race([exercise(browser, "http://127.0.0.1:" + server.address().port, dir),
+    await Promise.race([exercise(browser, "http://127.0.0.1:" + server.address().port, dir, cards),
       new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("video_lab_timeout")), 90000); })]);
   } finally {
     clearTimeout(timer);
