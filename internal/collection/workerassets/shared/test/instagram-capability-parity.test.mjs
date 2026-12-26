@@ -49,6 +49,10 @@ function fixture(spec={}) {
   const media=spec.video ? [new Element('VIDEO','',{poster:'https://s.cdninstagram.com/poster.jpg',currentSrc:spec.playback?'https://s.cdninstagram.com/owned.mp4':'',src:'',readyState:0,paused:true,currentTime:0,duration:NaN})]
     : spec.image ? [new Element('IMG','',{src:spec.missing?'':'https://s.cdninstagram.com/owned.jpg',currentSrc:spec.missing?'':'https://s.cdninstagram.com/owned.jpg',alt:'Owned photo',complete:!spec.missing,naturalWidth:spec.missing?0:800,naturalHeight:spec.missing?0:600})] : [];
   for(const n of media)n.parentElement=article;
+  if (spec.alternate) {
+    media[0].currentSrc='https://unsupported.invalid/first.mp4';
+    media[0].querySelectorAll=s=>s==='source[src]'?[{src:'https://s.cdninstagram.com/owned.mp4'}]:[];
+  }
   box.querySelectorAll=s=>s==='span[dir="auto"]'?[caption]:s==='[role="button"], button'&&spec.collapsed?[more]:[];
   article.querySelectorAll=s=>{
     if(s==='a[href]')return [link,profile];
@@ -89,12 +93,14 @@ for(const spec of [
   {name:'detected image without URL',image:true,missing:true,verdict:'usable_degraded'},
   {name:'video poster without playback',video:true,verdict:'usable_degraded',limitation:'video_stream_not_resolved'},
   {name:'owned video URL without playback verification',video:true,playback:true,verdict:'complete'},
+  {name:'owned child stream after unsupported current source',video:true,alternate:true,verdict:'complete'},
   {name:'collapsed caption with no mutation authority',collapsed:true,verdict:'complete',limitation:'text_may_be_collapsed'},
   {name:'media-only post',image:true,text:'',verdict:'complete'},
 ])test(`Instagram quality parity at equal terminal budget: ${spec.name}`,async()=>{
   const f=fixture(spec),snapshot=await f.context.AkuWorkerExtractor.collect();
   assert.equal(snapshot.posts.length,1,JSON.stringify(snapshot.rejectionReasons));
   const post=snapshot.posts[0],block=f.project(snapshot).snapshots[0].blocks[0];
+  if (spec.alternate) assert.equal(block.media[0].playbackUrl,'https://s.cdninstagram.com/owned.mp4');
   const common={...block,media:plain(block.media)};
   const windowed=f.context.evaluateBlockQuality(f.article,'instagram',common,null,0,0,null);
   const {schema,...facts}=plain(post.qualityFacts);

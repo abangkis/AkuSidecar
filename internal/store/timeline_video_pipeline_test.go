@@ -133,3 +133,80 @@ func TestTimelineVideoPipeline(t *testing.T) {
 		t.Logf("SYNTHETIC_CARDS=%s", raw)
 	}
 }
+
+// The two videos deliberately share a poster. A partial Reel observation
+// contains just B. Neither position nor URL similarity can identify the slot.
+func TestTimelineVideoCarousel(t *testing.T) {
+	ctx := context.Background()
+	image := func(name string) map[string]any {
+		return map[string]any{"kind": "image", "url": "https://s.cdninstagram.com/" + name + ".jpg"}
+	}
+	b := igAssetBlock("p", "45", "46")
+	a, second := b.Media[0], b.Media[1]
+	a["playbackUrl"] = "https://s.cdninstagram.com/other.mp4"
+	second["playbackUrl"] = "https://s.cdninstagram.com/stale.mp4?oe=00000001"
+	b.Media = []map[string]any{image("first"), a, image("middle"), second, image("last")}
+	s, obs, _, read, targetFor := seedRouteVideo(t, b)
+	before := read()
+	if before.Media[3]["videoIdentity"].(map[string]any)["rejection"] != "expired" {
+		t.Fatal("missing expiry hint")
+	}
+	left, target := targetFor(1), targetFor(3)
+	if left.AssetRef == target.AssetRef {
+		t.Fatal("shared poster collapsed distinct children")
+	}
+	job, err := s.CreateTargetedMediaRecapture(ctx, "card", domain.MediaRecaptureBackground, domain.MediaRecapturePlaybackError, nil, nil, &target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ClaimMediaRecapture(ctx, job.ID, "video-lab"); err != nil {
+		t.Fatal(err)
+	}
+	reel := igAssetBlock("reel", "46")
+	reel.Media[0]["playbackUrl"] = "https://s.cdninstagram.com/refreshed.mp4"
+	obs.Snapshots[0].Blocks = []domain.Block{reel}
+	job, err = s.CompleteMediaRecapture(ctx, job.ID, obs)
+	if err != nil || job.Outcome != "recovered" {
+		t.Fatalf("refresh failed: %s %v", job.Outcome, err)
+	}
+	var seq int
+	var schema, dbPath string
+	if err = s.db.QueryRow("PRAGMA database_list").Scan(&seq, &schema, &dbPath); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := s.GetSettings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dbPath, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	item, err := reopened.TimelineItem(ctx, "card")
+	if err != nil || item.Evidence == nil || len(item.Evidence.Media) != 5 {
+		t.Fatalf("missing carousel: %v", err)
+	}
+	for _, i := range []int{0, 1, 2, 4} {
+		orig, _ := json.Marshal(before.Media[i])
+		saved, _ := json.Marshal(item.Evidence.Media[i])
+		if string(orig) != string(saved) {
+			t.Fatalf("slide %d changed", i)
+		}
+	}
+	refreshed := item.Evidence.Media[3]
+	identity := refreshed["videoIdentity"].(map[string]any)
+	if identity["assetRef"] != target.AssetRef || identity["generation"] != int64(2) || identity["candidateRef"] == target.CandidateRef || refreshed["playbackUrl"] != reel.Media[0]["playbackUrl"] {
+		t.Fatal("the target did not retain identity across refresh")
+	}
+	if os.Getenv("AKU_VIDEO_LAB_PROJECT") == "1" {
+		raw, err := json.Marshal(item.Evidence)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("SYNTHETIC_CAROUSEL=%s", raw)
+	}
+}

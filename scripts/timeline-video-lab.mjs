@@ -52,11 +52,14 @@ async function serve(req, res) {
 
 function projectCards(dir) {
   const cwd = fileURLToPath(new URL("../", import.meta.url));
-  const output = execFileSync("go", ["test", "./internal/store", "-run", "^TestTimelineVideoPipeline$", "-count=1", "-v", "-timeout=120s"],
+  const output = execFileSync("go", ["test", "./internal/store", "-run", "^TestTimelineVideo(Pipeline|Carousel)$", "-count=1", "-v", "-timeout=120s"],
     { ...checkOptions, cwd, timeout: 150000, env: { ...process.env, AKU_VIDEO_LAB_PROJECT: "1",
       TEMP: dir, TMP: dir, GOTMPDIR: dir, GOCACHE: join(cwd, ".go-build"), GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "0" } });
   const cards = JSON.parse(output.match(/SYNTHETIC_CARDS=(.+)/)?.[1] ?? "null");
   assert.equal(cards?.length, 3);
+  const carousel = JSON.parse(output.match(/SYNTHETIC_CAROUSEL=(.+)/)?.[1] ?? "null");
+  assert.equal(carousel?.media.length, 5);
+  cards.push(carousel);
   return cards;
 }
 
@@ -68,16 +71,22 @@ async function runCase(source, role, url, mode, evidence) {
     else delete evidence.quotedPost;
   }
   const media = (role === "quote" ? evidence.quotedPost : evidence).media;
-  if (media[0].playbackUrl !== url) throw new Error("unexpected projected candidate");
+  if (media[mode === "carousel" ? 3 : 0].playbackUrl !== url) throw new Error("unexpected projected candidate");
   if (mode === "missing") delete media[0].playbackUrl;
   if (mode === "conflict") media[0].videoConflict = true;
   const entry = { id: "fixture-" + source, evidence };
   const notices = [];
   const renderer = createTimelineMedia({ safeMediaUrl, safePlaybackUrl, sourceLabel: s => s, recordUIActivity() {},
-    configureNativePostLink() {}, showNotice: text => notices.push(text), state: { timelineItems: [entry] } });
+    configureNativePostLink() {}, showNotice: text => notices.push(text), state: { timelineItems: [entry], timelineCarouselIndexes: new Map() } });
   const panel = document.querySelector("main");
   const card = renderer.buildMedia(media, source, "video", "https://example.invalid/post", entry, role);
   panel.replaceChildren(card);
+  if (mode === "carousel") {
+    const next = panel.querySelector(".source-layout-media-carousel-next");
+    for (let i = 0; i < 3; i++) next.click();
+    panel.replaceChildren(renderer.buildMedia(media, source, "video", "https://example.invalid/post", entry, role));
+    if (panel.querySelector(".source-layout-media-carousel-status").textContent !== "4 of 5") throw new Error("selection changed");
+  }
   const play = panel.querySelector("button.is-video-poster");
   const result = { source, role, mode, play: !!play, notices };
   if (!play) return { ...result, fallback: !!panel.querySelector("a.is-video-poster") };
@@ -93,6 +102,7 @@ async function runCase(source, role, url, mode, evidence) {
     play.click();
     const v = panel.querySelector("video");
     if (!v) return { ...result, refused: true };
+    if (mode === "carousel" && v.src !== url) throw new Error("wrong Instagram child selected");
     v.muted = true;
     let paused = false;
     const frame = (_, data) => {
@@ -133,6 +143,8 @@ async function exercise(browser, origin, dir, cards) {
   const assets = new Map();
   const mp4 = await readFile(join(dir, "fixture.mp4"));
   for (const [, , url] of sources) if (url.endsWith(".mp4")) assets.set(url, mp4);
+  const refreshed = "https://s.cdninstagram.com/refreshed.mp4";
+  assets.set(refreshed, mp4);
   const hls = sources[1][2];
   assets.set(hls, Buffer.from("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=160x96\nlevel.m3u8\n"));
   for (const name of ["init.mp4", "level.m3u8", "level0.m4s", "level1.m4s"]) {
@@ -157,8 +169,9 @@ async function exercise(browser, origin, dir, cards) {
   });
   await send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
   for (const args of [...sources.map(s => [...s, "play"]), [...sources[0], "conflict"], [...sources[2], "missing"],
-    [...sources[0], "stale"], [...sources[3], "retire"], [...sources[0], "only"], [...sources[1], "only"]]) {
-    args.push(cards[["x", "instagram", "linkedin"].indexOf(args[0])]);
+    [...sources[0], "stale"], [...sources[3], "retire"], [...sources[0], "only"], [...sources[1], "only"],
+    ["instagram", "primary", refreshed, "carousel"]]) {
+    args.push(cards[args[3] === "carousel" ? 3 : ["x", "instagram", "linkedin"].indexOf(args[0])]);
     const before = requests;
     const expression = "void (" + runCase + ")(..." + JSON.stringify(args) +
       ").then(r => window.lab = r, e => window.lab = { failure: String(e), stack: e.stack })";
@@ -167,7 +180,7 @@ async function exercise(browser, origin, dir, cards) {
     for (let n = 0; n < 120 && !r; n++) { await delay(100); r = await page.evaluate("window.lab"); }
     console.log(JSON.stringify({ ...r, requests: requests - before }));
     assert.ok(r && !r.failure);
-    if (r.mode === "play" || r.mode === "only") {
+    if (["play", "only", "carousel"].includes(r.mode)) {
       assert.ok(r.play && r.firstFrameMs >= 0 && r.lastFrameTime > 1 && r.ended && r.paused && r.frames > 10 && !r.error);
       assert.ok(r.audioDecoded);
     } else if (r.mode === "stale") {

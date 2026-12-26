@@ -56,3 +56,9 @@ The DOM extractor stopped at the first HTTPS string, even when it was from an un
 A separate gap affected tweet_video filenames. Bridge recognized an alphanumeric ID but the stored quote could lose its asset reference. Projection and playback now match the exact case-sensitive MP4 filename. A case change or extra path segment fails. No new CDN hosts were added.
 
 62 selected Bridge tests and 93 selected worker and Timeline tests passed, plus Go storage and quote tests. The lab played the X MP4 and the distinct X quote HLS from the same reopened card, then each role alone. Every run reached frame 24 and ended. These are local results. No new live X video was available in the baseline Update.
+
+## 04. Instagram account, post and carousel slide
+
+The DOM path accepts a valid current stream or one unambiguous supported MP4 from the same player. The Browser and worker use the same adapter decision. Main-world feed and targeted media extraction both reject a child with a contradictory account. Two bound slides may share a poster. The feed previously collapsed those slides and allowed a foreign child to fall back to an unbound video.
+
+The store test reopens a five-slide post with three images and two videos. A partial refresh through a different Instagram route updates only the expired second video with matching account, shortcode, parent and child. The Chrome test selects that fourth slide, renders the card again and verifies the selected stream, pause, resume, decoded audio and completion (24 frames). The simple single-video contract still matches the adapter output. All 157 selected JS tests and the targeted Go tests passed. Missing asset identity cannot authorize a slide replacement. Live Reel and carousel coverage depend on the approved sample.

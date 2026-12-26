@@ -188,7 +188,9 @@
         if (!isVisible(video) || excluded?.contains(video)) continue;
         const size = dimensions(video, root);
         const poster = safeMediaUrl(video.currentSrc?.startsWith('blob:') ? video.poster : video.poster || video.getAttribute?.('poster'), adapter);
-        const playback = safeMediaUrl(video.currentSrc || video.src || [...(video.querySelectorAll?.('source[src]') || [])].map(source => source.src).find(Boolean), adapter);
+        const select = adapter.mediaAcquisition?.selectDOMPlayback;
+        const playback = select ? select(video, poster)
+          : safeMediaUrl(video.currentSrc || video.src || [...(video.querySelectorAll?.('source[src]') || [])].map(source => source.src).find(Boolean), adapter);
         if ((!poster && !playback) || size.width < 180 || size.height < 90) continue;
         results.push({ kind: 'video', url: poster || playback, posterUrl: poster, playbackUrl: playback,
           playbackMode: playback ? 'inline' : 'native', alt: compactText(video.getAttribute?.('aria-label') || alt || 'Video preview').slice(0, 300),
