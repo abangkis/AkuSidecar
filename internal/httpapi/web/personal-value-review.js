@@ -15,7 +15,9 @@ export function showUnderstanding(root, rows, { decision, onAction }) {
     const section = add(root, "section", "");
     add(section, "h4", aspect.Dimension + " · " + aspect.Source);
     add(section, "p", finding.State + " · " + (finding.Score > 0 ? "Raises priority" : finding.Score < 0 ? "Lowers priority" : "Neutral"));
-    add(section, "p", "Updated " + finding.Updated + " · Expires " + finding.Expires);
+    const expires = finding.Expires && !finding.Expires.startsWith("0001-")
+      ? "Expires " + finding.Expires : "No expiry";
+    add(section, "p", "Updated " + finding.Updated + " · " + expires);
     for (const key of ["Support", "Oppose"]) {
       add(section, "p", key + " · " + (finding[key] || []).join(", "));
     }
@@ -29,6 +31,11 @@ export function showUnderstanding(root, rows, { decision, onAction }) {
       action("Review goal");
       action("Skip");
     }
-    for (const name of ["Correct", "Lock", "Pause", "Forget", "Make temporary"]) action(name);
+    if (finding.State === "lock") {
+      add(section, "p", "Locked by you. Pausing learning or resetting the profile keeps this instruction.");
+      action("Unlock");
+    } else {
+      for (const name of ["Correct", "Lock", "Pause", "Forget", "Make temporary"]) action(name);
+    }
   }
 }

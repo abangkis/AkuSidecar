@@ -57,18 +57,38 @@ func (p *Profile) Correct(c Correction, confirmed bool) bool {
 	if !c.Until.IsZero() && !c.Until.After(c.At) {
 		return false
 	}
-	if !slices.Contains([]string{"temporary", "pause", "resume", "forget", "correct", "lock"}, c.Action) || c.Action == "temporary" && c.Until.IsZero() {
+	if !slices.Contains([]string{"temporary", "pause", "resume", "forget", "correct", "lock", "unlock"}, c.Action) || c.Action == "temporary" && c.Until.IsZero() {
 		return false
 	}
 	for _, v := range p.Corrections {
-		if v.Aspect == c.Aspect && v.At.After(c.At) {
+		if v.Aspect != c.Aspect {
+			continue
+		}
+		if v.At.After(c.At) {
+			return false
+		}
+		if v.Action == "lock" && (v.Until.IsZero() || c.At.Before(v.Until)) && (c.Action == "correct" || c.Action == "temporary") {
 			return false
 		}
 	}
 	p.Corrections = slices.DeleteFunc(p.Corrections, func(old Correction) bool {
-		return old.Aspect == c.Aspect && old.Action != "forget" && (c.Action != "resume" || old.Action == "pause")
+		if old.Aspect != c.Aspect || old.Action == "forget" {
+			return false
+		}
+		// Pause affects inference only. A standing instruction has a separate lifetime.
+		if old.Action == "lock" {
+			return c.Action == "unlock" || c.Action == "lock"
+		}
+		switch c.Action {
+		case "pause", "resume":
+			return old.Action == "pause"
+		case "unlock":
+			return false
+		default:
+			return old.Action != "pause"
+		}
 	})
-	if c.Action != "resume" {
+	if c.Action != "resume" && c.Action != "unlock" {
 		p.Corrections = append(p.Corrections, c)
 	}
 	if c.Action == "forget" {

@@ -19,6 +19,16 @@ func (p Profile) Explain(t Trace, a Access, now time.Time) Trace {
 		valid[e.ID] = e
 	}
 	for k, f := range t.Factors {
+		if f.State == "lock" || f.State == "correct" {
+			// An explicit instruction needs no inferred evidence. Never fill in
+			// a historical trace with a later or withdrawn correction.
+			for _, c := range p.Corrections {
+				if c.Aspect == k && c.Action == f.State && c.Score == f.Score && c.At.Equal(f.Updated) && c.Until.Equal(f.Expires) && !c.At.After(t.At) && !c.At.After(now) && (c.Until.IsZero() || (now.Before(c.Until) && t.At.Before(c.Until))) {
+					out.Factors[k] = Finding{State: c.Action, Score: c.Score, Updated: c.At, Expires: c.Until}
+				}
+			}
+			continue
+		}
 		ids := slices.Concat(f.Support, f.Oppose)
 		if len(ids) == 0 || !now.Before(f.Expires) {
 			continue

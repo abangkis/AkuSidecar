@@ -107,8 +107,12 @@ func (v *valueTrial) preview(w http.ResponseWriter, r *http.Request) error {
 	results := make([]trialResult, 0, len(page.Decisions))
 	for _, d := range page.Decisions {
 		x := trialResult{Item: d.Item, Reason: d.Reason, Base: d.Base, Score: d.Score, Eligible: d.Eligible, Selected: selected[d.Item]}
-		for k := range p.Explain(d.Trace, pv.Access{}, at).Factors {
-			x.Factors = append(x.Factors, k.Dimension)
+		for k, f := range p.Explain(d.Trace, pv.Access{}, at).Factors {
+			label := k.Dimension
+			if f.State == "lock" || f.State == "correct" {
+				label = f.State + ": " + label
+			}
+			x.Factors = append(x.Factors, label)
 		}
 		slices.Sort(x.Factors)
 		results = append(results, x)
