@@ -14,6 +14,7 @@ type Event struct {
 	At                                              time.Time
 }
 type Profile struct {
+	Undone      map[string]bool
 	Corrections []Correction
 	Start       time.Time
 	Events      []Event

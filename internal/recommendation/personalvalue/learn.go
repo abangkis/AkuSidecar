@@ -41,7 +41,7 @@ func weight(e Event) float64 {
 
 // Pilot half-lives are tunable hypotheses, not owner instructions.
 func lifetime(dim string) time.Duration {
-	days := map[string]int{"interest": 90, "intent": 14, "utility": 30, "quality": 120, "discovery": 7}
+	days := map[string]int{"item": 7, "interest": 90, "intent": 14, "utility": 30, "quality": 120, "discovery": 7}
 	return time.Duration(days[strings.SplitN(dim, ":", 2)[0]]) * 24 * time.Hour
 }
 func (p Profile) Learn(a Access, now time.Time) map[Aspect]Finding {
@@ -53,15 +53,11 @@ func (p Profile) Learn(a Access, now time.Time) map[Aspect]Finding {
 	best := map[identity]Event{}
 	var order []identity
 	for _, e := range p.Authorized(a, now) {
-		dim := domain.TopicKey(e.Dimension)
+		dim := aspectOf(e).Dimension
 		if lifetime(dim) == 0 || !strings.Contains(dim, ":") || weight(e) == 0 {
 			continue
 		}
-		k := identity{Aspect{dim, e.Source}, e.Item, e.Source}
-		// Transfer subject interests only. Keep quality, format and intent scoped.
-		if strings.HasPrefix(dim, "interest:") {
-			k.Aspect.Source = "all"
-		}
+		k := identity{aspectOf(e), e.Item, e.Source}
 		prev, ok := best[k]
 		if !ok {
 			order = append(order, k)

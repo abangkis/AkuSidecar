@@ -34,6 +34,7 @@ import (
 )
 
 type Server struct {
+	valueTrial          *valueTrial
 	xAccountBatch       func(context.Context, bool) (xcollector.AccountResult, error)
 	xAccountBatchMu     sync.Mutex
 	xReaderHomeProbe    func(context.Context) (appshell.XReaderHomeProbeResult, error)
@@ -399,6 +400,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 		return s.restoreAutoUpdateUsage(w, r)
 	case r.Method == http.MethodPost && p == "/api/auto-update/prepare":
 		return s.prepareAutoUpdate(w, r)
+	case s.config.Dev && s.valueTrial != nil && p == "/api/diagnostics/personal-value-trial":
+		return s.valueTrial.preview(w, r)
 	case s.config.Dev && p == "/api/diagnostics/personal-value-preview":
 		return s.personalValuePreview(w,r)
 	case s.config.Dev && p == "/api/diagnostics/recommendation-comparison":

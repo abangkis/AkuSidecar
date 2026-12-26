@@ -16,6 +16,9 @@ type Correction struct {
 }
 
 func aspectOf(e Event) Aspect {
+	if e.Kind == "feedback" && e.Dimension == "" {
+		return Aspect{"item:" + e.Item, e.Source}
+	}
 	k := Aspect{domain.TopicKey(e.Dimension), e.Source}
 	if strings.HasPrefix(k.Dimension, "interest:") {
 		k.Source = "all"

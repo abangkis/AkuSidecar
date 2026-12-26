@@ -25,7 +25,7 @@ func (p Profile) Explain(t Trace, a Access, now time.Time) Trace {
 		}
 		if slices.ContainsFunc(ids, func(id string) bool {
 			e, ok := valid[id]
-			return !ok || e.At.After(t.At) || e.Dimension != k.Dimension
+			return !ok || e.At.After(t.At) || aspectOf(e) != k
 		}) {
 			continue
 		}
