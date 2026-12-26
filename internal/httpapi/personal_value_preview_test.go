@@ -35,6 +35,10 @@ func TestValuePreviewEndpoint(t *testing.T) {
 	call("POST", opt, 409, "")
 	call("GET", "", 200, `"Status":"waiting"`)
 	call("DELETE", "", 200, `"Status":"off"`)
+	call("POST", `{"consent":"compare-30-new-evaluations-24h"}`, 200, `"Target":30`)
+	call("GET", "", 200, `"Pairs":0`)
+	call("POST", opt, 409, "")
+	call("DELETE", "", 200, `"Status":"off"`)
 	if session, err := s.engine.ActiveSession(t.Context()); err != nil || session != nil {
 		t.Fatal("started collection", err)
 	}

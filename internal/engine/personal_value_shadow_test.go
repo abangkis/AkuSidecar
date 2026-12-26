@@ -116,7 +116,7 @@ func TestValuePreviewPair(t *testing.T) {
 		t.Fatal("wrong version")
 	}
 }
-func TestValuePreviewProtectionGap(t *testing.T) {
+func TestValuePreviewUrgencyProtected(t *testing.T) {
 	e := &Engine{}
 	e.config.Dev = true
 	defer e.ClearValuePreview()
@@ -129,7 +129,7 @@ func TestValuePreviewProtectionGap(t *testing.T) {
 	e.StartValuePreview()
 	e.valueShadow.observe(e.valueShadow.waiting(time.Now()), domain.SourceX, time.Now(), domain.ReaderRules{}, batch, scored)
 	r := waitValue(t, e)
-	if r.LostProtected != 1 || r.Removed != 1 {
+	if r.Status != "ready" || r.New != 1 || r.Personal != 1 || r.LostProtected != 0 || r.Removed != 0 || r.Examples[0].Reason != "protected" {
 		t.Fatal(r)
 	}
 }

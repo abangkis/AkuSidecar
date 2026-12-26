@@ -101,7 +101,7 @@ func SelectWithLocalRanks(assessments []domain.CandidateAssessment, profile pref
 		pref := preference.Score(profile, assessment)
 		rank := ranks[assessment.EvidenceKey]
 		excluded := options.ExcludedEvidence[assessment.EvidenceKey]
-		protected := !excluded && assessment.EvidenceStrength >= minimumEvidence && (options.ProtectedEvidence[assessment.EvidenceKey] || assessment.Materiality >= 0.85 || assessment.Urgency >= 0.85 || assessment.Novelty >= 0.90)
+		protected := !excluded && IsProtected(assessment, options.ProtectedEvidence[assessment.EvidenceKey])
 		pref, alignment = rank.apply(pref, alignment, protected)
 		baseline := !excluded && assessment.EvidenceStrength >= minimumEvidence && (base >= baselineAdmission || protected)
 		promotable := !excluded && profile.PromotionReady && assessment.EvidenceStrength >= preferenceTrustEvidence && base >= preferenceAdmission && alignment >= promotionThreshold
@@ -217,6 +217,12 @@ func (c candidate) withDecision(selected bool, reason domain.SelectionReason) do
 	result.Selected = selected
 	result.Decision = &domain.SelectionDecision{PolicyVersion: policyVersion, Reason: reason, Selected: selected}
 	return result
+}
+
+// IsProtected describes the shared quality exception before ranking. Callers
+// still enforce delivery exclusions, explicit blocks and the finite limit.
+func IsProtected(a domain.CandidateAssessment, materialChange bool) bool {
+	return a.EvidenceStrength >= minimumEvidence && (materialChange || a.Materiality >= .85 || a.Urgency >= .85 || a.Novelty >= .90)
 }
 
 func enforceProtected(candidates []candidate, selected map[int]domain.SelectionReason, limit int) {

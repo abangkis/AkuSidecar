@@ -13,10 +13,16 @@ func (s *Server) personalValuePreview(w http.ResponseWriter, r *http.Request) er
 		if err := readJSON(r, &req); err != nil {
 			return err
 		}
-		if req.Consent != "compare-one-new-evaluation" {
+		var started bool
+		switch req.Consent {
+		case "compare-one-new-evaluation":
+			started = s.engine.StartValuePreview()
+		case "compare-30-new-evaluations-24h":
+			started = s.engine.StartPassiveValuePreview()
+		default:
 			return badRequest("Explicit comparison consent required")
 		}
-		if !s.engine.StartValuePreview() {
+		if !started {
 			return conflict("A preview is already active or unavailable")
 		}
 	case http.MethodDelete:

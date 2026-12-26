@@ -2,6 +2,7 @@ package personalvalue
 
 import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/selection"
 	"slices"
 	"time"
 )
@@ -11,14 +12,19 @@ type Candidate struct {
 	domain.CandidateAssessment
 	Source          domain.Source
 	Ad, Unavailable bool
+	MaterialChange  bool
 	Expires         time.Time
 }
 
 func (c Candidate) base() float64 {
 	return .4*c.Materiality + .2*c.Novelty + .15*c.Actionability + .1*c.Urgency + .15*c.EvidenceStrength
 }
+func (c Candidate) protected() bool {
+	return selection.IsProtected(c.CandidateAssessment, c.MaterialChange)
+}
+
 func (c Candidate) valid(at time.Time) bool {
-	return c.EvidenceKey != "" && !c.Ad && !c.Unavailable && (c.Expires.IsZero() || at.Before(c.Expires)) && c.EvidenceStrength >= .35 && c.base() >= .4
+	return c.EvidenceKey != "" && !c.Ad && !c.Unavailable && (c.Expires.IsZero() || at.Before(c.Expires)) && c.EvidenceStrength >= .35 && (c.base() >= .4 || c.protected())
 }
 
 type Goal struct {
@@ -47,7 +53,7 @@ func Initial(pool []Candidate, limit int, goal Goal, rules domain.ReaderRules, a
 			if !lock && goal.matches(c, at) {
 				v += .1
 			}
-			if v > score {
+			if prefer(best < 0, c.protected(), best >= 0 && pool[best].protected(), v, score) {
 				best, score = i, v
 			}
 		}

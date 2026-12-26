@@ -10,9 +10,11 @@ import (
 	pv "github.com/abangkis/AkuSidecar/internal/recommendation/personalvalue"
 )
 
-// One opt-in observes one source selection. No worker gets a store, provider,
+// A separate opt-in enables a bounded aggregate trial. No worker gets a store, provider,
 // publisher, fitted New profile or native post content.
 type ValuePreview struct {
+	Passive                                                            *ValueSeries `json:",omitempty"`
+	Protected, Urgent, LostUrgent                                      int
 	Status                                                             string
 	Expires                                                            time.Time
 	Source                                                             domain.Source
@@ -28,6 +30,7 @@ type ValueExample struct {
 	Reason         string
 }
 type valueTrial struct {
+	series *valueAccumulator
 	report ValuePreview
 	timer  *time.Timer
 }
@@ -38,15 +41,30 @@ type valueShadow struct {
 }
 
 func (e *Engine) StartValuePreview() bool {
+	return e.startValuePreview(false)
+}
+
+func (e *Engine) StartPassiveValuePreview() bool {
+	return e.startValuePreview(true)
+}
+
+func (e *Engine) startValuePreview(passive bool) bool {
 	s := &e.valueShadow
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !e.config.Dev || s.busy || s.trial != nil {
 		return false
 	}
-	t := &valueTrial{report: ValuePreview{Status: "waiting", Expires: time.Now().Add(comparisonRetention)}}
+	retention := comparisonRetention
+	if passive {
+		retention = 24 * time.Hour
+	}
+	t := &valueTrial{report: ValuePreview{Status: "waiting", Expires: time.Now().Add(retention)}}
+	if passive {
+		t.series = newValueAccumulator()
+	}
 	s.trial = t
-	t.timer = time.AfterFunc(comparisonRetention, func() {
+	t.timer = time.AfterFunc(retention, func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.trial == t {
@@ -72,52 +90,61 @@ func (e *Engine) ValuePreview() ValuePreview {
 		return ValuePreview{Status: "off"}
 	}
 	r := s.trial.report
+	if s.trial.series != nil {
+		r.Passive = s.trial.series.snapshot()
+	}
 	r.Examples = slices.Clone(r.Examples)
 	return r
 }
 func (s *valueShadow) waiting(at time.Time) *valueTrial {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if t := s.trial; t != nil && t.report.Status == "waiting" && at.Before(t.report.Expires) {
+	if t := s.trial; t != nil && (t.report.Status == "waiting" || t.series != nil && t.report.Status == "comparing") && at.Before(t.report.Expires) {
 		return t
 	}
 	return nil
 }
 
 type valueSnapshot struct {
-	at        time.Time
-	source    domain.Source
-	rules     domain.ReaderRules
-	limit     int
-	pool      []pv.Candidate
-	baseline  map[string]domain.SelectionDecision
-	protected map[string]bool
+	at       time.Time
+	source   domain.Source
+	rules    domain.ReaderRules
+	limit    int
+	pool     []pv.Candidate
+	baseline map[string]domain.SelectionDecision
 }
 
 func (s *valueShadow) observe(t *valueTrial, source domain.Source, at time.Time, rules domain.ReaderRules, b recommendation.Batch, scored []domain.ScoredAssessment) {
 	start := time.Now()
 	s.mu.Lock()
-	if t == nil || s.trial != t || s.busy || t.report.Status != "waiting" || !start.Before(t.report.Expires) {
+	if t == nil || s.trial != t || !start.Before(t.report.Expires) {
+		s.mu.Unlock()
+		return
+	}
+	if s.busy || t.report.Status != "waiting" {
+		if t.series != nil && s.busy {
+			t.series.counts.Busy++
+		}
 		s.mu.Unlock()
 		return
 	}
 	t.report.Source = source
 	if len(b.Candidates) == 0 && len(scored) == 0 {
-		t.report.Status = "empty"
+		t.finish(ValuePreview{Status: "empty", Source: source, Expires: t.report.Expires})
 		s.mu.Unlock()
 		return
 	}
 	if len(b.Candidates) > 256 || len(b.Candidates) != len(scored) || b.Options.Limit < 1 || b.Options.Limit > 15 {
-		t.report.Status = "incomplete"
+		t.finish(ValuePreview{Status: "incomplete", Source: source, Expires: t.report.Expires})
 		s.mu.Unlock()
 		return
 	}
 	s.busy = true
 	t.report.Status = "comparing"
-	report := t.report
+	report := ValuePreview{Source: source, Expires: t.report.Expires}
 	s.mu.Unlock()
 
-	in := valueSnapshot{at: at, source: source, limit: b.Options.Limit, baseline: map[string]domain.SelectionDecision{}, protected: map[string]bool{}}
+	in := valueSnapshot{at: at, source: source, limit: b.Options.Limit, baseline: map[string]domain.SelectionDecision{}}
 	for _, r := range rules.ForRanking(source, at) {
 		r.Until = nil
 		in.rules.Rules = append(in.rules.Rules, r)
@@ -134,8 +161,7 @@ func (s *valueShadow) observe(t *valueTrial, source domain.Source, at time.Time,
 		c.ContentType = ""
 		c.TopicTags = slices.Clone(c.TopicTags)
 		c.TopicFacets = nil
-		in.protected[k] = b.Options.ProtectedEvidence[k] || c.Materiality >= .85 || c.Urgency >= .85 || c.Novelty >= .90
-		in.pool = append(in.pool, pv.Candidate{CandidateAssessment: c, Source: source, Unavailable: b.Options.ExcludedEvidence[k]})
+		in.pool = append(in.pool, pv.Candidate{CandidateAssessment: c, Source: source, Unavailable: b.Options.ExcludedEvidence[k], MaterialChange: b.Options.ProtectedEvidence[k]})
 	}
 	report.SnapshotUS = time.Since(start).Microseconds()
 	go func() {
@@ -155,7 +181,7 @@ func (s *valueShadow) observe(t *valueTrial, source domain.Source, at time.Time,
 			defer s.mu.Unlock()
 			s.busy = false
 			if s.trial == t {
-				t.report = report
+				t.finish(report)
 			}
 		}()
 		compareValue(in, &report)
@@ -196,6 +222,15 @@ func compareValue(in valueSnapshot, r *ValuePreview) {
 		}
 		if d.Selected {
 			r.New++
+			if d.Reason == domain.SelectionProtected {
+				r.Protected++
+				if c.Urgency >= .85 {
+					r.Urgent++
+					if !selected {
+						r.LostUrgent++
+					}
+				}
+			}
 		}
 		if selected {
 			r.Personal++
@@ -205,7 +240,7 @@ func compareValue(in valueSnapshot, r *ValuePreview) {
 		}
 		if d.Selected && !selected {
 			r.Removed++
-			if in.protected[key] {
+			if d.Reason == domain.SelectionProtected {
 				r.LostProtected++
 			}
 		}

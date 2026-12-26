@@ -59,6 +59,19 @@ test("dev-only preview includes permissions and cannot switch or start capture",
   assert.deepEqual(f.state,initial);
 });
 
+test("passive totals separate urgent and protected losses without starting another trial", async () => {
+  const f = fixture();
+  f.respond({Status:"waiting",Passive:{Pairs:4,Target:30,New:5,Personal:4,Added:0,Removed:1,
+    LostProtected:1,Protected:3,LostUrgent:1,Urgent:2,Empty:1,Incomplete:0,Timeout:0,Busy:0}});
+  await f.open();
+  assert.match(f.read(),/4 of 30/);
+  assert.match(f.read(),/Urgent missed 1 of 2/);
+  assert.match(f.read(),/value-warning/);
+  assert.equal(f.start.disabled,true);
+  await f.clear.onclick();
+  assert.deepEqual(f.calls.map(c=>c.method),["GET","DELETE"]);
+});
+
 test("incomplete or failed comparison cannot imply permission or a winner",async()=>{
   const f=fixture();
   f.respond({Status:"incomplete"});

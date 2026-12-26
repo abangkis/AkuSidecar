@@ -18,6 +18,22 @@ function renderReport(root, report) {
     parent.append(node);
     return node;
   };
+  if (report.Passive) {
+    const s = report.Passive;
+    const until = new Date(report.Expires).toLocaleString();
+    add("strong", "Passive comparison · " + s.Pairs + " of " + s.Target + " source evaluations");
+    add("p", (report.Status === "finished" ? "Collection finished." : "Observing regular New evaluations only.") +
+      " Anonymous totals expire " + until + " or on restart. Refresh to check progress.");
+    add("p", "New selected " + s.New + " · Personal Value would select " + s.Personal +
+      " · " + s.Added + " added · " + s.Removed + " removed");
+    const warning = add("p", "Protected missed " + s.LostProtected + " of " + s.Protected +
+      " · Urgent missed " + s.LostUrgent + " of " + s.Urgent);
+    if (s.LostProtected) warning.className = "value-warning";
+    if (!s.Protected) add("p", "No protected selections observed yet.");
+    add("p", "Skipped evaluations · Empty " + s.Empty + " · Incomplete " + s.Incomplete +
+      " · Timed out " + s.Timeout + " · Busy " + s.Busy);
+    return;
+  }
   if (report.Status !== "ready") {
     add("p", statusText[report.Status] || "Comparison unavailable.");
     return;
@@ -81,7 +97,7 @@ export function bindValuePreview({ $, state, api }) {
       timer = setTimeout(() => {
         reset();
         output.textContent = "Preview expired. Refresh to check availability.";
-      }, Math.max(0, Math.min(900000, Date.parse(report.Expires) - Date.now())));
+      }, Math.max(0, Math.min(report.Passive ? 86400000 : 900000, Date.parse(report.Expires) - Date.now())));
     }
   }
   async function request(method) {

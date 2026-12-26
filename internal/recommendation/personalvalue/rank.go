@@ -17,6 +17,7 @@ type Decision struct {
 	Trace
 	Base, Score    float64
 	Eligible, Goal bool
+	Protected      bool
 }
 
 func aspects(c Candidate) []Aspect {
@@ -54,7 +55,13 @@ func (policy Policy) Evaluate(pool []Candidate, now time.Time) []Decision {
 		}
 		d.Base = c.base()
 		d.Eligible = true
+		d.Protected = c.protected()
 		d.Reason = "quality passed"
+		if d.Protected {
+			d.Reason = "protected"
+			d.Score = d.Base
+			continue
+		}
 		rule, lock := instructions(policy.Rules, c.Source, c.TopicTags, now)
 		d.Score = d.Base + rule
 		if lock {

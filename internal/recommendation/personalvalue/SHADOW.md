@@ -11,6 +11,15 @@ Other sources and subsequent batches are outside that sample. Current is not
 a substitute. A source without an evaluation produces no pair. Empty, incomplete,
 expired and timed out attempts supply no comparison evidence.
 
+Separate development consent `compare-30-new-evaluations-24h` on the preview
+endpoint observes regular New runs across batches. Stop after 30 paired source
+evaluations with at least one non-excluded candidate or after 24 hours.
+Counts expire 24 hours from consent, on restart, reset or explicit clear.
+No candidate examples are retained in this mode. Protected and urgent totals
+count New selections. Urgent is the subset with urgency at least 0.85.
+Empty or fully excluded inputs, incomplete pairs, timeouts and busy skips do
+not count toward the target. An unevaluated source creates no observation.
+
 Use the organic assessment array supplied to New, including rejected candidates,
 the same prior-delivery exclusions, source limit, rule scope and clock. Match by
 evidence key, never by order. Reuse the committed New decisions, including
@@ -45,9 +54,10 @@ as success. Shadow does not collect ratings, expose posts for review, or persist
 cross-run history. Utility, actual missed value, total cost and reading latency
 require separate evidence. Keep New active if evidence is insufficient.
 
-## Known counterexample
+## Urgent selection regression
 
-TestValuePreviewProtectionGap gives a candidate urgency 0.95 and evidence 0.50
-with no other value features. New protects it. The Personal Value quality floor
-rejects it. Review the quality exception and capacity tradeoff before G3.
-This synthetic test does not estimate the frequency of losses in real use.
+TestValuePreviewUrgencyProtected uses urgency 0.95 and evidence 0.50 with
+no other value features. Both policies now protect it despite the ordinary
+score floor. Prior delivery, explicit blocks, Ads, expiry and the evidence
+floor still apply. When protected supply exceeds capacity, selection can
+differ. Count those losses and review them before G3.

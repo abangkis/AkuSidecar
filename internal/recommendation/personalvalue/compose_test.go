@@ -18,6 +18,12 @@ func TestBalance(t *testing.T) {
 	p := Policy{}
 	lane := map[string]string{"space": "wide"}
 	page := p.Compose(pool, recent, lane, 4, 1, now)
+	if len(page.Picks) != 1 || page.Picks[0].Item != "ai" {
+		t.Fatal("material update displaced", page)
+	}
+	// Below the protection threshold the exploration slot is available again.
+	pool[0].Materiality = .84
+	page = p.Compose(pool, recent, lane, 4, 1, now)
 	if len(page.Picks) != 1 || page.Picks[0].Item != "space" {
 		t.Fatal(page)
 	}

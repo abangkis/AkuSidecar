@@ -12,6 +12,15 @@ type Page struct {
 	DiscoveryShortfall bool
 }
 
+// Keep protection separate from the score so an exploration bonus or a
+// pile of learned negatives cannot displace a protected item at capacity.
+func prefer(first, protected, incumbent bool, score, best float64) bool {
+	if first || protected != incumbent {
+		return first || protected
+	}
+	return score > best
+}
+
 // Compose consumes a bounded window of recent admissions supplied by the host.
 // Explore only when eligible alternatives exist. Charge each pick to one lane.
 func (p Policy) Compose(pool []Candidate, recent []Slot, discovery map[string]string, limit, capacity int, at time.Time) Page {
@@ -46,13 +55,13 @@ func (p Policy) Compose(pool []Candidate, recent []Slot, discovery map[string]st
 				topic = domain.TopicKey(c.TopicTags[0])
 			}
 			v := d.Score + .08*(target[lane]-float64(counts[lane])/float64(n)) - .06*float64(min(3, topics[topic]))
-			if lane == "adjacent" || lane == "wide" {
+			if !d.Protected && (lane == "adjacent" || lane == "wide") {
 				found = true
 				if due {
 					v += 2
 				}
 			}
-			if v > score {
+			if prefer(best < 0, d.Protected, best >= 0 && result.Decisions[best].Protected, v, score) {
 				best, score = i, v
 				pick = Slot{d.Item, topic, lane}
 			}
