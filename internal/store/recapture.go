@@ -820,9 +820,9 @@ func writeMediaRecaptureFailure(ctx context.Context, tx *sql.Tx, id string, fail
 	return err
 }
 
-// LinkedInSidebarTarget resolves a failed recapture without creating or claiming a job.
-func (s *Store) LinkedInSidebarTarget(ctx context.Context, id string) (string, error) {
-	unavailable := errors.New("LinkedIn sidebar observation unavailable")
+// LinkedInDetailProbeTarget resolves a failed recapture without creating or claiming a job.
+func (s *Store) LinkedInDetailProbeTarget(ctx context.Context, id string) (string, error) {
+	unavailable := errors.New("LinkedIn detail observation unavailable")
 	settings, err := s.GetSettings(ctx)
 	if err != nil || !slices.Contains(settings.ActiveSources, domain.SourceLinkedIn) {
 		return "", unavailable

@@ -761,6 +761,10 @@ func splitCaptureOwnedRoute(r *http.Request) bool {
 	p := strings.TrimSuffix(r.URL.Path, "/")
 	return strings.HasPrefix(p, "/api/bridge/commands/") || strings.HasPrefix(p, "/api/bridge/media-recaptures/") || p == "/api/bridge/capture-surfaces/events" || strings.HasPrefix(p, "/api/bridge/split-capture/") || (strings.HasPrefix(p, "/api/operations/bridge/actions/") && strings.HasSuffix(p, "/accept"))
 }
+func linkedInDetailProbe(kind string) bool {
+	return kind == "probe_linkedin_sidebar" || kind == "probe_linkedin_identity"
+}
+
 func validateSplitAction(a splitCaptureAction) error {
 	switch a.Type {
 	case "ping", "probe_source_sessions", "revoke_source_access", "configure_background":
@@ -793,9 +797,9 @@ func validateSplitAction(a splitCaptureAction) error {
 		if !splitID(a.LeaseID) || (a.Source != "" && !splitSource(a.Source)) {
 			return errors.New("invalid capture lease")
 		}
-	case "probe_linkedin_sidebar":
+	case "probe_linkedin_sidebar", "probe_linkedin_identity":
 		if a.Source != "linkedin" || !splitID(a.RecaptureID) || a.URL != "" {
-			return errors.New("invalid LinkedIn sidebar observation")
+			return errors.New("invalid LinkedIn detail observation")
 		}
 	case "media_recapture":
 		if !splitID(a.RecaptureID) {
@@ -1155,15 +1159,15 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 			}
 		}
 		runtimeStatus := s.engine.CollectionRuntime()
-		if a.Type == "probe_linkedin_sidebar" {
+		if linkedInDetailProbe(a.Type) {
 			if s.config.Deployment.Mode != "development" || runtimeStatus.NativeReaderOnly || runtimeStatus.Pending ||
 				runtimeStatus.State != captureruntime.Ready || runtimeStatus.Effective != "browser" ||
 				runtimeStatus.ActiveLeases != 0 || runtimeStatus.CollectionBorrowSource != "" {
-				return apiError{Status: 409, Code: "sidebar_probe_unavailable", Message: "An idle development Browser is required."}
+				return apiError{Status: 409, Code: "detail_probe_unavailable", Message: "An idle development Browser is required."}
 			}
-			target, err := s.store.LinkedInSidebarTarget(r.Context(), a.RecaptureID)
+			target, err := s.store.LinkedInDetailProbeTarget(r.Context(), a.RecaptureID)
 			if err != nil {
-				return apiError{Status: 409, Code: "sidebar_target_unavailable", Message: "LinkedIn sidebar observation unavailable."}
+				return apiError{Status: 409, Code: "detail_target_unavailable", Message: "LinkedIn detail observation unavailable."}
 			}
 			a.URL = target
 		}
@@ -1238,7 +1242,7 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 			return apiError{Status: 409, Code: "x_concurrent_not_ready", Message: "X concurrent reader is not ready: batch-adapter-required"}
 		}
 		manualReader := !ordinaryXAction && a.Type == "open_native_post" && a.Source == "x" && s.engine.XConcurrentConfigured()
-		if !manualReader && (a.Type == "probe_linkedin_sidebar" || a.Type == "open_source" || a.Type == "open_native_post" || a.Type == "revoke_source_access") {
+		if !manualReader && (linkedInDetailProbe(a.Type) || a.Type == "open_source" || a.Type == "open_native_post" || a.Type == "revoke_source_access") {
 			borrow := s.engine.BorrowInteractiveCapture
 			if a.Type == "open_native_post" {
 				borrow = s.engine.BorrowNativeReader
