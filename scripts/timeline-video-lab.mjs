@@ -1,0 +1,204 @@
+// Opt-in, local-only Timeline player exercise. Generate test patterns, never fetch provider content.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { createServer } from "node:http";
+import { basename, dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { launchFixtureChrome } from "./auth-session-fixture/chrome.mjs";
+
+const root = fileURLToPath(new URL("../build/", import.meta.url));
+const web = new URL("../internal/httpapi/web/", import.meta.url);
+const x = "https://video.twimg.com/ext_tw_video/12345/pu/";
+const sources = [
+  ["x", "primary", x + "vid/fixture.mp4"],
+  ["x", "quote", x + "pl/master.m3u8"],
+  ["instagram", "primary", "https://s.cdninstagram.com/fixture.mp4"],
+  ["linkedin", "primary", "https://dms.licdn.com/playlist/abc/mp4-720p/fixture.mp4"],
+];
+const checkOptions = { windowsHide: true, encoding: "utf8", timeout: 15000 };
+function windows(command, extra = {}) {
+  return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", "$ErrorActionPreference='Stop';" + command],
+    { ...checkOptions, env: { ...process.env, ...extra } }).trim();
+}
+
+function makeClips(ffmpeg, cwd) {
+  function run(...args) {
+    execFileSync(ffmpeg, ["-nostdin", "-v", "error", ...args], { ...checkOptions, cwd });
+  }
+  run("-f", "lavfi", "-i", "testsrc2=size=160x96:rate=15", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+    "-t", "1.6", "-c:v", "libx264", "-profile:v", "baseline", "-pix_fmt", "yuv420p", "-g", "15", "-c:a", "aac",
+    "-movflags", "+faststart", "fixture.mp4");
+  run("-i", "fixture.mp4", "-c", "copy", "-f", "hls", "-hls_time", "1", "-hls_segment_type", "fmp4",
+    "-hls_playlist_type", "vod", "level.m3u8");
+}
+
+async function serve(req, res) {
+  if (req.url === "/") return res.end('<!doctype html><meta charset="utf-8"><title>Timeline video lab</title><main></main>');
+  if (!/^\/(?:[a-z0-9-]+\.js|vendor\/hls\.mjs)$/.test(req.url)) return res.writeHead(404).end();
+  try {
+    res.setHeader("Content-Type", "text/javascript");
+    if (req.url === "/lab-policy.js") {
+      const app = await readFile(new URL("app.js", web), "utf8");
+      const section = app.slice(app.indexOf("function safeMediaUrl("), app.indexOf("async function api("));
+      assert.match(section, /function safePlaybackUrl\(/);
+      return res.end(section + "\nexport { safeMediaUrl, safePlaybackUrl };");
+    }
+    res.end(await readFile(new URL(req.url.slice(1), web)));
+  } catch { res.writeHead(404).end(); }
+}
+
+async function runCase(source, role, url, mode) {
+  const { createTimelineMedia } = await import("/timeline-media.js");
+  const { safeMediaUrl, safePlaybackUrl } = await import("/lab-policy.js");
+  const posterUrl = source === "x" ? "https://pbs.twimg.com/ext_tw_video_thumb/12345/img/test.jpg" : "https://img.invalid/poster.jpg";
+  const videoIdentity = { version: 1, recoveryVersion: 1, generation: 1, role, strength: source === "linkedin" ? "single" : "native",
+    assetRef: source + role, candidateRef: "first" };
+  const media = [{ kind: "video", posterUrl, url: posterUrl, playbackMode: "inline", playbackUrl: url, videoIdentity }];
+  if (mode === "missing") delete media[0].playbackUrl;
+  if (mode === "conflict") media[0].videoConflict = true;
+  const entry = { id: "lab", evidence: role === "quote" ? { quotedPost: { media } } : { media } };
+  const notices = [];
+  const renderer = createTimelineMedia({ safeMediaUrl, safePlaybackUrl, sourceLabel: s => s, recordUIActivity() {},
+    configureNativePostLink() {}, showNotice: text => notices.push(text), state: { timelineItems: [entry] } });
+  const panel = document.querySelector("main");
+  const card = renderer.buildMedia(media, source, "video", "https://example.invalid/post", entry, role);
+  panel.replaceChildren(card);
+  const play = panel.querySelector("button.is-video-poster");
+  const result = { source, role, mode, play: !!play, notices };
+  if (!play) return { ...result, fallback: !!panel.querySelector("a.is-video-poster") };
+  const start = performance.now();
+  // Mute this synthetic element at insertion. The audio decoder still processes the test tone.
+  const observer = new MutationObserver(() => {
+    const v = panel.querySelector("video");
+    if (v) v.muted = true;
+  });
+  observer.observe(panel, { subtree: true, childList: true });
+  try {
+    play.click();
+    const v = panel.querySelector("video");
+    if (!v) return result;
+    v.muted = true;
+    let paused = false;
+    const frame = (_, data) => {
+      result.firstFrameMs ??= Math.round(performance.now() - start);
+      result.lastFrameTime = data.mediaTime;
+      if (!v.ended && v.isConnected) v.requestVideoFrameCallback(frame);
+    };
+    v.requestVideoFrameCallback(frame);
+    while (!v.ended && !v.error && v.isConnected && performance.now() - start < 9000) {
+      if (!paused && v.currentTime > 0.35) {
+        v.pause();
+        const position = v.currentTime;
+        await new Promise(r => setTimeout(r, 80));
+        paused = v.paused && Math.abs(v.currentTime - position) < 0.05;
+        await v.play();
+      }
+      await new Promise(r => setTimeout(r, 40));
+    }
+    return { ...result, paused, ended: v.ended, time: v.currentTime, frames: v.getVideoPlaybackQuality().totalVideoFrames,
+      audioDecoded: v.webkitAudioDecodedByteCount > 0, error: v.error?.code ?? null };
+  } finally {
+    observer.disconnect();
+    renderer.stopObservingInlineVideoVisibilityWithin(panel);
+    panel.replaceChildren();
+  }
+}
+
+async function exercise(browser, origin, dir) {
+  const { browserContextId } = await browser.send("Target.createBrowserContext");
+  const page = await browser.page(origin, browserContextId);
+  await browser.send("Target.activateTarget", { targetId: page.targetId });
+  const { sessionId } = await browser.send("Target.attachToTarget", { targetId: page.targetId, flatten: true });
+  const send = (name, params) => browser.sendSession(sessionId, name, params);
+  const assets = new Map();
+  const mp4 = await readFile(join(dir, "fixture.mp4"));
+  for (const [, , url] of sources) if (url.endsWith(".mp4")) assets.set(url, mp4);
+  assets.set(x + "pl/master.m3u8", Buffer.from("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=160x96\nlevel.m3u8\n"));
+  for (const name of ["init.mp4", "level.m3u8", "level0.m4s", "level1.m4s"]) {
+    assets.set(x + "pl/" + name, await readFile(join(dir, name)));
+  }
+  const errors = [];
+  let requests = 0;
+  async function fulfill({ requestId, request }) {
+    const bytes = assets.get(request.url);
+    if (!bytes) return send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+    requests++;
+    const type = request.url.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4";
+    return send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [
+      { name: "Access-Control-Allow-Origin", value: "*" }, { name: "Content-Type", value: type },
+      { name: "Content-Length", value: String(bytes.length) },
+    ], body: bytes.toString("base64") });
+  }
+  browser.subscribeProtocol(event => {
+    if (event.method === "Fetch.requestPaused" && event.sessionId === sessionId) {
+      fulfill(event.params).catch(e => errors.push(e.message));
+    }
+  });
+  await send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
+  for (const args of [...sources.map(s => [...s, "play"]), [...sources[0], "conflict"], [...sources[2], "missing"]]) {
+    const before = requests;
+    const expression = "void (" + runCase + ")(..." + JSON.stringify(args) +
+      ").then(r => window.lab = r, e => window.lab = { failure: String(e), stack: e.stack })";
+    await send("Runtime.evaluate", { expression: "window.lab=null;" + expression, userGesture: true });
+    let r;
+    for (let n = 0; n < 120 && !r; n++) { await delay(100); r = await page.evaluate("window.lab"); }
+    console.log(JSON.stringify({ ...r, requests: requests - before }));
+    assert.ok(r && !r.failure);
+    if (r.mode === "play") {
+      assert.ok(r.play && r.firstFrameMs >= 0 && r.lastFrameTime > 1 && r.ended && r.paused && r.frames > 10 && !r.error);
+      assert.ok(r.audioDecoded);
+    } else {
+      assert.ok(!r.play && r.fallback);
+      assert.equal(requests, before);
+    }
+  }
+  assert.deepEqual(errors, []);
+}
+
+async function main() {
+  if (process.platform !== "win32") throw new Error("This runner verifies Google Chrome and profile ownership on Windows.");
+  const executable = await realpath(process.env.AKU_VIDEO_CHROME);
+  const ffmpeg = await realpath(process.env.AKU_VIDEO_FFMPEG);
+  assert.equal(basename(executable).toLowerCase(), "chrome.exe");
+  assert.equal(windows("(Get-Item -LiteralPath $env:LAB_CHROME).VersionInfo.ProductName", { LAB_CHROME: executable }), "Google Chrome");
+  await mkdir(root, { recursive: true });
+  const parent = await realpath(root);
+  const dir = await realpath(await mkdtemp(join(parent, "video-lab-")));
+  assert.equal(dirname(dir), parent);
+  const server = createServer(serve);
+  let browser, timer;
+  const ids = new Set();
+  try {
+    makeClips(ffmpeg, dir);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    browser = await launchFixtureChrome(executable, dir, "collector");
+    ids.add(browser.pid);
+    console.log(JSON.stringify({ pid: browser.pid, profile: browser.profile, product: browser.product }));
+    assert.match(browser.product, /^Chrome\//);
+    await Promise.race([exercise(browser, "http://127.0.0.1:" + server.address().port, dir),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("video_lab_timeout")), 90000); })]);
+  } finally {
+    clearTimeout(timer);
+    server.close();
+    server.closeAllConnections();
+    if (browser) {
+      const processes = await browser.send("SystemInfo.getProcessInfo").catch(() => null);
+      for (const proc of processes?.processInfo ?? []) ids.add(proc.id);
+      await browser.close();
+      assert.ok(browser.isExited());
+    }
+    const active = windows("$ids=$env:LAB_IDS -split ','; Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { ($ids -contains [string]$_.ProcessId) -or ($_.CommandLine -and $_.CommandLine.Contains($env:LAB_PROFILE)) } | Select-Object -ExpandProperty ProcessId",
+      { LAB_IDS: [...ids].join(","), LAB_PROFILE: join(dir, "collector") });
+    assert.equal(active, "", "Chrome still running, retained " + dir);
+    assert.equal(await realpath(dir), dir);
+    assert.ok(dirname(dir) === parent && basename(dir).startsWith("video-lab-"));
+    await rm(dir, { recursive: true, maxRetries: 3 });
+    console.log("Verified exit and removed isolated fixture directory", ids.size, "tracked processes");
+  }
+}
+
+await main();
