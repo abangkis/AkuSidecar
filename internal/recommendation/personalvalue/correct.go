@@ -26,8 +26,11 @@ func aspectOf(e Event) Aspect {
 	return k
 }
 func (p Profile) visible(e Event, now time.Time) bool {
+	// Refining a judgment must not bypass controls on the original post.
+	k := aspectOf(e)
+	item := Aspect{"item:" + e.Item, e.Source}
 	for _, c := range p.Corrections {
-		if aspectOf(e) != c.Aspect || now.Before(c.At) {
+		if now.Before(c.At) || (k != c.Aspect && !(e.Kind == "feedback" && item == c.Aspect)) {
 			continue
 		}
 		switch c.Action {

@@ -27,6 +27,9 @@ func trialFixture(t *testing.T, path string) (*Server, *sql.DB) {
 	pool := []pv.Candidate{}
 	for _, id := range []string{"post", "related", "other", "foreign"} {
 		c := pv.Candidate{Source: "x", CandidateAssessment: domain.CandidateAssessment{EvidenceKey: id, TopicTags: []string{"tools"}, TopicFacets: []string{"promotional"}, EvidenceStrength: .8, Materiality: .65, Novelty: .6}}
+		if id == "post" {
+			c.TopicFacets = nil
+		}
 		if id == "other" {
 			c.TopicTags = nil
 			c.TopicFacets = nil
@@ -155,6 +158,24 @@ func TestValueTrialReopen(t *testing.T) {
 	call(record, 400)
 	if !call("", 200)[2].Selected {
 		t.Fatal("late retry resurrected feedback")
+	}
+	const negative = `{"action":"record","id":"B","item":"post","value":"not-useful"}`
+	const refine = `{"action":"refine","id":"B","item":"post","value":"not-useful","reason":"Too promotional","note":"private"}`
+	call(negative, 200)
+	call(refine, 200)
+	call(refine, 200)
+	call(negative, 200)
+	rows = call("", 200)
+	if !rows[0].DirectFeedback || rows[0].RelatedFeedback || rows[0].Score >= rows[0].Before ||
+		rows[1].DirectFeedback || !rows[1].RelatedFeedback || rows[1].Score != rows[0].Score ||
+		rows[3].RelatedFeedback || rows[3].Score != rows[3].Before {
+		t.Fatal(rows)
+	}
+	call(`{"action":"undo","id":"B","item":"post"}`, 200)
+	for _, row := range call("", 200) {
+		if row.DirectFeedback || row.RelatedFeedback || len(row.Factors) != 0 || row.Score != row.Before {
+			t.Fatal(row)
+		}
 	}
 }
 

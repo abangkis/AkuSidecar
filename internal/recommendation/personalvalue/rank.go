@@ -107,6 +107,19 @@ func (policy Policy) Evaluate(pool []Candidate, now time.Time) []Decision {
 			}
 		}
 		sum := 0.
+		// A reason refines one judgment. If the assessment lacks its facet,
+		// apply only this item's event, never the aggregate from other posts.
+		// With a matching facet the ordinary factor already includes it.
+		if judgment.Dimension == promotionalDimension && judgment.Value == "not-useful" {
+			k := aspectOf(judgment)
+			if !slices.Contains(keys, k) {
+				f := policy.Profile.learn([]Event{judgment}, now)[k]
+				if f.State != "dormant" {
+					d.Factors[k] = f
+					sum += math.Tanh(f.Score)
+				}
+			}
+		}
 		for _, k := range keys {
 			if _, used := d.Factors[k]; used {
 				continue

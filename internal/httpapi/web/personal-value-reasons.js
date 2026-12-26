@@ -17,5 +17,6 @@ export function reasons(document) {
       container.append(button);
     }
     container.append(note);
+    return note;
   };
 }

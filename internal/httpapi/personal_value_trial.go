@@ -127,17 +127,18 @@ func (s *Server) personalValueTrial(w http.ResponseWriter, r *http.Request) erro
 }
 
 type trialResult struct {
-	Title              string
-	Source             domain.Source
-	Topics             []string
-	Before             float64
-	WasSelected        bool
-	NoveltyOverridden  bool
-	LastID, Value      string
-	Item, Reason       string
-	Base, Score        float64
-	Eligible, Selected bool
-	Factors            []string
+	Title                           string
+	Source                          domain.Source
+	Topics                          []string
+	Before                          float64
+	WasSelected                     bool
+	NoveltyOverridden               bool
+	DirectFeedback, RelatedFeedback bool
+	LastID, Value                   string
+	Item, Reason                    string
+	Base, Score                     float64
+	Eligible, Selected              bool
+	Factors                         []string
 }
 
 func (v *valueTrial) preview(w http.ResponseWriter, r *http.Request) error {
@@ -205,6 +206,13 @@ func (v *valueTrial) preview(w http.ResponseWriter, r *http.Request) error {
 			}
 		}
 		for k, f := range p.Explain(d.Trace, pv.Access{}, at).Factors {
+			for _, id := range slices.Concat(f.Support, f.Oppose) {
+				if id == x.LastID {
+					x.DirectFeedback = true
+				} else {
+					x.RelatedFeedback = true
+				}
+			}
 			label := k.Dimension
 			if f.State == "lock" || f.State == "correct" {
 				label = f.State + ": " + label

@@ -27,9 +27,20 @@ for (const index of [0, 1, 2]) {
   note.value = "private";
   await details.children.find(node => node.textContent === "Save note").onclick();
   assert.equal(rows[1].Score, related.Base);
+  details.children.find(node => "value" in node).value = "updated private note";
   await details.children.find(node => node.textContent ===
     (index === 2 ? "Too promotional" : "Apply to tools on this platform")).onclick();
   assert.equal(Math.sign(rows[1].Score - related.Base), index === 2 ? -1 : 1);
+  assert.equal(details.children.find(node => "value" in node).value, "updated private note");
+  assert.doesNotMatch(JSON.stringify(rows), /private/);
+  assert.equal(Math.sign(rows[0].Score - post.Base), index === 2 ? -1 : 1);
+  const cards = rows.map(row => ({ item: row.Item, container: document.createElement(), output: document.createElement() }));
+  await mountTrial({ document, api, cards, snapshot: rows });
+  assert.match(cards[0].output.textContent, /Your feedback on this post/);
+  assert.doesNotMatch(cards[0].output.textContent, /Feedback from other posts/);
+  assert.match(cards[1].output.textContent, /Feedback from other posts/);
+  if (index === 2) assert.match(cards[0].output.textContent, /Too promotional/);
+  assert.doesNotMatch(cards[3].output.textContent, /feedback/i);
   assert.equal(rows[3].Score, rows[3].Base);
   assert.equal(rows[1].Eligible, true);
   await undo.onclick();

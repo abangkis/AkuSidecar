@@ -10,6 +10,8 @@ import (
 
 type Feedback struct{ Action, ID, Item, Value, Reason, Note, Topic string }
 
+const promotionalDimension = "quality:promotional"
+
 // ApplyFeedback receives item identity and time from the local host.
 // Free text is private and never becomes a standing instruction.
 func (p *Profile) ApplyFeedback(f Feedback, c Candidate, a Access, at time.Time) error {
@@ -56,7 +58,7 @@ func (p *Profile) ApplyFeedback(f Feedback, c Candidate, a Access, at time.Time)
 		old.Note = strings.TrimSpace(f.Note)
 		old.Reason = f.Reason
 		if old.Value == "not-useful" && old.Reason == "Too promotional" {
-			old.Dimension = "quality:promotional"
+			old.Dimension = promotionalDimension
 		}
 		// Only an explicit topic choice may extend a positive judgment to other items.
 		if f.Topic != "" {

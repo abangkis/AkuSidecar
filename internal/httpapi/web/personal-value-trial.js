@@ -12,14 +12,14 @@ export function trialFeedback({ document, item, topics = [], api, manage, render
       render(results);
     },
     refine(container, event, submit) {
-      refine(container, event, submit);
+      const note = refine(container, event, submit);
       if (event.value === "not-useful") return;
       for (const topic of new Set(topics.filter(t => t.trim()))) {
         const button = document.createElement("button");
         button.type = "button";
         button.textContent = "Apply to " + topic + " on this platform";
         button.setAttribute("aria-pressed", String(event.topic === topic));
-        button.onclick = () => submit({ ...event, action: "refine", topic });
+        button.onclick = () => submit({ ...event, action: "refine", topic, note: note.value.trim() });
         container.append(button);
       }
     }
@@ -37,8 +37,13 @@ export async function mountTrial({ document, api, cards, manage, snapshot, repor
         output.textContent = "Preview unavailable.";
         continue;
       }
-      const factors = (row.Factors || []).map(key =>
-        key.startsWith("item:") ? "This post only" : key.replace(":", " · "));
+      const factors = (row.Factors || []).map(key => {
+        if (key.startsWith("item:")) return "This post only";
+        if (key === "quality:promotional") return "Too promotional";
+        return key.replace(":", " · ");
+      });
+      if (row.DirectFeedback && !factors.includes("This post only")) factors.unshift("Your feedback on this post");
+      if (row.RelatedFeedback) factors.push("Feedback from other posts");
       if (row.NoveltyOverridden) factors.unshift("Your feedback removed the novelty boost");
       output.textContent = [
         row.Selected ? "Would select" : "Would skip", row.Reason,
