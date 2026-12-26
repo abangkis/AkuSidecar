@@ -273,7 +273,10 @@ export function createTimelineMedia({
       alt: value.alt,
       source,
       nativePostUrl,
-      stale, playInline: canPlayInline ? () => activateInlineVideo(shell, details) : null,
+      stale: stale && canPlayInline, playInline: canPlayInline ? () => activateInlineVideo(shell, details) : null,
+      unavailable: !canPlayInline && !phase
+        ? value.rejected?.includes("ownership_conflict") ? "Video unverified" : "Video link unavailable"
+        : "",
     });
     shell.append(control);
     if (target && entry?.id && !entry.id.startsWith("ad:") && nativePostUrl && buildMediaRecaptureButton) {
@@ -291,8 +294,9 @@ export function createTimelineMedia({
     return shell;
   }
 
-  function buildVideoPosterControl({ posterUrl, alt, source, nativePostUrl, width, height, stale = false, playInline = null }) {
+  function buildVideoPosterControl({ posterUrl, alt, source, nativePostUrl, width, height, stale = false, playInline = null, unavailable = "" }) {
     const canPlayInline = typeof playInline === "function";
+    const reason = ["x", "instagram", "linkedin"].includes(source) && !canPlayInline ? unavailable : "";
     const control = document.createElement(canPlayInline || !nativePostUrl ? "button" : "a");
     if (control.tagName === "BUTTON") control.type = "button";
     control.className = "source-layout-media-item is-video-poster";
@@ -307,12 +311,13 @@ export function createTimelineMedia({
     const cue = document.createElement("span");
     cue.className = "source-layout-video-cue";
     cue.setAttribute("aria-hidden", "true");
-    cue.textContent = "▶";
+    cue.textContent = reason && nativePostUrl ? "↗" : "▶";
     control.append(cue);
     if (!canPlayInline || stale) {
       const label = document.createElement("span");
       label.className = "source-layout-video-label";
-      label.textContent = stale ? "Refresh and play" : nativePostUrl ? (source === "instagram" ? "Open native post" : "Play on native post") : "Video preview";
+      if (reason) label.textContent = nativePostUrl ? reason + " · Open post" : reason;
+      else label.textContent = stale ? "Refresh and play" : nativePostUrl ? (source === "instagram" ? "Open native post" : "Play on native post") : "Video preview";
       control.append(label);
     }
 
@@ -322,7 +327,7 @@ export function createTimelineMedia({
     } else if (nativePostUrl) {
       control.addEventListener("click", () => { playSequence++; });
       configureNativePostLink(control, nativePostUrl, source);
-      control.setAttribute("aria-label", `Open ${sourceLabel(source)} native post to play video`);
+      control.setAttribute("aria-label", (reason ? reason + ". " : "") + `Open ${sourceLabel(source)} native post to play video`);
     } else {
       control.disabled = true;
       control.setAttribute("aria-label", `${sourceLabel(source)} video preview; native post unavailable`);
@@ -412,6 +417,7 @@ export function createTimelineMedia({
         alt,
         source,
         nativePostUrl,
+        unavailable: "Playback failed",
       }));
       if (alternative && !automatic && !fallbackAttempt &&
           alternative.target?.assetRef === target?.assetRef && alternative.target?.generation === target?.generation &&

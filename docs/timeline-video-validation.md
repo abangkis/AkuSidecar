@@ -70,3 +70,23 @@ A supported host alone did not establish which video belonged to a player. The a
 Projection and both recovery paths treat a conflicting CDN key as a veto. The key does not prove a durable native video ID. Recovery is still limited to one video with the same post identity and permalink. Ambiguous, contradictory or recycled evidence cannot replace it. The original text and poster remain visible.
 
 The positive worker fixture had an unrelated synthetic MP4 key beside a persisted cover. The test now uses a matching synthetic rendition and rejects the mismatched case separately. 303 selected JavaScript tests passed, including two visible players in both orders, reposts, delayed results, poster-only and changing owners. Targeted Go tests rejected an inconsistent stored pair and a changed asset on the same post. The reopened contract clip reached frame 24 with pause, resume and decoded audio in isolated Chrome. Signed-in feed and speaker output remain separate checks.
+
+## 06. v209 verification and delivery boundary
+
+The development candidate pairs AkuBridge 0.9.82 (Chrome 0.9.82.0, source-adapters-v209) with AkuSidecar 0.9.0. The release manifest and installer are unchanged.
+
+The registered Browser DOM extractor was rerun on the same four known videos per source. Each set comprises a direct MP4, a blob without an alternative, an unsupported current URL with a matching MP4 child and a player without a poster.
+
+| Source | Detected / known | Correct MP4 / known, baseline → candidate | Foreign / known | Reopened primary / selected alternate | Play / reopened | Moving frames / Play | Ended / Play |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| X | 3/4 | 1/4 → 2/4 | 0/4 | 1/1 | 1/1 | 1/1 | 1/1 |
+| Instagram | 3/4 | 1/4 → 2/4 | 0/4 | 1/1 | 1/1 | 1/1 | 1/1 |
+| LinkedIn | 3/4 | 1/4 → 2/4 | 0/4 | 1/1 | 1/1 | 1/1 | 1/1 |
+
+Only the alternate case from each set enters this final SQLite and rendering sample. The baseline direct case produced the same contract. These clips are 1.6-second generated test patterns with a generated tone. Each test verifies advancing frames, native controls, pause and resume, audio decode while muted and the ended event. Extra passes cover one X HLS quote and one refreshed Instagram child. No raw cross-source or account data is needed to run these tests. The worker has separate adapter parity tests. This table cannot measure live coverage, audible output, or new-post yield.
+
+For each primary, Chrome interception also returns HTTP 403 for the selected clip. The real player and queue dispatch one simulated recovery against the original candidate. The stub returns failure. All three cases preserve the neighbor, non-zero scroll offset and original link, with one media request and no automatic retry loop. X and LinkedIn originally restored the link without explaining the error. The card now displays a reason. A missing link, conflicting evidence and a stale generation make zero requests.
+
+The full local UI suite also reproduced an unrelated pre-existing failure at test/content-context-cues.test.mjs:26 on the clean a87a9d6a baseline. That assertion concerns a Facebook reply label. Facebook is outside this change.
+
+Live evidence must identify the running build and distinguish newly captured posts from historical cards. Do not infer missing denominators from the number of selected cards. A provider link, a poster, an accepted URL, a successful fixture or an unverified audio stream is insufficient for live sign-off.

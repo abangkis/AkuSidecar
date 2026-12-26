@@ -89,7 +89,11 @@ async function runCase(source, role, url, mode, evidence) {
   }
   const play = panel.querySelector("button.is-video-poster");
   const result = { source, role, mode, play: !!play, notices };
-  if (!play) return { ...result, fallback: !!panel.querySelector("a.is-video-poster") };
+  if (!play) {
+    const link = panel.querySelector("a.is-video-poster");
+    const reason = mode === "conflict" ? "Video unverified" : "Video link unavailable";
+    return { ...result, fallback: !!link, explained: link?.textContent.includes(reason) && link.getAttribute("aria-label")?.includes(reason) };
+  }
   const start = performance.now();
   // Mute this synthetic element at insertion. The audio decoder still processes the test tone.
   const observer = new MutationObserver(() => {
@@ -102,8 +106,9 @@ async function runCase(source, role, url, mode, evidence) {
     play.click();
     const v = panel.querySelector("video");
     if (!v) return { ...result, refused: true };
-    if (mode === "carousel" && v.src !== url) throw new Error("wrong Instagram child selected");
+    if (url.endsWith(".mp4") && v.src !== url) throw new Error("unexpected progressive source");
     v.muted = true;
+    if (!v.controls || !v.playsInline) throw new Error("missing native controls");
     let paused = false;
     const frame = (_, data) => {
       result.firstFrameMs ??= Math.round(performance.now() - start);
@@ -134,6 +139,61 @@ async function runCase(source, role, url, mode, evidence) {
   }
 }
 
+async function runFailure(source, evidence, neighbor) {
+  const { createTimelineMedia } = await import("/timeline-media.js");
+  const { createPlaybackRecoveryQueue } = await import("/playback-recovery-queue.js");
+  const { safeMediaUrl, safePlaybackUrl } = await import("/lab-policy.js");
+  const [m] = evidence.media;
+  const expected = m.videoIdentity;
+  const entry = { id: "fixture-" + source, evidence };
+  const adjacent = { id: "fixture-neighbor", evidence: neighbor };
+  const state = { timelineItems: [entry, adjacent], timelineCarouselIndexes: new Map(),
+    bootstrap: { onboarding: { status: "completed" }, bridge: { compatible: true } } };
+  const attempts = [];
+  const queue = createPlaybackRecoveryQueue({
+    isReady: () => true,
+    resolveEntry: request => state.timelineItems.find(item => item.id === request.id),
+    recover: async (item, target, dispatch) => {
+      dispatch();
+      attempts.push([item.id, target?.assetRef, target?.generation, target?.candidateRef]);
+      return false;
+    },
+  });
+  const renderer = createTimelineMedia({ state, safeMediaUrl, safePlaybackUrl, safeSourceUrl: url => url,
+    sourceLabel: s => s, configureNativePostLink: (el, url) => { el.href = url; },
+    getPlaybackRecovery: () => queue, sourceDescriptor: () => ({ playbackRecoveryCapability: "native_post_recapture" }),
+    showNotice() {}, recordUIActivity() {} });
+  const panel = document.querySelector("main");
+  const other = renderer.buildMedia(neighbor.media, source === "x" ? "linkedin" : "x", "video", neighbor.permalink, adjacent);
+  const card = renderer.buildMedia(evidence.media, source, "video", evidence.permalink, entry);
+  panel.style.cssText = "padding:850px 0 1400px";
+  panel.replaceChildren(card, other);
+  const saved = other.outerHTML;
+  scrollTo(0, 760);
+  const position = scrollY;
+  try {
+    card.querySelector("button.is-video-poster").click();
+    const player = card.querySelector("video");
+    const controls = player?.controls && player.playsInline;
+    if (player) player.muted = true;
+    for (let i = 0; i < 60 && !attempts.length; i++) await new Promise(r => setTimeout(r, 50));
+    await queue.drain();
+    await new Promise(r => setTimeout(r, 250));
+    const link = card.querySelector("a.is-video-poster");
+    return { source, mode: "terminal", controls, attempts: attempts.length,
+      sameAsset: JSON.stringify(attempts) === JSON.stringify([[entry.id, expected.assetRef, expected.generation, expected.candidateRef]]),
+      restored: !card.querySelector("video") && !player?.hasAttribute("src") && link?.href === evidence.permalink,
+      explained: Boolean(link?.textContent.includes("Playback failed") || card.textContent.includes("Video refresh failed")),
+      otherUnchanged: other.isConnected && saved === other.outerHTML,
+      positionKept: position > 0 && scrollY === position };
+  } finally {
+    renderer.stopObservingInlineVideoVisibilityWithin(panel);
+    panel.replaceChildren();
+    panel.removeAttribute("style");
+    scrollTo(0, 0);
+  }
+}
+
 async function exercise(browser, origin, dir, cards) {
   const { browserContextId } = await browser.send("Target.createBrowserContext");
   const page = await browser.page(origin, browserContextId);
@@ -152,10 +212,14 @@ async function exercise(browser, origin, dir, cards) {
   }
   const errors = [];
   let requests = 0;
+  const requested = [];
+  let denied;
   async function fulfill({ requestId, request }) {
     const bytes = assets.get(request.url);
     if (!bytes) return send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
     requests++;
+    requested.push(request.url);
+    if (request.url === denied) return send("Fetch.fulfillRequest", { requestId, responseCode: 403, body: "" });
     const type = request.url.endsWith(".m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4";
     return send("Fetch.fulfillRequest", { requestId, responseCode: 200, responseHeaders: [
       { name: "Access-Control-Allow-Origin", value: "*" }, { name: "Content-Type", value: type },
@@ -183,15 +247,37 @@ async function exercise(browser, origin, dir, cards) {
     if (["play", "only", "carousel"].includes(r.mode)) {
       assert.ok(r.play && r.firstFrameMs >= 0 && r.lastFrameTime > 1 && r.ended && r.paused && r.frames > 10 && !r.error);
       assert.ok(r.audioDecoded);
+      const current = requested.slice(before);
+      if (args[2] === hls) {
+        assert.ok(current.includes(hls) && current.every(url => url.startsWith(new URL(".", hls).href)));
+      } else assert.deepEqual(current, [args[2]]);
     } else if (r.mode === "stale") {
       assert.ok(r.refused && r.notices.length);
       assert.equal(requests, before);
     } else if (r.mode === "retire") {
       assert.ok(r.released, "a removed card must release its MP4");
     } else {
-      assert.ok(!r.play && r.fallback);
+      assert.ok(!r.play && r.fallback && r.explained);
       assert.equal(requests, before);
     }
+  }
+  await send("Network.enable", {});
+  await send("Network.setCacheDisabled", { cacheDisabled: true });
+  const failures = [];
+  for (const [i, [source, , url]] of [sources[0], sources[2], sources[3]].entries()) {
+    const evidence = cards[i];
+    denied = url;
+    const before = requests;
+    const expression = "(" + runFailure + ")(..." + JSON.stringify([source, evidence, cards[i === 0 ? 2 : 0]]) + ")";
+    const response = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+    if (response.exceptionDetails) throw new Error(response.exceptionDetails.exception?.description);
+    const result = { ...response.result.value, requests: requests - before };
+    console.log(JSON.stringify(result));
+    failures.push(result);
+  }
+  for (const r of failures) {
+    assert.ok(r.attempts === 1 && r.sameAsset && r.restored && r.explained && r.otherUnchanged && r.positionKept && r.controls);
+    assert.equal(r.requests, 1);
   }
   assert.deepEqual(errors, []);
 }
