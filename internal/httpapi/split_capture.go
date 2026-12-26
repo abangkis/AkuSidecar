@@ -793,6 +793,10 @@ func validateSplitAction(a splitCaptureAction) error {
 		if !splitID(a.LeaseID) || (a.Source != "" && !splitSource(a.Source)) {
 			return errors.New("invalid capture lease")
 		}
+	case "probe_linkedin_sidebar":
+		if a.Source != "linkedin" || !splitID(a.RecaptureID) || a.URL != "" {
+			return errors.New("invalid LinkedIn sidebar observation")
+		}
 	case "media_recapture":
 		if !splitID(a.RecaptureID) {
 			return errors.New("invalid recapture ID")
@@ -1151,6 +1155,18 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 			}
 		}
 		runtimeStatus := s.engine.CollectionRuntime()
+		if a.Type == "probe_linkedin_sidebar" {
+			if s.config.Deployment.Mode != "development" || runtimeStatus.NativeReaderOnly || runtimeStatus.Pending ||
+				runtimeStatus.State != captureruntime.Ready || runtimeStatus.Effective != "browser" ||
+				runtimeStatus.ActiveLeases != 0 || runtimeStatus.CollectionBorrowSource != "" {
+				return apiError{Status: 409, Code: "sidebar_probe_unavailable", Message: "An idle development Browser is required."}
+			}
+			target, err := s.store.LinkedInSidebarTarget(r.Context(), a.RecaptureID)
+			if err != nil {
+				return apiError{Status: 409, Code: "sidebar_target_unavailable", Message: "LinkedIn sidebar observation unavailable."}
+			}
+			a.URL = target
+		}
 		if a.Type == "capture_journal" && (runtimeStatus.NativeReaderOnly || runtimeStatus.Pending ||
 			(runtimeStatus.Available && (runtimeStatus.State != captureruntime.Ready || runtimeStatus.Effective != "browser"))) {
 			return apiError{Status: 409, Code: "browser_handoff_required", Message: "Capture journal maintenance requires the Browser capture owner."}
@@ -1222,7 +1238,7 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 			return apiError{Status: 409, Code: "x_concurrent_not_ready", Message: "X concurrent reader is not ready: batch-adapter-required"}
 		}
 		manualReader := !ordinaryXAction && a.Type == "open_native_post" && a.Source == "x" && s.engine.XConcurrentConfigured()
-		if !manualReader && (a.Type == "open_source" || a.Type == "open_native_post" || a.Type == "revoke_source_access") {
+		if !manualReader && (a.Type == "probe_linkedin_sidebar" || a.Type == "open_source" || a.Type == "open_native_post" || a.Type == "revoke_source_access") {
 			borrow := s.engine.BorrowInteractiveCapture
 			if a.Type == "open_native_post" {
 				borrow = s.engine.BorrowNativeReader

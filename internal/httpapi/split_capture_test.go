@@ -661,3 +661,19 @@ func TestSplitAssetsAreAbsentByDefault(t *testing.T) {
 		t.Fatal("capture capability leaked into UI")
 	}
 }
+
+func TestLinkedInSidebarProbeRequiresExistingReceipt(t *testing.T) {
+	a := splitCaptureAction{Type: "probe_linkedin_sidebar", Source: "linkedin", RecaptureID: "recapture_example"}
+	if err := validateSplitAction(a); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []splitCaptureAction{
+		{Type: a.Type, Source: a.Source},
+		{Type: a.Type, Source: "x", RecaptureID: a.RecaptureID},
+		{Type: a.Type, Source: a.Source, RecaptureID: a.RecaptureID, URL: "https://www.linkedin.com/"},
+	} {
+		if validateSplitAction(invalid) == nil {
+			t.Fatal("accepted unbound observation")
+		}
+	}
+}

@@ -820,6 +820,50 @@ func writeMediaRecaptureFailure(ctx context.Context, tx *sql.Tx, id string, fail
 	return err
 }
 
+// LinkedInSidebarTarget resolves a failed recapture without creating or claiming a job.
+func (s *Store) LinkedInSidebarTarget(ctx context.Context, id string) (string, error) {
+	unavailable := errors.New("LinkedIn sidebar observation unavailable")
+	settings, err := s.GetSettings(ctx)
+	if err != nil || !slices.Contains(settings.ActiveSources, domain.SourceLinkedIn) {
+		return "", unavailable
+	}
+	if active, err := s.HasActiveSession(ctx); err != nil || active {
+		return "", unavailable
+	}
+	if active, err := s.ActiveMediaRecapture(ctx); err != nil || active {
+		return "", unavailable
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return "", unavailable
+	}
+	defer tx.Rollback()
+	job, err := mediaRecaptureByID(ctx, tx, id)
+	if err != nil || job.Source != domain.SourceLinkedIn || job.Status != "failed" || job.EvidenceKey == "" {
+		return "", unavailable
+	}
+	var session sql.NullString
+	var itemRaw string
+	if err := tx.QueryRowContext(ctx, `SELECT session_id,item_json FROM timeline_items WHERE id=? AND source=? AND evidence_key=?`,
+		job.TimelineID, job.Source, job.EvidenceKey).Scan(&session, &itemRaw); err != nil {
+		return "", unavailable
+	}
+	gate, err := s.captureMediaClaimGate(ctx, tx, session.String)
+	if err != nil || gate.paused || gate.protected {
+		return "", unavailable
+	}
+	block, err := timelineEvidenceFrom(ctx, tx, job.TimelineID, job.EvidenceKey)
+	var item domain.ReasonedItem
+	if err != nil || json.Unmarshal([]byte(itemRaw), &item) != nil || item.SourceURL != block.Permalink {
+		return "", unavailable
+	}
+	target, ok := domain.CanonicalSourceURL(job.Source, block.Permalink)
+	if !ok || target != job.TargetURL {
+		return "", unavailable
+	}
+	return target, nil
+}
+
 func (s *Store) MediaRecapture(ctx context.Context, id string) (domain.MediaRecapture, error) {
 	return mediaRecaptureByID(ctx, s.db, id)
 }
