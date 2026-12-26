@@ -18,7 +18,8 @@ const persisted=JSON.parse(await readFile(new URL('test/fixtures/linkedin-752591
 const plain=x=>JSON.parse(JSON.stringify(x));
 const id=persisted.block.platformId,permalink=persisted.block.permalink;
 const poster=persisted.block.media[0].url;
-const playback='https://dms.licdn.com/playlist/vid/v2/synthetic-7525912124464857088/mp4-720p-30fp/0/video';
+// A positive fixture must pair the persisted cover with the same asset.
+const playback='https://dms.licdn.com/playlist/vid/v2/'+new URL(poster).pathname.split('/')[4]+'/mp4-720p-30fp/0/video';
 
 // Persisted normalized post fields, reconstructed DOM and synthetic player
 // state. Both consumers run the actual adapter and shared policy on this DOM.
@@ -104,6 +105,37 @@ test(`LinkedIn equal-fixture terminal assessment and truthful recovery: ${mode}`
   assert.notEqual(block.mediaRecovery.status,'resolved');
   if(mode==='mp4')assert.equal(block.captureQuality.limitations.includes('video_stream_not_resolved'),false);
   assert.deepEqual(f.effects,{clicks:0,scrolls:0,network:0});
+});
+
+test('LinkedIn worker retains the post but cannot play a conflicting DOM asset',async()=>{
+  for (const conflict of [false,true]) {
+    const f=fixture('mp4'),video=f.player.querySelector('video');
+    video.src='';
+    video.currentSrc=conflict?playback.replace('/v2/', '/v2/other-'):'blob:https://www.linkedin.com/local';
+    video.querySelectorAll=s=>s==='source[src]'?[{src:playback}]:[];
+    const block=project(await f.context.AkuWorkerExtractor.collect());
+    assert.equal(block.text,persisted.block.text);
+    assert.equal(block.media[0]?.posterUrl,poster);
+    assert.equal(block.media[0]?.playbackUrl??null,conflict?null:playback);
+    assert.deepEqual(f.effects,{clicks:0,scrolls:0,network:0});
+  }
+});
+
+test('LinkedIn worker uses the shared adapter to pair a hydrated stream with its original cover',async()=>{
+  for (const match of [false,true]) {
+    const f=fixture('cover'),snapshot=await f.context.AkuWorkerExtractor.collect();
+    const stream=match?playback:playback.replace('/v2/','/v2/other-');
+    const thumb=stream.replace('mp4-720p-30fp/0/video','thumbnail-low/0/frame');
+    const result=await resolveAdditionalSourceMedia({source:'linkedin',posts:snapshot.posts,resolver:assets.structuredMediaResolver,
+      mediaPairs:policy.mediaPairs,deadlineAt:Date.now()+5000,page:{evaluate:async()=>({
+        runtimeRevision:assets.structuredMediaResolver.runtimeRevision,diagnostics:{},candidates:[{candidateId:id,media:[
+          {kind:'video',url:thumb,posterUrl:thumb,playbackUrl:stream,width:1280,height:720}]}]})}});
+    const [p]=result.posts;
+    assert.equal(p.media.length,1);
+    assert.equal(p.media[0].playbackUrl??null,match?stream:null);
+    assert.equal(p.mediaEvidence.additionalStructuredMedia.ownedUrlCount,match?1:0);
+    assert.equal(p.text,snapshot.posts[0].text);
+  }
 });
 
 test('LinkedIn recovery reassesses final owned media through the same policy; retry and scope guards stay bounded',async()=>{

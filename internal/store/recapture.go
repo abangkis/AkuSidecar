@@ -708,7 +708,11 @@ func (s *Store) completeMediaRecapture(ctx context.Context, id string, observati
 		if loadErr != nil {
 			return domain.MediaRecapture{}, loadErr
 		}
-		if reason == domain.MediaRecapturePlaybackError && job.Source != domain.SourceInstagram && !samePlaybackTarget(job.Source, original, block) {
+		checkTarget := reason == domain.MediaRecapturePlaybackError && job.Source != domain.SourceInstagram
+		if job.Source == domain.SourceLinkedIn && reason == domain.MediaRecaptureUnresolvedVideo && videoCount(original) > 0 {
+			checkTarget = true
+		}
+		if checkTarget && !samePlaybackTarget(job.Source, original, block) {
 			return domain.MediaRecapture{}, errors.New("playback recovery returned an unverified video target")
 		}
 		failedPlaybackURL := stringValue(job.Payload, "failedPlaybackUrl")

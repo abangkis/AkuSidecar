@@ -140,6 +140,14 @@ func projectVideoMedia(item domain.TimelineItem, role string, b domain.Block, ow
 			delete(m, "playbackMode")
 			m["videoConflict"] = true
 		}
+		if item.Source == domain.SourceLinkedIn && videoEntry(m) {
+			if _, consistent := linkedInVideoHint(raw); !consistent || !single {
+				delete(m, "playbackUrl")
+				delete(m, "playbackMode")
+				m["videoConflict"] = true
+				continue
+			}
+		}
 		if !videoEntry(m) || owner == "" || item.ID == "" {
 			continue
 		}
@@ -230,6 +238,13 @@ func singlePlaybackTarget(source domain.Source, b domain.Block) (string, bool) {
 	if source == domain.SourceInstagram {
 		_, valid := instagramBindings(b, videoOwner(source, b))
 		return "", valid && videoCount(b) == 1
+	}
+	if source == domain.SourceLinkedIn && videoCount(b) == 1 {
+		for _, m := range b.Media {
+			if videoEntry(m) {
+				return linkedInVideoHint(m)
+			}
+		}
 	}
 	if source != domain.SourceX {
 		return "", videoCount(b) == 1

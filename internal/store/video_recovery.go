@@ -151,6 +151,9 @@ func replacementStream(job domain.MediaRecapture, target domain.VideoTarget, slo
 				if videoCount(b) != 1 || matched {
 					return "", "", "ambiguous_asset"
 				}
+				if source == domain.SourceLinkedIn && !samePlaybackTarget(source, slot.owner, b) {
+					return "", "", "asset_mismatch"
+				}
 			}
 			projected := projectVideoMedia(item, slot.role, b, next)
 			for i, m := range projected {
