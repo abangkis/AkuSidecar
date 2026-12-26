@@ -1,7 +1,9 @@
 import { bindValuePreview } from "./personal-value-preview.js";
+import { bindValueTrial } from "./personal-value-trial.js";
 
 export function renderRecommendationSwitch({ $, state, api, showError }) {
   bindValuePreview({ $, state, api });
+  bindValueTrial({ $, state, api });
   const button = $("#switch-recommendation");
   const label = $("#recommendation-status");
   if (!button || !label || !state.bootstrap || button.dataset.saving) return;

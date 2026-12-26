@@ -1107,6 +1107,14 @@ h3 { letter-spacing: -0.02em; }
 #personal-value-preview .value-preview-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 #personal-value-preview .value-warning { color: var(--amber); font-weight: 600; }
 #personal-value-preview ol { padding-inline-start: 22px; line-height: 1.6; }
+#personal-value-trial { padding: 14px 18px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+#personal-value-trial summary { cursor: pointer; font-weight: 600; }
+#personal-value-trial p { margin: 10px 0; font-size: .88rem; line-height: 1.5; }
+#personal-value-trial article { padding: 16px 0; border-top: 1px solid var(--line); line-height: 1.5; }
+#personal-value-trial article p { color: var(--accent); }
+#personal-value-trial .feedback-actions, #personal-value-trial .feedback-actions > div:not([hidden]) { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#personal-value-trial button { padding: 7px 10px; white-space: normal; }
+#personal-value-trial textarea { width: 100%; min-height: 60px; }
 #reader-rules summary { cursor: pointer; font-weight: 600; }
 #reader-rules .settings-row { padding-inline: 0; }
 #reader-rules .settings-form { margin-block: 12px; }

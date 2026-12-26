@@ -1,6 +1,6 @@
 // Only mount for a pilot card. The adapter must acknowledge a durable write
 // before this control shows success. Retry reuses the action identity.
-export function personalFeedback({ document, item, write, manage, refine, uuid = () => crypto.randomUUID() }) {
+export function personalFeedback({ document, item, write, manage, refine, initial, uuid = () => crypto.randomUUID() }) {
   const make = (tag, text = "") => {
     const el = document.createElement(tag);
     el.textContent = text;
@@ -19,9 +19,15 @@ export function personalFeedback({ document, item, write, manage, refine, uuid =
   const toggle = button("Feedback", () => show(panel.hidden));
   const undo = button("Undo", () => submit({ ...current, action: "undo" }));
   const retry = button("Retry", () => submit(failed));
-  let busy = false, current, failed;
+  let busy = false, current = initial, failed;
   undo.hidden = retry.hidden = panel.hidden = true;
   toggle.setAttribute("aria-expanded", "false");
+  const labels = { valuable: "Valuable", discovery: "Interesting discovery", "not-useful": "Not useful" };
+  if (initial) {
+    status.textContent = labels[initial.value] + " recorded.";
+    undo.hidden = false;
+    toggle.hidden = true;
+  }
   function show(open) {
     panel.hidden = !open;
     toggle.setAttribute("aria-expanded", String(open));
@@ -44,7 +50,8 @@ export function personalFeedback({ document, item, write, manage, refine, uuid =
       failed = null;
       retry.hidden = true;
       undo.hidden = !current;
-      status.textContent = current ? "Feedback recorded." : "Feedback undone.";
+      status.textContent = current ? (manage ? "Feedback" : labels[current.value]) + " recorded." : "Feedback undone.";
+      toggle.hidden = !manage && !!current;
     } catch {
       failed = event;
       retry.hidden = false;
@@ -53,7 +60,7 @@ export function personalFeedback({ document, item, write, manage, refine, uuid =
       busy = false;
       toggle.disabled = undo.disabled = !!failed;
       retry.disabled = false;
-      (failed ? retry : toggle).focus({ preventScroll: true });
+      (failed ? retry : toggle.hidden ? undo : toggle).focus({ preventScroll: true });
     }
     if (!failed) {
       details.replaceChildren();
@@ -63,7 +70,7 @@ export function personalFeedback({ document, item, write, manage, refine, uuid =
   for (const [value, label] of [["valuable","Valuable"], ["discovery","Interesting discovery"], ["not-useful","Not useful"]]) {
     panel.append(button(label, () => submit({ action: "record", id: uuid(), item, value })));
   }
-  panel.append(button("Manage preferences", () => { show(false); manage(); }));
+  if (manage) panel.append(button("Manage preferences", () => { show(false); manage(); }));
   root.append(toggle, panel, status, undo, retry, details);
   return root;
 }

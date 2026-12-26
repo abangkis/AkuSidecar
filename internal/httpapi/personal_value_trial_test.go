@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http/httptest"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -45,6 +46,58 @@ func trialFixture(t *testing.T, path string) (*Server, *sql.DB) {
 	}
 	s.valueTrial.now = func() time.Time { return time.Now().Add(time.Second) }
 	return s, db
+}
+
+func TestValueTrialOnRevealedTimeline(t *testing.T) {
+	f := newHTTPTimelineFixture(t)
+	f.s.config.Database.Path = f.s.store.Path()
+	f.visible(t, 5)
+	f.exec(t, `UPDATE timeline_items SET assessment_json=json_object('evidenceKey',evidence_key,'topicTags',json_array('tools'),'materiality',0.65,'evidenceStrength',0.8,'novelty',0.6)`)
+	call := func(body string, code int) []trialResult {
+		t.Helper()
+		method := "GET"
+		if body != "" {
+			method = "POST"
+		}
+		req := httptest.NewRequest(method, "http://127.0.0.1/api/diagnostics/personal-value-trial", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := f.serve(req)
+		if w.Code != code {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		var rows []trialResult
+		if code == 200 {
+			if err := json.Unmarshal(w.Body.Bytes(), &rows); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return rows
+	}
+	call("", 404)
+	f.s.config.Dev = true
+	initial := call("", 200)
+	if len(initial) != 5 || initial[0].Title == "" || initial[0].LastID != "" {
+		t.Fatal(initial)
+	}
+	if _, err := os.Stat(f.s.store.Path() + ".value-preview.db"); !os.IsNotExist(err) {
+		t.Fatal("read created a file")
+	}
+	event := pv.Feedback{ID: "fixture", Item: initial[0].Item, Action: "record", Value: "valuable"}
+	raw, _ := json.Marshal(event)
+	call(string(raw), 200)
+	reopened := call("", 200)
+	if reopened[0].LastID != event.ID || reopened[0].Score <= reopened[0].Before || reopened[1].Score != reopened[1].Before {
+		t.Fatal(reopened)
+	}
+	items, err := f.s.store.ListTimeline(t.Context(), 12, 0)
+	if err != nil || len(items) != 5 || items[0].Feedback != nil {
+		t.Fatal("live feedback changed", err)
+	}
+	event.Action = "undo"
+	raw, _ = json.Marshal(event)
+	if call(string(raw), 200)[0].LastID != "" {
+		t.Fatal("undo")
+	}
 }
 
 func TestValueTrialReopen(t *testing.T) {

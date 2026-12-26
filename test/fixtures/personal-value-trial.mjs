@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { trialFeedback, mountTrial } from "../../internal/httpapi/web/personal-value-trial.js";
+import { trialFeedback, mountTrial, bindValueTrial } from "../../internal/httpapi/web/personal-value-trial.js";
 
 const document = { createElement() {
   return { children: [], append(...els) { this.children.push(...els); },
@@ -41,3 +41,21 @@ await mountTrial({ document, api, cards: [{ container, output, item: "post" }], 
 assert.match(output.textContent, /Would skip/);
 await container.children[0].children[1].children[0].onclick();
 assert.match(output.textContent, /Would select.*This post only/);
+const load = {}, list = document.createElement(), status = {};
+const root = { ownerDocument: document, querySelector: key => ({
+  "[data-trial-open]": load, "[data-trial-cards]": list, "[data-trial-status]": status
+})[key] };
+const state = { bootstrap: { deployment: { mode: "stable" } } };
+bindValueTrial({$: () => root, state, api});
+assert.equal(root.hidden, true);
+assert.equal(load.onclick, undefined);
+state.bootstrap.deployment.mode = "development";
+bindValueTrial({$: () => root, state, api});
+assert.equal(root.hidden, false);
+assert.equal(list.children.length, 0);
+await load.onclick();
+assert.equal(list.children.length, 4);
+const restored = list.children[0].children[2].children[0];
+assert.equal(restored.children[3].hidden, false);
+await restored.children[3].onclick();
+assert.match(status.textContent, /0 selection changes/);
