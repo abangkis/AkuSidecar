@@ -90,3 +90,23 @@ For each primary, Chrome interception also returns HTTP 403 for the selected cli
 The full local UI suite also reproduced an unrelated pre-existing failure at test/content-context-cues.test.mjs:26 on the clean a87a9d6a baseline. That assertion concerns a Facebook reply label. Facebook is outside this change.
 
 Live evidence must identify the running build and distinguish newly captured posts from historical cards. Do not infer missing denominators from the number of selected cards. A provider link, a poster, an accepted URL, a successful fixture or an unverified audio stream is insufficient for live sign-off.
+
+### Bounded live Browser capture, 2026-12-26 UTC
+
+AkuBridge 618b87e and AkuBrowser fb03478 were paired with AkuSidecar 3d5d6298. The dev binary matched its clean source receipt. Supervisor confirmed the cooperative reload and the expected v209 heartbeat. The approved three Updates ran from 18:57 to 19:02 UTC using Browser capture, adaptive_fidelity, a maximum of five items per source, ten total and two scrolls per Update. There was no authentication prompt. Stored selections and prior feedback were left in place.
+
+| Source | Distinct posts | Posts with video evidence | Accepted links / detected videos | Selected posts | Video cards / detected | Desktop Play / video cards | Moving frames / Play | Ended / Play |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| X | 4 | 0 | 0/0 | 2 | 0/0 | 0/0 | 0/0 | 0/0 |
+| Instagram | 2 | 1 | 1/1 | 0 | 0/1 | 0/0 | 0/0 | 0/0 |
+| LinkedIn | 1 | 0 | 0/0 | 1 | 0/0 | 0/0 | 0/0 | 0/0 |
+
+A zero denominator indicates no eligible sample. The seven unique posts come from 11 per-run observations after deduplicating post identities. These counts cannot estimate detection recall because source posts were not independently labeled. The Instagram post supplied a bound MP4 with the matching shortcode. The active UI URL policy accepted it. Its selection decision was below_admission. The other sources did not yield a video in these Updates. No desktop playback, matching image or audible sound can be certified from this sample for any source. The earlier v208 Update is reported separately in section 01.
+
+### LinkedIn cover-only recovery discovered during verification
+
+Existing Timeline records supplied a separate reproduction shape, excluded from the preceding counts. A video can have only a single cover in the image list with no video element. Before this change, a card-level retry could replace the entire post and bypass the asset check. A synthetic mismatch reproduced the lost adjacent image and changed text.
+
+Projection now recognizes an explicitly expected video with a trusted LinkedIn thumbnail or video cover, without writing to the original capture. An older card-level request is pinned to the same target. The normal player recovery path then verifies the key and only updates that media slot. A plain image, a cover URL without evidence of video, duplicate covers, a different owner and a different asset cannot create a playable target. The recovered test clip reached 24 frames in Chrome with native controls, pause, resume and decoded audio. This additional test is independent of the three live Updates.
+
+The separate Go bootstrap check TestHealthAndBootstrapExposeGoBoundary also failed on both the clean baseline and the candidate because its side-pane source marker was absent. The video-specific checks, domain and store suites passed. Neither unrelated failure was suppressed or fixed by this change.

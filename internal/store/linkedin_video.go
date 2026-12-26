@@ -1,9 +1,13 @@
 package store
 
 import (
+	"maps"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
+
+	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
 var (
@@ -43,4 +47,43 @@ func linkedInVideoHint(m map[string]any) (string, bool) {
 		hint = parts[1]
 	}
 	return hint, true
+}
+
+var linkedInCoverImage = regexp.MustCompile(`^/dms/image/v[0-9]+/[^/]+/videocover(?:-[a-zA-Z0-9]+)?/`)
+var linkedInCoverThumbnail = regexp.MustCompile(`^/playlist/vid/v[0-9]+/[^/]+/thumbnail(?:-[a-zA-Z0-9]+(?:_[0-9]{1,4}_[0-9]{1,4})?)?/`)
+
+// A cover can arrive before a <video> element exists. Only recognized LinkedIn
+// cover paths on an explicitly observed video post can represent that player.
+// Keep the original capture immutable and never infer a stream from an image.
+func linkedInCoverMedia(b domain.Block) domain.Block {
+	if videoCount(b) != 0 || (b.ContentKind != "video" && !mediaRecoveryExpects(b.MediaRecovery, "video")) {
+		return b
+	}
+	cloned := false
+	for i, m := range b.Media {
+		if m["kind"] != "image" || stringValue(m, "playbackUrl") != "" {
+			continue
+		}
+		raw := stringValue(m, "url")
+		u, err := url.Parse(raw)
+		if err != nil || u.Scheme != "https" || u.User != nil || u.Port() != "" {
+			continue
+		}
+		host := strings.ToLower(u.Hostname())
+		if !(host == "media.licdn.com" && linkedInCoverImage.MatchString(u.EscapedPath()) ||
+			host == "dms.licdn.com" && linkedInCoverThumbnail.MatchString(u.EscapedPath())) {
+			continue
+		}
+		if !cloned {
+			b.Media = slices.Clone(b.Media)
+			cloned = true
+		}
+		cover := maps.Clone(m)
+		cover["kind"], cover["playbackMode"] = "video", "native"
+		if stringValue(cover, "posterUrl") == "" {
+			cover["posterUrl"] = raw
+		}
+		b.Media[i] = cover
+	}
+	return b
 }

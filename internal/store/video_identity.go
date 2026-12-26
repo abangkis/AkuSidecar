@@ -117,6 +117,9 @@ func xAlternateMaster(m map[string]any) string {
 }
 
 func projectVideoMedia(item domain.TimelineItem, role string, b domain.Block, owner string) []map[string]any {
+	if item.Source == domain.SourceLinkedIn && role == "primary" {
+		b = linkedInCoverMedia(b)
+	}
 	media := make([]map[string]any, len(b.Media))
 	single := videoCount(b) == 1
 	var ids map[int]string
@@ -239,7 +242,11 @@ func singlePlaybackTarget(source domain.Source, b domain.Block) (string, bool) {
 		_, valid := instagramBindings(b, videoOwner(source, b))
 		return "", valid && videoCount(b) == 1
 	}
-	if source == domain.SourceLinkedIn && videoCount(b) == 1 {
+	if source == domain.SourceLinkedIn {
+		b = linkedInCoverMedia(b)
+		if videoCount(b) != 1 {
+			return "", false
+		}
 		for _, m := range b.Media {
 			if videoEntry(m) {
 				return linkedInVideoHint(m)

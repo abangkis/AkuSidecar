@@ -52,14 +52,16 @@ async function serve(req, res) {
 
 function projectCards(dir) {
   const cwd = fileURLToPath(new URL("../", import.meta.url));
-  const output = execFileSync("go", ["test", "./internal/store", "-run", "^TestTimelineVideo(Pipeline|Carousel)$", "-count=1", "-v", "-timeout=120s"],
+  const output = execFileSync("go", ["test", "./internal/store", "-run", "^Test(TimelineVideo(Pipeline|Carousel)|LinkedInCoverOnlyRecovery)$", "-count=1", "-v", "-timeout=120s"],
     { ...checkOptions, cwd, timeout: 150000, env: { ...process.env, AKU_VIDEO_LAB_PROJECT: "1",
       TEMP: dir, TMP: dir, GOTMPDIR: dir, GOCACHE: join(cwd, ".go-build"), GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "0" } });
   const cards = JSON.parse(output.match(/SYNTHETIC_CARDS=(.+)/)?.[1] ?? "null");
   assert.equal(cards?.length, 3);
   const carousel = JSON.parse(output.match(/SYNTHETIC_CAROUSEL=(.+)/)?.[1] ?? "null");
   assert.equal(carousel?.media.length, 5);
-  cards.push(carousel);
+  const cover = JSON.parse(output.match(/SYNTHETIC_LINKEDIN_COVER=(.+)/)?.[1] ?? "null");
+  assert.equal(cover?.media[0]?.videoIdentity?.generation, 2);
+  cards.push(carousel, cover);
   return cards;
 }
 
@@ -205,6 +207,8 @@ async function exercise(browser, origin, dir, cards) {
   for (const [, , url] of sources) if (url.endsWith(".mp4")) assets.set(url, mp4);
   const refreshed = "https://s.cdninstagram.com/refreshed.mp4";
   assets.set(refreshed, mp4);
+  const recoveredCover = "https://dms.licdn.com/playlist/vid/v2/example/mp4-720p/0/video";
+  assets.set(recoveredCover, mp4);
   const hls = sources[1][2];
   assets.set(hls, Buffer.from("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=500000,RESOLUTION=160x96\nlevel.m3u8\n"));
   for (const name of ["init.mp4", "level.m3u8", "level0.m4s", "level1.m4s"]) {
@@ -234,8 +238,9 @@ async function exercise(browser, origin, dir, cards) {
   await send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
   for (const args of [...sources.map(s => [...s, "play"]), [...sources[0], "conflict"], [...sources[2], "missing"],
     [...sources[0], "stale"], [...sources[3], "retire"], [...sources[0], "only"], [...sources[1], "only"],
-    ["instagram", "primary", refreshed, "carousel"]]) {
-    args.push(cards[args[3] === "carousel" ? 3 : ["x", "instagram", "linkedin"].indexOf(args[0])]);
+    ["instagram", "primary", refreshed, "carousel"], ["linkedin", "primary", recoveredCover, "cover"]]) {
+    const extra = { carousel: 3, cover: 4 };
+    args.push(cards[extra[args[3]] ?? ["x", "instagram", "linkedin"].indexOf(args[0])]);
     const before = requests;
     const expression = "void (" + runCase + ")(..." + JSON.stringify(args) +
       ").then(r => window.lab = r, e => window.lab = { failure: String(e), stack: e.stack })";
@@ -244,7 +249,7 @@ async function exercise(browser, origin, dir, cards) {
     for (let n = 0; n < 120 && !r; n++) { await delay(100); r = await page.evaluate("window.lab"); }
     console.log(JSON.stringify({ ...r, requests: requests - before }));
     assert.ok(r && !r.failure);
-    if (["play", "only", "carousel"].includes(r.mode)) {
+    if (["play", "only", "carousel", "cover"].includes(r.mode)) {
       assert.ok(r.play && r.firstFrameMs >= 0 && r.lastFrameTime > 1 && r.ended && r.paused && r.frames > 10 && !r.error);
       assert.ok(r.audioDecoded);
       const current = requested.slice(before);

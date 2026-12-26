@@ -71,6 +71,22 @@ func (s *Store) CreateTargetedMediaRecapture(ctx context.Context, timelineID str
 	if targetURL == "" {
 		targetURL = strings.TrimSpace(item.SourceURL)
 	}
+	// A legacy request names the card only. Pin an observed LinkedIn cover
+	// to the same slot as the current UI before admitting the recovery job.
+	if target == nil && source == domain.SourceLinkedIn && reason == domain.MediaRecaptureUnresolvedVideo && videoCount(block) == 0 {
+		item := domain.TimelineItem{ID: timelineID, Source: source}
+		for _, m := range projectVideoMedia(item, "primary", block, videoOwner(source, block)) {
+			if !videoEntry(m) {
+				continue
+			}
+			identity, _ := m["videoIdentity"].(map[string]any)
+			if target != nil || stringValue(identity, "assetRef") == "" {
+				return domain.MediaRecapture{}, errors.New("this item has no unambiguous video cover")
+			}
+			generation, _ := identity["generation"].(int64)
+			target = &domain.VideoTarget{AssetRef: stringValue(identity, "assetRef"), Generation: generation}
+		}
+	}
 	if target != nil {
 		slot, valid := storedVideoSlot(timelineID, source, block, *target)
 		if !valid || !domain.SupportsPlaybackErrorRecapture(source) ||
