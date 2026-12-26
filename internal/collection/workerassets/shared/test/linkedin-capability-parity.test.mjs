@@ -79,7 +79,7 @@ function fixture(mode='placeholder') {
   context.sourceAdapters=context.AkuSourceAdapters;
   let windowedFacts;
   context.qualityPolicy={...context.AkuCaptureQualityPolicy,evaluateCandidate(value){windowedFacts=plain(context.AkuCaptureQualityPolicy.normalizeFacts(value.facts));return context.AkuCaptureQualityPolicy.evaluateCandidate(value);}};
-  for(const name of ['evaluateBlockQuality','selectorDetectedOutside','hasPotentialMediaRoot']){
+  for(const name of ['evaluateBlockQuality']){
     const code=content.match(new RegExp('^  function '+name+'\\([\\s\\S]*?^  }','m'))?.[0];assert.ok(code,name);vm.runInContext(code,context);
   }
   return {context,post,player,document,effects,get windowedFacts(){return windowedFacts;}};
@@ -156,3 +156,34 @@ test('actual LinkedIn capture composition loads the shared assessment without ne
   assert.equal(block.mediaRecovery.outcome,'owned_playback_url_observed');assert.equal(block.captureQuality.status,'unverified');
   assert.deepEqual(f.effects,{clicks:0,scrolls:0,network:0});
 });
+
+for (const mode of ['direct','late','missing','expired']) {
+  test('worker capture publishes terminal video evidence at every level: '+mode, async t => {
+    const f=fixture(mode==='direct'?'mp4':'placeholder');
+    const now=Date.now;
+    let elapsed=0,calls=0;
+    t.mock.method(Date,'now',()=>now()+elapsed);
+    const page={async navigate(){return {};},async send(){return {};},async evaluate(expression){
+      if(expression.startsWith('('+assets.structuredMediaResolver.functionSource+')}}'.slice(0,0)+')(')) {
+        calls++;
+        if(calls>1 && mode==='expired') elapsed=3200;
+        return vm.runInNewContext(expression,{URL,document:f.document,vjsForDebug:{
+          getPlayer:()=>mode!=='missing' && calls>1?{source:playback,poster}:null}});
+      }
+      return vm.runInContext(expression,f.context);
+    }};
+    const obs=await captureIsolated({backend:'owned_worker',captureCapabilities:OWNED_CAPTURE_CAPABILITIES,forSource:async()=>page},
+      {linkedin:assets},'linkedin',{scrolls:0,sourceHydrationTimeoutMs:1000,captureTimeoutMs:10000,
+        sameTabMutationAllowed:false,pendingContentPolicy:'detect_only'});
+    const snapshot=obs.snapshots[0],block=snapshot.blocks[0];
+    const ok=mode==='direct'||mode==='late';
+    if(mode!=='direct') assert.equal(calls,2);
+    assert.equal(block.media.some(item=>item.playbackUrl),ok);
+    assert.equal(block.captureQuality.assessment.verdict,ok?'complete':'usable_degraded');
+    assert.equal(block.mediaRecovery.outcome,ok?'owned_playback_url_observed':'unresolved');
+    assert.equal(block.mediaRecovery.limitation,ok?'video_playback_unverified':'video_stream_not_resolved');
+    assert.deepEqual(snapshot.qualityReports[0].terminalAssessmentCounts,{assessed:1,complete:+ok,unresolvedVideo:+!ok});
+    assert.deepEqual(obs.coverage.terminalAssessmentCounts,snapshot.qualityReports[0].terminalAssessmentCounts);
+    assert.deepEqual(f.effects,{clicks:0,scrolls:0,network:0});
+  });
+}

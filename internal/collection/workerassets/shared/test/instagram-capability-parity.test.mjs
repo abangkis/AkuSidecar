@@ -75,7 +75,7 @@ function fixture(spec={}) {
   context.qualityPolicy={...context.AkuCaptureQualityPolicy,evaluateCandidate(value){windowedFacts=plain(context.AkuCaptureQualityPolicy.normalizeFacts(value.facts));return context.AkuCaptureQualityPolicy.evaluateCandidate(value);}};
   context.compactText=value=>String(value??'').replace(/\s+/g,' ').trim();
   context.uniqueElements=values=>[...new Set(values)];
-  for(const name of ['evaluateBlockQuality','selectorDetectedOutside','hasPotentialMediaRoot']){
+  for(const name of ['evaluateBlockQuality']){
     const code=contentScript.match(new RegExp('^  function '+name+'\\([\\s\\S]*?^  }','m'))?.[0];
     assert.ok(code,name);vm.runInContext(code,context);
   }

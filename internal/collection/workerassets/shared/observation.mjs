@@ -286,7 +286,17 @@ function toBlock(source, post, feedPosition, captureMode = 'owned_worker', xMedi
   if (candidateQualityPolicy) {
     const assessment = candidateQualityPolicy.assess(block,
       Object.getOwnPropertyDescriptor(post, 'qualityFacts')?.value, post.textCompleteness, expected);
-    if (assessment) quality.assessment = assessment;
+    if (assessment) {
+      quality.assessment = assessment;
+      if (assessment.issues.some(issue => issue.code === 'video_stream_not_resolved')) {
+        recovery.status = 'partial';
+        recovery.outcome = 'unresolved';
+        recovery.unknownVideo = 'unresolved';
+        recovery.limitation = 'video_stream_not_resolved';
+        quality.limitations = [...new Set([...limitations.filter(code => code !== 'video_playback_unverified'),
+          'video_stream_not_resolved'])];
+      }
+    }
   }
   return block;
 }
@@ -317,6 +327,17 @@ function isVerifiedStructuredVideo(source, item) {
   } catch { return false; }
 }
 
+// These counts describe assessed blocks only. They grant no admission authority.
+function terminalAssessmentCounts(blocks) {
+  const reports = blocks.map(block => block.captureQuality?.assessment).filter(Boolean);
+  if (!reports.length) return {};
+  return {terminalAssessmentCounts: {
+    assessed: reports.length,
+    complete: reports.filter(report => report.verdict === 'complete').length,
+    unresolvedVideo: reports.filter(report => report.issues.some(issue => issue.code === 'video_stream_not_resolved')).length,
+  }};
+}
+
 export function toObservation({ source, requestedUrl, snapshots, provenance, capturedAt, stopReason, performedScrolls, scrollStopReason, frontier, freshness, captureMode = 'owned_worker', xMediaPolicy = null, xCandidateQualityPolicy = null, instagramCandidateQualityPolicy = null, linkedinCandidateQualityPolicy = null }) {
   const first = snapshots[0] || {};
   const hasPosts = snapshots.some(snapshot => (snapshot.posts || []).length > 0);
@@ -331,12 +352,16 @@ export function toObservation({ source, requestedUrl, snapshots, provenance, cap
       projectLinkedInAnchorGeometrySamples(snapshot, index).linkedinAnchorGeometrySamples ?? []).slice(0, 8) : [];
   const domainSnapshots = snapshots.map((snapshot, index) => {
     const previousIds = new Set(snapshots.slice(0, index).flatMap(value => (value.posts || []).map(post => post.id)));
-    const posts = Array.isArray(snapshot.posts) ? snapshot.posts.slice(0, 20) : [];
+    // Suppress exact replays only. A new observation can enrich an earlier post.
+    const bounded = Array.isArray(snapshot.posts) ? snapshot.posts.slice(0, 20) : [];
+    const posts = [...new Map(bounded.map(post => [JSON.stringify(post), post])).values()];
     const uniqueIds = new Set(posts.map(post => post.id));
     const counts = { candidates: Number.isInteger(snapshot.candidateCount) ? snapshot.candidateCount : posts.length };
     const candidateDiagnostics = snapshot.candidateDiagnostics && typeof snapshot.candidateDiagnostics === 'object'
       ? structuredClone(snapshot.candidateDiagnostics) : undefined;
-    const qualityReports = [{ status: 'unverified', mode: captureMode === 'browser_quiet_hidden' ? 'quiet_dom_observation' : 'worker_dom_observation', candidateCount: counts.candidates,
+    const blocks = posts.map((post, position) => toBlock(source, post, position, captureMode, xMediaPolicy,
+      xCandidateQualityPolicy, instagramCandidateQualityPolicy, linkedinCandidateQualityPolicy));
+    const qualityReports = [{ ...terminalAssessmentCounts(blocks), status: 'unverified', mode: captureMode === 'browser_quiet_hidden' ? 'quiet_dom_observation' : 'worker_dom_observation', candidateCount: counts.candidates,
       observedPostCount: posts.length, rejected: Number.isInteger(snapshot.rejected) ? snapshot.rejected : 0,
       rejectionReasons: preserveMap(snapshot.rejectionReasons) }];
     return {
@@ -352,7 +377,7 @@ export function toObservation({ source, requestedUrl, snapshots, provenance, cap
       scrollY: Number.isFinite(snapshot.scroll?.y) ? Math.trunc(snapshot.scroll.y) : 0,
       viewportHeight: Number.isFinite(snapshot.scroll?.viewportHeight) ? Math.trunc(snapshot.scroll.viewportHeight) : 0,
       newCandidateCount: [...uniqueIds].filter(id => !previousIds.has(id)).length,
-      blocks: posts.map((post, position) => toBlock(source, post, position, captureMode, xMediaPolicy, xCandidateQualityPolicy, instagramCandidateQualityPolicy, linkedinCandidateQualityPolicy)),
+      blocks,
       qualityReports,
     };
   });
@@ -379,6 +404,7 @@ export function toObservation({ source, requestedUrl, snapshots, provenance, cap
       stopReason,
       ...(Number.isSafeInteger(performedScrolls) && performedScrolls >= 0 ? { performedScrolls } : {}),
       ...(typeof scrollStopReason === 'string' && scrollStopReason ? { scrollStopReason } : {}),
+      ...terminalAssessmentCounts(domainSnapshots.flatMap(snapshot => snapshot.blocks)),
       observedBlockCount: domainSnapshots.reduce((sum, snapshot) => sum + snapshot.blocks.length, 0),
       observedUniqueIdCount: new Set(snapshots.flatMap(snapshot => (snapshot.posts || []).map(post => post.id))).size,
       loginRequired: last.loginRequired === true,

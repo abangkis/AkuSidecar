@@ -35,6 +35,7 @@ function candidateQualityPolicyFor(assets, source) {
   if (typeof policy?.evaluateCandidate !== 'function' || typeof policy?.normalizeFacts !== 'function' ||
       typeof policy?.observeCandidateFacts !== 'function') throw new Error(`Shared ${label} candidate quality contract is unavailable.`);
   const contract = Object.freeze({
+    mediaPairs: adapter.ownership?.mediaPairs,
     // This is URL observation, never playback or account/admission proof. Use
     // the same strict native identity and progressive-media policy as Bridge.
     hasObservedPlayback(post) {
@@ -55,14 +56,7 @@ function candidateQualityPolicyFor(assets, source) {
         quotedPost: candidate.quotedPost && {...candidate.quotedPost,
           media:Array.isArray(candidate.quotedPost.media) ? candidate.quotedPost.media.map(item=>({...item,kind:item.kind==='video_poster'?'video':item.kind})) : []},
       };
-      const facts = {...observed,
-        stableTextIdentity:String(candidate.text ?? '').replace(/\s+/g,' ').trim().length >= 40,
-        timestampSignalDetected:observed.timestampSignalDetected || Boolean(candidate.presentation?.timestampText),
-        publishedAtNotExposed:candidate.presentation?.timestampSource==='not_exposed_promoted' || candidate.presentation?.timestampAvailability==='not_exposed_promoted',
-        mediaPlaybackMissing:typeof adapter.mediaAcquisition.isComplete==='function' &&
-          !adapter.mediaAcquisition.isComplete(normalizedCandidate.media,{contentKind:candidate.contentKind,
-            expectedKinds:Array.isArray(expectedKinds)?expectedKinds.filter(kind=>['image','video'].includes(kind)):[]}),
-      };
+      const facts = policy.terminalFacts(adapter, normalizedCandidate, observed, expectedKinds);
       const report = policy.evaluateCandidate({candidate:normalizedCandidate,facts,
         profileId:adapter.qualityProfile,evidenceProfile:adapter.evidenceProfile,candidateKey:null,attempt:0,retriesRemaining:0});
       return structuredClone({...report,policyVersion:policy.runtimeRevision,stage:'terminal_observation',

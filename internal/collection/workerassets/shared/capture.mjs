@@ -325,6 +325,7 @@ async function captureScoped(browser, assetsBySource, source, payload, sourceFro
   const originalScrollY = options.acquisitionRound === 1 ? 0 : resumeScrollY;
   const textRecovery = source === 'x' ? createXTextRecovery({ browser, assets, deadlineAt: deadline }) : null;
   const videoRecovery = source === 'instagram' && !options.explicitPageUrl ? createInstagramVideoRecovery({
+    mediaPairs: additionalMediaPairs(assets, source),
     browser, resolver: assets.structuredMediaResolver, feedResolver: assets.structuredFeedResolver, deadlineAt: deadline,
     inspectSnapshot: async (targetPage, at) => {
       await inject(targetPage, assets, at);
@@ -601,9 +602,16 @@ async function collect(page, source, deadline, snapshotIndex = 0, interactions =
   return snapshot;
 }
 
+function additionalMediaPairs(assets, source) {
+  if (!assets?.some(entry => entry.relative === 'AkuBridge/capture-quality-policy.js')) return undefined;
+  return source === 'instagram' ? instagramCandidateQualityPolicyFor(assets).mediaPairs
+    : source === 'linkedin' ? linkedinCandidateQualityPolicyFor(assets).mediaPairs : undefined;
+}
+
 async function resolveSnapshotStructuredMedia(page, source, snapshot, assets, deadline, browser) {
   const resolveMedia=source==='instagram' || source==='linkedin' ? resolveAdditionalSourceMedia : resolveStructuredMedia;
   const resolution = await resolveMedia({
+    mediaPairs: additionalMediaPairs(assets, source),
     page,
     source,
     posts: snapshot.posts,

@@ -208,3 +208,30 @@ test('Instagram caption enrichment requires same native author and a compatible 
   for(const candidates of [[{...candidate,author:'Another'}],[{...candidate,text:'Different story'}],[candidate,candidate],
     [{...candidate,platformId:'instagram:p:Foreign'}],[{...candidate,candidateId:'instagram:post:Foreign'}]]) assert.equal((await run(candidates)).posts[0].text,post.text);
 });
+
+test('worker retains bound slides, exact replays, separate native identities and partial updates through Observation',async()=>{
+  const {sourceAssets}=await import('./source-assets.mjs');
+  const {fileURLToPath}=await import('node:url');
+  const {instagramCandidateQualityPolicyFor}=await import('../capture-primitives.mjs');
+  const assets=await sourceAssets(fileURLToPath(new URL('../../../../../../AkuBridge/',import.meta.url)),'instagram');
+  const {mediaPairs}=instagramCandidateQualityPolicyFor(assets);
+  assert.equal(typeof mediaPairs,'function');
+  const f=fixtures[0];
+  const post={id:f.id,permalink:f.permalink,author:'Fixture',text:'Same text',media:[]};
+  const slide=n=>({kind:'video',url:f.poster,posterUrl:f.poster,playbackUrl:f.playback+'?n='+n,
+    videoBinding:'ig1:AbC_123:123:456:'+n});
+  const run=async(p,media)=>(await resolveAdditionalSourceMedia({source:f.source,posts:[p],mediaPairs,
+    resolver:{available:true,functionSource:'function(){}',runtimeRevision:'fixture'},deadlineAt:Date.now()+5000,
+    page:{evaluate:async()=>({runtimeRevision:'fixture',candidates:[{candidateId:f.candidateId,media}]})}})).posts[0];
+  const before=await run(post,[slide(1),slide(2),slide(2)]);
+  const updated=await run(before,[{...slide(2),playbackUrl:f.playback+'?refresh'}]);
+  const replay=await run(updated,[{...slide(2),playbackUrl:f.playback+'?refresh'}]);
+  assert.deepEqual(replay.media,updated.media);
+  const other={...post,id:'instagram:p:Other',permalink:'https://www.instagram.com/p/Other/'};
+  const {blocks}=toObservation({source:f.source,requestedUrl:f.permalink,snapshots:[{posts:[replay,replay,other]}],
+    provenance:{},capturedAt:'2026-10-03T00:00:00Z'}).snapshots[0];
+  assert.equal(blocks.length,2);
+  assert.deepEqual(blocks[0].media.map(m=>m.videoBinding),[slide(1).videoBinding,slide(2).videoBinding]);
+  assert.deepEqual(blocks[0].media.map(m=>m.playbackUrl),[slide(1).playbackUrl,f.playback+'?refresh']);
+  assert.equal(blocks[1].media.length,0);
+});
