@@ -27,6 +27,15 @@ test("resolver prefers progressive and admits only one same-asset HLS alternativ
   }
 });
 
+test("tweet video filenames require an exact case-sensitive asset match", () => {
+  const m = { ...xStream("tweet"), posterUrl: "https://pbs.twimg.com/tweet_video_thumb/Ab-_9.jpg?name=small",
+    playbackUrl: "https://video.twimg.com/tweet_video/Ab-_9.mp4" };
+  assert.equal(resolveVideo(m, [], "x", mp4).inlinePlaybackUrl, m.playbackUrl);
+  for (const playbackUrl of [m.playbackUrl.toLowerCase(), m.playbackUrl + "/other.mp4"]) {
+    assert.deepEqual(resolveVideo({ ...m, playbackUrl }, [], "x", mp4).rejected, ["ownership_conflict"]);
+  }
+});
+
 test("rechecks expiry and rejects malformed, foreign or unbound streams", () => {
   const value = { playbackMode: "inline", playbackUrl: "https://s.fbcdn.net/v.mp4?oe=50000000", videoIdentity: identity("b", "b1") };
   const expires = 0x50000000 * 1000;

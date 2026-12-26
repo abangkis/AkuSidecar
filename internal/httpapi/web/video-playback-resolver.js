@@ -1,5 +1,6 @@
 import { instagramExpiryHint } from "./instagram-playback-diagnostics.js";
 import { timelineHlsPlayback } from "./timeline-hls-policies.js";
+import { xProgressiveMatchesPoster } from "./x-hls-policy.js";
 
 export function videoTarget(identity) {
   if (identity?.version !== 1 || identity.recoveryVersion !== 1 || !identity.assetRef
@@ -45,12 +46,9 @@ export function resolveVideo(value, values, source, safePlaybackUrl, now = Date.
     if (m.videoConflict) { rejected.push("ownership_conflict"); continue; }
     if (m.playbackMode !== "inline") continue;
     const playbackUrl = safePlaybackUrl(m.playbackUrl, source);
-    if (source === "x" && playbackUrl) {
-      const poster = /^https:\/\/pbs\.twimg\.com\/(amplify_video|ext_tw_video|tweet_video)_thumb\/(\d+)\//.exec(m.posterUrl || m.url);
-      if (poster && !new URL(playbackUrl).pathname.startsWith("/" + poster[1] + "/" + poster[2] + "/")) {
-        rejected.push("ownership_conflict");
-        continue;
-      }
+    if (source === "x" && playbackUrl && !xProgressiveMatchesPoster(m, playbackUrl)) {
+      rejected.push("ownership_conflict");
+      continue;
     }
     const hlsPlaylist = playbackUrl ? null : timelineHlsPlayback(m, source);
     const url = playbackUrl || hlsPlaylist?.url;

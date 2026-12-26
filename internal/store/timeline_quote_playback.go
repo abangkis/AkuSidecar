@@ -1,6 +1,7 @@
 package store
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/abangkis/AkuSidecar/internal/domain"
@@ -90,6 +91,8 @@ func timelineQuoteMedia(value any) []map[string]any {
 	}
 }
 
+var xTweetVideoPoster = regexp.MustCompile(`^/tweet_video_thumb/([A-Za-z0-9_-]+)(?:\.(?:jpe?g|png|webp))?$`)
+
 func timelineQuoteVideoAsset(media map[string]any) string {
 	if media["kind"] != "video" && media["kind"] != "video_poster" {
 		return ""
@@ -98,7 +101,11 @@ func timelineQuoteVideoAsset(media map[string]any) string {
 	if poster == "" {
 		poster = stringValue(media, "url")
 	}
-	match := xHLSPosterPath.FindStringSubmatch(xHLSCDNPath(poster, "pbs.twimg.com"))
+	path := xHLSCDNPath(poster, "pbs.twimg.com")
+	if tweet := xTweetVideoPoster.FindStringSubmatch(path); tweet != nil {
+		return "/tweet_video/" + tweet[1] + ".mp4"
+	}
+	match := xHLSPosterPath.FindStringSubmatch(path)
 	if match == nil {
 		return ""
 	}
@@ -114,5 +121,9 @@ func timelineQuotePlaybackValid(media map[string]any, asset string) bool {
 		return true
 	}
 	playback, ok := domain.CanonicalInlinePlaybackURL(domain.SourceX, stringValue(media, "playbackUrl"))
-	return ok && strings.HasPrefix(xHLSCDNPath(playback, "video.twimg.com"), asset)
+	path := xHLSCDNPath(playback, "video.twimg.com")
+	if strings.HasSuffix(asset, ".mp4") {
+		return ok && path == asset
+	}
+	return ok && asset != "" && strings.HasPrefix(path, asset)
 }

@@ -48,3 +48,11 @@ Compare the JSON from AkuBridge `node test/video-source-sample.mjs --contract` t
 The current lab runs TestTimelineVideoPipeline with Go before launching Chrome. It renders the reopened records, including different X primary and quote asset IDs. Each candidate is scoped by card, source, owner, role, asset and generation. A stamp on the candidate also binds the URL. Instagram and LinkedIn in this simple DOM sample only provide single-video identity. An observed URL never grants authority to replace a neighboring asset.
 
 All four videos reached the end after pause and resume. Conflict, missing stream and a generation change before click produced no video request. The extra removal test found that retiring a running MP4 unregistered visibility observers but left the element playing with its source intact. The new cleanup stops and resets that element once, with no stale recovery or side effects on the next card. The same Chrome case failed before the fix and passed afterwards. All 82 selected UI tests and the targeted Go store suite passed. Synthetic evidence does not establish delivery or live site compatibility.
+
+## 03. X primary and quoted video
+
+The DOM extractor stopped at the first HTTPS string, even when it was from an unsupported host or another asset. It now considers the bounded source list for an identified X poster, preferring a matching progressive file and retaining at most one matching HLS master. A generic poster cannot authorize a new guess. The adapter contract now exercises that alternate path, and its output still matches the checked-in input to SQLite.
+
+A separate gap affected tweet_video filenames. Bridge recognized an alphanumeric ID but the stored quote could lose its asset reference. Projection and playback now match the exact case-sensitive MP4 filename. A case change or extra path segment fails. No new CDN hosts were added.
+
+62 selected Bridge tests and 93 selected worker and Timeline tests passed, plus Go storage and quote tests. The lab played the X MP4 and the distinct X quote HLS from the same reopened card, then each role alone. Every run reached frame 24 and ended. These are local results. No new live X video was available in the baseline Update.

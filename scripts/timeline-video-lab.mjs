@@ -63,6 +63,10 @@ function projectCards(dir) {
 async function runCase(source, role, url, mode, evidence) {
   const { createTimelineMedia } = await import("/timeline-media.js");
   const { safeMediaUrl, safePlaybackUrl } = await import("/lab-policy.js");
+  if (mode === "only") {
+    if (role === "quote") evidence.media = [];
+    else delete evidence.quotedPost;
+  }
   const media = (role === "quote" ? evidence.quotedPost : evidence).media;
   if (media[0].playbackUrl !== url) throw new Error("unexpected projected candidate");
   if (mode === "missing") delete media[0].playbackUrl;
@@ -153,7 +157,7 @@ async function exercise(browser, origin, dir, cards) {
   });
   await send("Fetch.enable", { patterns: [{ urlPattern: "https://*" }] });
   for (const args of [...sources.map(s => [...s, "play"]), [...sources[0], "conflict"], [...sources[2], "missing"],
-    [...sources[0], "stale"], [...sources[3], "retire"]]) {
+    [...sources[0], "stale"], [...sources[3], "retire"], [...sources[0], "only"], [...sources[1], "only"]]) {
     args.push(cards[["x", "instagram", "linkedin"].indexOf(args[0])]);
     const before = requests;
     const expression = "void (" + runCase + ")(..." + JSON.stringify(args) +
@@ -163,7 +167,7 @@ async function exercise(browser, origin, dir, cards) {
     for (let n = 0; n < 120 && !r; n++) { await delay(100); r = await page.evaluate("window.lab"); }
     console.log(JSON.stringify({ ...r, requests: requests - before }));
     assert.ok(r && !r.failure);
-    if (r.mode === "play") {
+    if (r.mode === "play" || r.mode === "only") {
       assert.ok(r.play && r.firstFrameMs >= 0 && r.lastFrameTime > 1 && r.ended && r.paused && r.frames > 10 && !r.error);
       assert.ok(r.audioDecoded);
     } else if (r.mode === "stale") {

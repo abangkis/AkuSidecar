@@ -44,6 +44,25 @@ func quotePlaybackFixture(t *testing.T, inline bool) domain.Block {
 	return block
 }
 
+func TestTimelineTweetVideoAsset(t *testing.T) {
+	const poster = "https://pbs.twimg.com/tweet_video_thumb/Ab-_9.jpg?name=small"
+	const stream = "https://video.twimg.com/tweet_video/Ab-_9.mp4"
+	for _, raw := range []string{stream, "https://video.twimg.com/tweet_video/ab-_9.mp4", stream + "/other.mp4"} {
+		b := quotePlaybackFixture(t, true)
+		q := map[string]any{"kind": "video", "posterUrl": poster, "playbackUrl": raw, "playbackMode": "inline"}
+		b.QuotedPost["media"] = []map[string]any{q}
+		projectVideoIdentity(&domain.TimelineItem{ID: "card", Source: domain.SourceX, Evidence: &b})
+		m := timelineQuoteMedia(b.QuotedPost["media"])[0]
+		if raw == stream {
+			if projectedRef(m) == "" || m["playbackUrl"] != stream {
+				t.Fatalf("lost matching tweet video %+v", m)
+			}
+		} else if m["playbackUrl"] != nil || m["videoConflict"] != true {
+			t.Fatalf("admitted wrong tweet video %+v", m)
+		}
+	}
+}
+
 func TestTimelineQuotePlaybackHydration(t *testing.T) {
 	previous, current := quotePlaybackFixture(t, false), quotePlaybackFixture(t, true)
 	before, _ := json.Marshal(previous)

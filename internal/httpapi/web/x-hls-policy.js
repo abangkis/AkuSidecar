@@ -10,6 +10,18 @@ function trustedUrl(value, host, base) {
   } catch { return null; }
 }
 
+// URL admission is performed first. Only compare identities actually encoded
+// by the poster, preserving legacy generic posters without a native asset ID.
+export function xProgressiveMatchesPoster(media, playback) {
+  const poster = trustedUrl(media.posterUrl || media.url, "pbs.twimg.com");
+  if (!poster) return true;
+  const path = trustedUrl(playback, "video.twimg.com")?.pathname;
+  const tweet = /^\/tweet_video_thumb\/([\w-]+)(?:\.(?:jpe?g|png|webp))?$/.exec(poster.pathname);
+  if (tweet) return path === "/tweet_video/" + tweet[1] + ".mp4";
+  const asset = /^\/(amplify_video|ext_tw_video|tweet_video)_thumb\/(\d+)\//.exec(poster.pathname);
+  return !asset || !!path?.startsWith("/" + asset[1] + "/" + asset[2] + "/");
+}
+
 export function xTimelineHlsUrl(media, source) {
   if (source !== "x" || media?.kind !== "video" || media.playbackMode !== "inline") return null;
   const poster = trustedUrl(media.posterUrl || media.url, "pbs.twimg.com");
