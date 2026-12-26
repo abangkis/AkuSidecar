@@ -23,6 +23,14 @@ func (c Candidate) protected() bool {
 	return selection.IsProtected(c.CandidateAssessment, c.MaterialChange)
 }
 
+// Keep the admission exception even when a reader has declined this post.
+// Only the ranking advantage attributable solely to novelty can be waived.
+func (c Candidate) noveltyOnly() bool {
+	without := c.CandidateAssessment
+	without.Novelty = 0
+	return c.protected() && !selection.IsProtected(without, c.MaterialChange)
+}
+
 func (c Candidate) valid(at time.Time) bool {
 	return c.EvidenceKey != "" && !c.Ad && !c.Unavailable && (c.Expires.IsZero() || at.Before(c.Expires)) && c.EvidenceStrength >= .35 && (c.base() >= .4 || c.protected())
 }

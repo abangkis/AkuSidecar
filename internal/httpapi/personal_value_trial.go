@@ -58,6 +58,19 @@ func initTrial(db *sql.DB) error {
 	return nil
 }
 
+// Historical selection reasons also include novelty. Recover the actual
+// change flag from the same evidence used during candidate evaluation.
+func trialMaterialChange(row domain.TimelineItem) bool {
+	switch row.Item.KnowledgeDelta {
+	case "material_update", "contradiction":
+		return true
+	case "new_event", "context":
+		return false
+	default:
+		return row.SelectionReason == domain.SelectionProtected
+	}
+}
+
 func (s *Server) personalValueTrial(w http.ResponseWriter, r *http.Request) error {
 	s.trialMu.Lock()
 	defer s.trialMu.Unlock()
@@ -86,7 +99,7 @@ func (s *Server) personalValueTrial(w http.ResponseWriter, r *http.Request) erro
 			continue
 		}
 		v.titles[key] = title
-		v.pool = append(v.pool, pv.Candidate{Source: row.Source, CandidateAssessment: row.Assessment, MaterialChange: row.SelectionReason == domain.SelectionProtected})
+		v.pool = append(v.pool, pv.Candidate{Source: row.Source, CandidateAssessment: row.Assessment, MaterialChange: trialMaterialChange(row)})
 	}
 	// An initial read has no disk side effect. Only explicit feedback creates
 	// the separate database, next to this dev instance's own database.
@@ -119,6 +132,7 @@ type trialResult struct {
 	Topics             []string
 	Before             float64
 	WasSelected        bool
+	NoveltyOverridden  bool
 	LastID, Value      string
 	Item, Reason       string
 	Base, Score        float64
@@ -182,6 +196,7 @@ func (v *valueTrial) preview(w http.ResponseWriter, r *http.Request) error {
 	for i, d := range page.Decisions {
 		x := trialResult{Item: d.Item, Reason: d.Reason, Base: d.Base, Score: d.Score, Eligible: d.Eligible, Selected: selected[d.Item]}
 		x.Before = before.Decisions[i].Score
+		x.NoveltyOverridden = d.NoveltyOverridden
 		x.WasSelected = slices.ContainsFunc(before.Picks, func(p pv.Slot) bool { return p.Item == d.Item })
 		x.Title, x.Source, x.Topics = v.titles[d.Item], v.pool[i].Source, v.pool[i].TopicTags
 		for _, e := range p.Events {

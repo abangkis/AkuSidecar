@@ -48,6 +48,15 @@ func trialFixture(t *testing.T, path string) (*Server, *sql.DB) {
 	return s, db
 }
 
+func TestValueTrialProtectionProvenance(t *testing.T) {
+	for delta, want := range map[string]bool{"new_event": false, "context": false, "material_update": true, "contradiction": true, "": true} {
+		row := domain.TimelineItem{SelectionReason: domain.SelectionProtected, Item: domain.ReasonedItem{KnowledgeDelta: delta}}
+		if trialMaterialChange(row) != want {
+			t.Fatalf("incorrect protection for %q", delta)
+		}
+	}
+}
+
 func TestValueTrialOnRevealedTimeline(t *testing.T) {
 	f := newHTTPTimelineFixture(t)
 	f.s.config.Database.Path = f.s.store.Path()

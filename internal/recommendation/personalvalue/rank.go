@@ -3,6 +3,7 @@ package personalvalue
 import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 	"math"
+	"slices"
 	"time"
 )
 
@@ -15,9 +16,30 @@ type Policy struct {
 }
 type Decision struct {
 	Trace
-	Base, Score    float64
-	Eligible, Goal bool
-	Protected      bool
+	Base, Score       float64
+	Eligible, Goal    bool
+	Protected         bool
+	NoveltyOverridden bool
+}
+
+// Only a current, explicit judgment on this exact source and item can
+// waive priority. Learned topic scores cannot stand in for that judgment.
+func directJudgments(events []Event) map[Aspect]Event {
+	var out map[Aspect]Event
+	for _, e := range events {
+		if e.Kind != "feedback" {
+			continue
+		}
+		k := Aspect{"item:" + e.Item, e.Source}
+		if prev, ok := out[k]; ok && prev.At.After(e.At) {
+			continue
+		}
+		if out == nil {
+			out = make(map[Aspect]Event)
+		}
+		out[k] = e
+	}
+	return out
 }
 
 func aspects(c Candidate) []Aspect {
@@ -38,7 +60,9 @@ func aspects(c Candidate) []Aspect {
 // Quality is decided before ranking. Never compare the adjusted score to
 // admission thresholds. A low rank can still lose a place at capacity.
 func (policy Policy) Evaluate(pool []Candidate, now time.Time) []Decision {
-	profile := policy.Profile.Learn(policy.Access, now)
+	events := policy.Profile.effective(policy.Access, now)
+	profile := policy.Profile.learn(events, now)
+	direct := directJudgments(events)
 	out := make([]Decision, len(pool))
 	for i, c := range pool {
 		d := &out[i]
@@ -57,12 +81,18 @@ func (policy Policy) Evaluate(pool []Candidate, now time.Time) []Decision {
 		d.Eligible = true
 		d.Protected = c.protected()
 		d.Reason = "quality passed"
+		rule, lock := instructions(policy.Rules, c.Source, c.TopicTags, now)
+		judgment := direct[Aspect{"item:" + c.EvidenceKey, c.Source}]
+		if d.Protected && !lock && judgment.Value == "not-useful" && judgment.decayed(now) <= -dormantThreshold && c.noveltyOnly() &&
+			!slices.ContainsFunc(keys, func(k Aspect) bool { return profile[k].State == "lock" }) {
+			d.NoveltyOverridden = true
+			d.Protected = false
+		}
 		if d.Protected {
 			d.Reason = "protected"
 			d.Score = d.Base
 			continue
 		}
-		rule, lock := instructions(policy.Rules, c.Source, c.TopicTags, now)
 		d.Score = d.Base + rule
 		if lock {
 			d.Reason = "locked"

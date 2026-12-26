@@ -90,13 +90,23 @@ func (p Profile) effective(a Access, now time.Time) []Event {
 }
 
 func (p Profile) Learn(a Access, now time.Time) map[Aspect]Finding {
+	return p.learn(p.effective(a, now), now)
+}
+
+func (e Event) decayed(now time.Time) float64 {
+	return weight(e) * math.Exp2(-float64(now.Sub(e.At))/float64(e.halfLife()))
+}
+
+const dormantThreshold = .15
+
+func (p Profile) learn(events []Event, now time.Time) map[Aspect]Finding {
 	out := map[Aspect]Finding{}
-	for _, e := range p.effective(a, now) {
+	for _, e := range events {
 		k := aspectOf(e)
 		life := e.halfLife()
 		expiry := e.At.Add(4 * life)
 		f := out[k]
-		w := weight(e) * math.Exp2(-float64(now.Sub(e.At))/float64(life))
+		w := e.decayed(now)
 		if w < 0 {
 			f.Oppose = append(f.Oppose, e.ID)
 		} else {
@@ -110,7 +120,7 @@ func (p Profile) Learn(a Access, now time.Time) map[Aspect]Finding {
 		}
 		f.Score += w
 		switch v := math.Abs(f.Score); {
-		case v < .15:
+		case v < dormantThreshold:
 			f.State = "dormant"
 		case v < 1.2:
 			f.State = "curiosity"

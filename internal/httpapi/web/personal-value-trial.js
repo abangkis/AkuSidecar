@@ -39,6 +39,7 @@ export async function mountTrial({ document, api, cards, manage, snapshot, repor
       }
       const factors = (row.Factors || []).map(key =>
         key.startsWith("item:") ? "This post only" : key.replace(":", " · "));
+      if (row.NoveltyOverridden) factors.unshift("Your feedback removed the novelty boost");
       output.textContent = [
         row.Selected ? "Would select" : "Would skip", row.Reason,
         (row.Before ?? row.Base).toFixed(3) + " → " + row.Score.toFixed(3), ...factors
