@@ -61,3 +61,44 @@ no other value features. Both policies now protect it despite the ordinary
 score floor. Prior delivery, explicit blocks, Ads, expiry and the evidence
 floor still apply. When protected supply exceeds capacity, selection can
 differ. Count those losses and review them before G3.
+
+## Local topic comparison and independent replay
+
+These opt-in tests run on the local assessment ledger and the matching
+`.value-preview.db` sidecar. Both databases must already exist. With permission
+to use the local preview profile, set `AKU_PERSONAL_VALUE_REPLAY_DB` in the
+test process to the absolute path of the dev ledger and run
+`go test ./internal/store -count=1 -run '^TestPersonalValue.*Replay$' -v`.
+The tests open both files read-only and log aggregate counts. No AI, capture,
+provider calls, writes, dev restart or passive session are required.
+
+- P10 measures reach on up to 1,000 visible organic Timeline rows, keeping
+  the newest assessment per evidence key. It compares the original Personal
+  Value score with an experimental one-hop match on the same platform. The
+  local list in `topic_comparison.go` matches whole normalized tags. Only
+  explicit positive topic choices can contribute. The strongest applicable
+  link gets half the adjustment of one equally recent direct vote. Links never
+  stack or replace an existing effect. This weight is a hypothesis.
+- P11 takes up to 10,000 assessments from completed runs, including candidates
+  rejected before publication. It excludes known Timeline ads, uses the
+  current rules and feedback snapshot, and drops unlinked votes. Any shared
+  evidence key, continuity fingerprint or resolved event ID joins a group.
+  Quarantine groups containing a rated item. Keep the earliest verifiable
+  candidate per remaining group. This conservative check can group distinct
+  developments together and miss paraphrases without a shared identifier.
+  The mutable continuity index reflects the latest known fingerprints.
+- Only candidates first seen and assessed after the last accessible vote
+  enter the later cohort. A candidate with unknown first-seen time stays in
+  the historical comparison. Each cohort uses chronological windows of up to
+  12 candidates with three slots, including a final partial window. These are
+  synthetic choices, independent of actual batch boundaries. Compare the
+  same policy without feedback, with exact feedback, and with related topics.
+  Distinct platform and topic counts are summed across windows. Count protected
+  losses by identity. The eleven shifted partitions test sensitivity to the
+  first window size. They reuse the same candidates and supply no extra samples.
+
+Scoring changes, exposure and diversity cannot establish reader benefit.
+Report the number of windows with more eligible candidates than slots.
+Zero competitive windows or missing independent reader judgments leave
+utility unmeasured. Keep these results separate from the empty-profile
+New comparison and from any decision about G3.
