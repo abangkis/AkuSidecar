@@ -271,7 +271,17 @@ export async function resolveAdditionalSourceMedia({page,source,posts,resolver,f
 
 async function resolveInstagramMediaAttempt(options) { return resolveAdditionalMediaAttempt(options); }
 
-async function resolveAdditionalMediaAttempt({page,resolver,candidateId,deadlineAt,requestProfile,source='instagram',playerIds=[]}) {
+async function resolveAdditionalMediaAttempt(options) {
+  const started=Date.now();
+  const result=await readAdditionalMediaAttempt(options);
+  if(options.source==='linkedin') {
+    result.record.elapsedMs=Math.min(30000,Math.max(0,Date.now()-started));
+    result.record.path=options.playerIds?.length ? 'player' : 'page';
+  }
+  return result;
+}
+
+async function readAdditionalMediaAttempt({page,resolver,candidateId,deadlineAt,requestProfile,source='instagram',playerIds=[]}) {
   const unavailable={status:'unavailable',additions:[],outcome:'skipped',reason:null,
     record:{requestProfile,outcome:'skipped',status:'unavailable',returnedCandidateCount:null,exactCandidateCount:null,
       foreignCandidateCount:null,resolverDiagnostics:null}};
@@ -323,7 +333,10 @@ function safeInstagramResolverDiagnostics(value) {
 
 function safeLinkedInResolverDiagnostics(value) {
   const diagnostics=value && typeof value==='object' && !Array.isArray(value) ? value : {};
-  return {...Object.fromEntries(LINKEDIN_DIAGNOSTIC_FIELDS.map(key=>[key,diagnosticCount(diagnostics[key])])),
+  const allowed=['player_missing','player_not_ready','owner_unverified','owner_conflict','owner_changed',
+    'ambiguous_player','unsupported_stream','traversal_limit','stream_empty','poster_missing','asset_conflict','resolver_unavailable'];
+  return {firstRejection:allowed.includes(diagnostics.firstRejection) ? diagnostics.firstRejection : null,
+    ...Object.fromEntries(LINKEDIN_DIAGNOSTIC_FIELDS.map(key=>[key,diagnosticCount(diagnostics[key])])),
     bounded:typeof diagnostics.bounded==='boolean' ? diagnostics.bounded : null};
 }
 

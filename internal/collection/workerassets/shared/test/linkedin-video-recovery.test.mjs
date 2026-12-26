@@ -36,6 +36,10 @@ test('LinkedIn uses the shared real reader again after hydration and persists co
   const diagnostic=result.posts[0].mediaEvidence.additionalStructuredMedia;
   assert.equal(diagnostic.outcome,'retry_recovered');
   assert.equal(diagnostic.attempts[0].resolverDiagnostics.playerRootCount,1);
+  assert.equal(diagnostic.attempts[0].path,'player');
+  assert.equal(diagnostic.attempts[0].resolverDiagnostics.firstRejection,'player_not_ready');
+  assert.ok(Number.isFinite(diagnostic.attempts[0].elapsedMs));
+  assert.equal(diagnostic.attempts[1].resolverDiagnostics.firstRejection,null);
   assert.equal(diagnostic.attempts[0].resolverDiagnostics.resolvedPlayerCount,0);
   assert.equal(diagnostic.attempts[1].resolverDiagnostics.resolvedPlayerCount,1);
   const observation=toObservation({source:'linkedin',requestedUrl:native,
