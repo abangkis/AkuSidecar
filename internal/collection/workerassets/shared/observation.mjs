@@ -191,10 +191,13 @@ function validatePost(source, post) {
 
 function projectXPlayback(media, policy) {
   return media.map(item => {
-    if (item?.kind !== 'video_poster' || !item.playbackUrl || !policy?.xPlaybackUrl) return item;
+    if (!item || (item.kind !== 'video_poster' && item.kind !== 'video')) return item;
+    const {playbackAlternatives, ...base} = item;
+    if (!item.playbackUrl || !policy?.xPlaybackUrl) return base;
     const playbackUrl = policy.xPlaybackUrl(item.posterUrl || item.url, item.playbackUrl);
-    return playbackUrl ? {...item, kind: 'video', posterUrl: item.posterUrl || item.url,
-      playbackUrl, playbackMode: 'inline'} : {...item, playbackUrl: null, playbackMode: 'native'};
+    if (!playbackUrl) return {...base, playbackUrl: null, playbackMode: 'native'};
+    const projected = {...base, kind: 'video', posterUrl: item.posterUrl || item.url, playbackUrl, playbackMode: 'inline'};
+    return policy.withXAlternative?.(projected, {playbackAlternatives}) ?? projected;
   });
 }
 
@@ -228,7 +231,9 @@ function toBlock(source, post, feedPosition, captureMode = 'owned_worker', xMedi
     const unresolved = limitations.indexOf('video_stream_not_resolved');
     if (unresolved >= 0) limitations[unresolved] = 'video_playback_unverified';
   }
-  const observedPlayback = additionalOwnedVideo || ownedXPlayback || ownedLinkedInDOMPlayback;
+  const incompleteCarousel = source === 'instagram' && media.some(m => m.kind === 'video' && !m.playbackUrl);
+  const observedPlayback = !incompleteCarousel && (additionalOwnedVideo || ownedXPlayback || ownedLinkedInDOMPlayback);
+  if (incompleteCarousel && !limitations.includes('video_stream_not_resolved')) limitations.push('video_stream_not_resolved');
   const recovery = {
     status: structuredResolved ? 'resolved' : unresolvedVideo ? 'partial' : post.mediaEvidence?.status || 'unverified',
     outcome: structuredResolved ? 'verified_owned_playback' : observedPlayback ? 'owned_playback_url_observed' : unresolvedVideo ? 'unresolved'

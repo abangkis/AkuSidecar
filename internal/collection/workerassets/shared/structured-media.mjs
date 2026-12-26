@@ -187,6 +187,8 @@ export async function resolveStructuredMedia({ page, source, posts, resolver, de
         kind: 'video',
         posterUrl: pair.posterUrl,
         playbackUrl: pair.playbackUrl,
+        ...(source === 'x' && typeof item.playbackUrl === 'string' && item.playbackUrl.length <= 2048
+          && /\.m3u8(?:\?|$)/.test(item.playbackUrl) ? {playbackAlternatives:[item.playbackUrl]} : {}),
         playbackMode: 'inline',
         ...(pair.pairing ? { pairing: pair.pairing } : {}),
         ...(pair.width ? { width: pair.width } : {}),
@@ -324,6 +326,10 @@ function verifiedVideoPairs(source, media) {
     const playbackUrl = safePlayback(source, item.playbackUrl);
     const key = posterPathKey(posterUrl);
     if (!posterUrl || !playbackUrl || !key) continue;
+    if (source === 'x') {
+      const encoded = /^\/(amplify_video|ext_tw_video|tweet_video)_thumb\/(\d{1,30})\//.exec(new URL(posterUrl).pathname);
+      if (encoded && !new URL(playbackUrl).pathname.startsWith('/'+encoded[1]+'/'+encoded[2]+'/')) continue;
+    }
     const pair = {
       posterUrl,
       playbackUrl,

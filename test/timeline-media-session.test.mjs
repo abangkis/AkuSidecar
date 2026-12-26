@@ -1,0 +1,103 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createTimelineMedia } from "../internal/httpapi/web/timeline-media.js";
+import { resolveVideo } from "../internal/httpapi/web/video-playback-resolver.js";
+
+function fixture(t,{supported=true}={}) {
+  const old={window:globalThis.window,document:globalThis.document,HTMLVideoElement:globalThis.HTMLVideoElement};
+  t.after(()=>Object.assign(globalThis,old));
+  const shells=[],requests=[],events=[],notices=[];
+  class Element extends EventTarget {
+    constructor(tag){super();this.tagName=tag.toUpperCase();this.isConnected=true;this.paused=true;}
+    setAttribute(){} removeAttribute(){} append(){} replaceChildren(){} remove(){}
+    replaceWith(next){this.isConnected=false;this.shell.current=next;next.shell=this.shell;}
+    play(){this.paused=false;this.dispatchEvent(new Event("play"));return Promise.resolve();}
+    pause(){if(!this.paused){this.paused=true;this.dispatchEvent(new Event("pause"));}}
+    fail(code=2){this.error={code};this.dispatchEvent(new Event("error"));}
+    load(){events.push("release");}
+  }
+  globalThis.window={};
+  globalThis.HTMLVideoElement=Element;
+  globalThis.document={createElement:tag=>new Element(tag),querySelectorAll:sel=>sel.startsWith("video")?
+    shells.map(s=>s.current).filter(v=>v.tagName==="VIDEO"):[]};
+  const state={timelineItems:[]};
+  const safePlaybackUrl=url=>url.endsWith(".mp4")?url:null;
+  const ui=createTimelineMedia({
+    state,sourceLabel:s=>s,sourceDescriptor:()=>({playbackRecoveryCapability:"native_post_recapture"}),
+    getPlaybackRecovery:()=>({enqueue:r=>{requests.push(r);return true;},drain:async()=>{}}),
+    configureNativePostLink(){},safeSourceUrl:u=>u,safePlaybackUrl,recordUIActivity(){},showNotice:s=>notices.push(s),
+    attachHls(video,{url}) {
+      if (!supported) throw Error("unsupported");
+      events.push("attach");
+      assert.match(url,/master\.m3u8$/);
+      return {ready:Promise.resolve(),dispose(){events.push("dispose");}};
+    },
+  });
+  function start(id,mode="mp4") {
+    const shell={current:new Element("button"),append(){},querySelector(s){
+      return s.startsWith("video")&&this.current.tagName!=="VIDEO"?null:this.current;
+    }};
+    shell.current.shell=shell;shells.push(shell);
+    const base="https://video.twimg.com/ext_tw_video/"+id+"/pu/";
+    const posterUrl="https://pbs.twimg.com/ext_tw_video_thumb/"+id+"/pu/img/p.jpg";
+    const slot={kind:"video",posterUrl,playbackMode:"inline",playbackUrl:base+(mode==="hls"?"pl/master.m3u8":"vid/a.mp4"),
+      videoIdentity:{version:1,recoveryVersion:1,assetRef:id,generation:1,role:"primary",strength:"native",candidateRef:"first"}};
+    if (mode==="both") slot.videoIdentity.alternative={candidateRef:"second",playbackUrl:base+"pl/master.m3u8"};
+    const entry={id,source:"x",evidence:{permalink:"https://x.com/user/status/"+id,media:[slot]}};
+    state.timelineItems.push(entry);
+    const choice=resolveVideo(slot,[slot],"x",safePlaybackUrl);
+    ui.activateInlineVideo(shell,{...choice,source:"x",entry,nativePostUrl:entry.evidence.permalink,playbackUrl:choice.inlinePlaybackUrl,posterUrl});
+    return shell;
+  }
+  return {ui,requests,events,notices,start};
+}
+
+for(const code of [2,3,4]) test("MP4 error "+code+" tries one HLS alternative after releasing MP4",t=>{
+  const f=fixture(t),shell=f.start("12345","both"),old=shell.current;
+  old.fail(code);
+  assert.deepEqual(f.events,["release","attach"]);
+  assert.equal(f.requests.length,0);
+  assert.notEqual(shell.current,old);
+  shell.current.fail(code);
+  assert.deepEqual(f.events,["release","attach","dispose","release"]);
+  assert.equal(shell.current.tagName,"A");
+  assert.equal(f.requests.length,code===2?1:0);
+  if(code===2) assert.equal(f.requests[0].target.candidateRef,"second");
+});
+test("unsupported HLS goes native without recovery",t=>{
+  const f=fixture(t,{supported:false}),shell=f.start("12345","hls");
+  assert.equal(shell.current.tagName,"A");
+  assert.equal(f.requests.length,0);
+});
+test("HLS-only disposal is idempotent",t=>{
+  const f=fixture(t),shell=f.start("12345","hls");
+  f.ui.stopObservingInlineVideoVisibility(shell.current);
+  f.ui.stopObservingInlineVideoVisibility(shell.current);
+  assert.deepEqual(f.events,["attach","dispose"]);
+});
+
+test("resume A after B restores recovery to A exactly once", async t=>{
+  const f=fixture(t);
+  const control=f.start("100");
+  control.current.fail();
+  const a=f.start("200"),b=f.start("300");
+  assert.equal(a.current.paused,true);
+  await a.current.play();
+  assert.equal(b.current.paused,true);
+  b.current.fail();
+  const resumed=a.current;
+  resumed.fail();
+  resumed.fail();
+  assert.deepEqual(f.requests.map(r=>r.id),["100","200"]);
+});
+test("detached, paused and retired carousel players cannot recover",async t=>{
+  const f=fixture(t);
+  const paused=f.start("123");
+  paused.current.pause();paused.current.fail();
+  const gone=f.start("456");
+  gone.current.isConnected=false;gone.current.fail();
+  const retired=f.start("789");
+  f.ui.stopObservingInlineVideoVisibilityWithin({querySelectorAll:()=>[retired.current]});
+  await retired.current.play();retired.current.fail();
+  assert.equal(f.requests.length,0);
+});

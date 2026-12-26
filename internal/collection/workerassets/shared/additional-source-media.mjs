@@ -242,7 +242,12 @@ export async function resolveAdditionalSourceMedia({page,source,posts,resolver,f
       : media.some(m=>m.kind==='video' && m.playbackUrl) ? 'owned_playback_url_observed' : 'unknown';
     const ownedPlayback=additions.some(m=>m.kind==='video' && m.playbackUrl);
     const limitations=ownedPlayback ? [...new Set([...(post.limitations || []).filter(v=>v!=='video_stream_not_resolved'),'video_playback_unverified'])] : post.limitations;
-    output.push({...post,media,limitations,mediaExpected:[...new Set([...(post.mediaExpected || []),...(hasVideo ? ['video'] : [])])],mediaEvidence:evidence});
+    const partial = source==='instagram' && media.some(m=>m.kind==='video' && !m.playbackUrl);
+    if (partial) {
+      evidence.expectedWithoutUrl=[...new Set([...(evidence.expectedWithoutUrl || []),'video'])];
+      evidence.videoStreamStatus='unresolved';
+    }
+    output.push({...post,media,limitations:partial ? [...new Set([...(limitations || []),'video_stream_not_resolved'])] : limitations,mediaExpected:[...new Set([...(post.mediaExpected || []),...(hasVideo ? ['video'] : [])])],mediaEvidence:evidence});
   }
   if(mediaSummary) {
     mediaSummary.postCount=output.length;
@@ -452,16 +457,18 @@ export function createInstagramVideoRecovery({browser,resolver,feedResolver,insp
       const caption=result.post.text;
       const enrich=typeof caption==='string' && caption.length>String(post.text || '').length
         && (!visible || caption.replace(/\s+/g,' ').startsWith(visible));
-      const evidence={...(post.mediaEvidence || {}),status:'owned_url_observed_partial',videoStreamStatus:'owned_playback_url_observed',
+      const partial=merged.some(m=>m.kind==='video' && !m.playbackUrl);
+      const evidence={...(post.mediaEvidence || {}),status:'owned_url_observed_partial',videoStreamStatus:partial?'unresolved':'owned_playback_url_observed',
         expectedWithoutUrl:(post.mediaEvidence?.expectedWithoutUrl || []).filter(kind=>!merged.some(m=>m.kind===kind)),
         additionalStructuredMedia:result.post.mediaEvidence.additionalStructuredMedia};
+      if (partial) evidence.expectedWithoutUrl=[...new Set([...evidence.expectedWithoutUrl,'video'])];
       counts.nativeVideoFallbackRecoveredCount++;
       posts.push(withNativeDiagnostic({...post,media:merged,contentKind:'video',
         ...(enrich ? {text:caption,textStatus:'structured_caption_native_id_bound',
           presentation:{...(post.presentation || {}),textSource:'native_shortcode_json'}} : {}),
         mediaExpected:[...new Set([...(post.mediaExpected || []),'video'])],mediaEvidence:evidence,
         limitations:[...new Set([...(post.limitations || []).filter(v=>v!=='video_stream_not_resolved'),
-          'video_playback_unverified',...(enrich && Array.from(caption).length===4000 ? ['text_may_be_truncated'] : [])])]},
+          ...(partial?['video_stream_not_resolved']:[]),'video_playback_unverified',...(enrich && Array.from(caption).length===4000 ? ['text_may_be_truncated'] : [])])]},
         result.outcome,result.elapsedMs));
     }
     return {...snapshot,posts,structuredMediaResolution:{...(snapshot.structuredMediaResolution || {}),...counts}};
@@ -569,6 +576,10 @@ function pairMedia(original,incoming,mediaPairs) {
     remaining.delete(match);
     return [match,item];
   });
+  if (remaining.size && pairs.every(([before])=>before)) {
+    const updates=new Map(pairs);
+    return original.map(before=>[before,updates.get(before)]);
+  }
   for(const value of remaining) pairs.push([value,undefined]);
   return pairs;
 }
@@ -602,11 +613,12 @@ function safeMedia(source,item,candidateId) {
   const url=safeUrl(source,item.posterUrl || item.url);
   if (!url) return null;
   const playback=item.kind==='video' ? safeUrl(source,item.playbackUrl,true) : null;
-  if (item.kind==='video' && !playback) return null;
-  const binding=source==='instagram' && playback && item.videoBinding;
+  const binding=source==='instagram' && item.kind==='video' && item.videoBinding;
+  const posterOnly=binding && item.playbackMode==='native' && item.playbackUrl==null;
+  if (item.kind==='video' && !playback && !posterOnly) return null;
   if(binding && (typeof binding!=='string' || !/^ig1:[A-Za-z0-9_-]{3,80}(?::[1-9]\d{0,29}){3}$/.test(binding)
     || 'instagram:post:'+binding.split(':')[1]!==candidateId)) return null;
-  return {kind:item.kind,url,...(binding ? {videoBinding:binding} : {}),...(playback ? {posterUrl:url,playbackUrl:playback,playbackMode:'inline'} : {}),
+  return {kind:item.kind,url,...(binding ? {videoBinding:binding} : {}),...(item.kind==='video' ? {posterUrl:url,playbackUrl:playback,playbackMode:playback?'inline':'native'} : {}),
     width:Number.isFinite(item.width) ? Math.max(0,Math.round(item.width)) : 0,
     height:Number.isFinite(item.height) ? Math.max(0,Math.round(item.height)) : 0,
     loaded:false,loadedMeaning:'structured_url_observed',sourceKind:'owned_structured_media'};

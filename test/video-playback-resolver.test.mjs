@@ -64,3 +64,17 @@ test("A and B survive busy collection, share dispatch budget, active duplicates 
   await queue.drain();
   assert.deepEqual(calls, ["A", "B", "C"]);
 });
+
+test("one restored X slot has a distinct candidate for its admitted master", async () => {
+  const {videoCandidates}=await import("../internal/httpapi/web/video-playback-resolver.js");
+  const main=xStream("vid/video.mp4"), master=xStream("pl/master.m3u8");
+  main.videoIdentity.alternative={playbackUrl:master.playbackUrl,candidateRef:"alt"};
+  const slot=JSON.parse(JSON.stringify(main));
+  const result=resolveVideo(slot,[slot],"x",mp4);
+  assert.equal(result.inlinePlaybackUrl,main.playbackUrl);
+  assert.equal(result.alternative.hlsPlaylist.url,master.playbackUrl);
+  assert.deepEqual(result.alternative.target,{assetRef:"12345",generation:1,candidateRef:"alt"});
+  assert.equal(videoCandidates(slot).length,2);
+  slot.videoIdentity.alternative.playbackUrl=master.playbackUrl.replace("12345","99999");
+  assert.equal(resolveVideo(slot,[slot],"x",mp4).alternative,null);
+});

@@ -53,6 +53,10 @@ func enrichTimelineQuotePlayback(source domain.Source, previous, current domain.
 			copy["kind"] = "video"
 			copy["playbackMode"] = "inline"
 			copy["playbackUrl"] = candidate["playbackUrl"]
+			delete(copy, "playbackAlternatives")
+			if master := xAlternateMaster(candidate); master != "" {
+				copy["playbackAlternatives"] = []string{master}
+			}
 			updated[index] = copy
 			break
 		}

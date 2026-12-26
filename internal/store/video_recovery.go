@@ -77,7 +77,8 @@ func storedVideoSlot(id string, source domain.Source, b domain.Block, target dom
 			}
 			slot.variants = append(slot.variants, i)
 			candidate := stringValue(identity, "candidateRef")
-			if candidate != target.CandidateRef {
+			alternate, _ := identity["alternative"].(map[string]any)
+			if candidate != target.CandidateRef && (target.CandidateRef == "" || stringValue(alternate, "candidateRef") != target.CandidateRef) {
 				if target.CandidateRef == "" {
 					return slot, false
 				}
@@ -114,16 +115,19 @@ func siblingStream(block domain.Block, index int, stream string) bool {
 	return false
 }
 
-func replacementStream(job domain.MediaRecapture, target domain.VideoTarget, slot videoSlot, observation domain.Observation) (string, string) {
+func replacementStream(job domain.MediaRecapture, target domain.VideoTarget, slot videoSlot, observation domain.Observation) (string, string, string) {
 	source := job.Source
 	item := domain.TimelineItem{ID: job.TimelineID, Source: source}
 	owner := videoOwner(source, slot.owner)
 	reason := "capture_empty"
-	best := ""
+	best, master := "", ""
 	matched := false
 	previous := map[string]bool{}
 	for _, i := range slot.variants {
 		previous[videoStream(source, slot.owner.Media[i])] = true
+		if source == domain.SourceX {
+			previous[xAlternateMaster(slot.owner.Media[i])] = true
+		}
 	}
 	for _, snapshot := range observation.Snapshots {
 		for _, b := range snapshot.Blocks {
@@ -136,7 +140,7 @@ func replacementStream(job domain.MediaRecapture, target domain.VideoTarget, slo
 			}
 			if source == domain.SourceInstagram {
 				if _, ok := instagramBindings(b, next); !ok && next == owner {
-					return "", "ambiguous_asset"
+					return "", "", "ambiguous_asset"
 				}
 			}
 			single := slot.strength == "single"
@@ -145,7 +149,7 @@ func replacementStream(job domain.MediaRecapture, target domain.VideoTarget, slo
 					continue
 				}
 				if videoCount(b) != 1 || matched {
-					return "", "ambiguous_asset"
+					return "", "", "ambiguous_asset"
 				}
 			}
 			projected := projectVideoMedia(item, slot.role, b, next)
@@ -156,11 +160,16 @@ func replacementStream(job domain.MediaRecapture, target domain.VideoTarget, slo
 				}
 				matched = true
 				stream := videoStream(source, b.Media[i])
+				if source == domain.SourceX {
+					if alt := xAlternateMaster(b.Media[i]); alt != "" && !previous[alt] {
+						master = alt
+					}
+				}
 				switch {
 				case stream == "":
 					reason = "invalid_stream"
 				case source == domain.SourceInstagram && (siblingStream(slot.owner, slot.index, stream) || siblingStream(b, i, stream)):
-					return "", "ambiguous_asset"
+					return "", "", "ambiguous_asset"
 				case previous[stream]:
 					reason = "unchanged"
 				case expiredVideo(source, stream):
@@ -178,9 +187,12 @@ func replacementStream(job domain.MediaRecapture, target domain.VideoTarget, slo
 		}
 	}
 	if best != "" {
-		return best, "replacement"
+		return best, master, "replacement"
 	}
-	return "", reason
+	if master != "" {
+		return master, "", "replacement"
+	}
+	return "", "", reason
 }
 
 func completeVideoTarget(ctx context.Context, tx *sql.Tx, job domain.MediaRecapture, observation domain.Observation) (domain.MediaRecapture, error) {
@@ -190,7 +202,7 @@ func completeVideoTarget(ctx context.Context, tx *sql.Tx, job domain.MediaRecapt
 	}
 	target, _ := payloadVideoTarget(job.Payload)
 	slot, valid := storedVideoSlot(job.TimelineID, job.Source, b, target)
-	stream, reason := "", "stale_target"
+	stream, master, reason := "", "", "stale_target"
 	var routeInfo map[string]any
 	if valid {
 		var rejection string
@@ -200,7 +212,7 @@ func completeVideoTarget(ctx context.Context, tx *sql.Tx, job domain.MediaRecapt
 		if rejection != "" {
 			reason = rejection
 		} else {
-			stream, reason = replacementStream(job, target, slot, observation)
+			stream, master, reason = replacementStream(job, target, slot, observation)
 		}
 	}
 	now := domain.Now()
@@ -209,6 +221,7 @@ func completeVideoTarget(ctx context.Context, tx *sql.Tx, job domain.MediaRecapt
 		target.Generation++
 		for _, i := range slot.variants {
 			slot.owner.Media[i]["videoGeneration"] = target.Generation
+			delete(slot.owner.Media[i], "playbackAlternatives")
 			// A refresh follows exhaustion of the old set. Keep its posters and
 			// evidence, but do not give a failed progressive variant priority again.
 			if i != slot.index {
@@ -218,6 +231,9 @@ func completeVideoTarget(ctx context.Context, tx *sql.Tx, job domain.MediaRecapt
 		}
 		m := slot.owner.Media[slot.index]
 		m["kind"], m["playbackMode"], m["playbackUrl"] = "video", "inline", stream
+		if master != "" && stream != master && !hasInlineXHLSPlayback(domain.Block{Media: []map[string]any{m}}) {
+			m["playbackAlternatives"] = []string{master}
+		}
 		m["videoRecovery"] = map[string]any{"outcome": "recovered", "reason": mediaRecaptureReason(job.Payload)}
 		job.Outcome = "recovered"
 		raw, err := json.Marshal(b)

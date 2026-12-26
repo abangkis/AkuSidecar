@@ -218,3 +218,36 @@ func TestVideoIdentityStore(t *testing.T) {
 		})
 	}
 }
+
+func TestVideoIdentityOwnerAndCandidateVersion(t *testing.T) {
+	for _, tc := range []struct {
+		src             domain.Source
+		url, id, stream string
+	}{
+		{domain.SourceLinkedIn, "https://www.linkedin.com/feed/update/urn:li:activity:7411111111111111111/", "linkedin:activity:7411111111111111111", "https://dms.licdn.com/playlist/vid/v2/example/mp4-720p-30fp-crf28/example/0/1"},
+		{domain.SourceFacebook, "https://www.facebook.com/demo/posts/12345", "facebook:post:12345", "https://s.fbcdn.net/clip.mp4"},
+	} {
+		project := func(id, query string, generation int) map[string]any {
+			b := domain.Block{Permalink: tc.url, PlatformID: id, Media: []map[string]any{{"kind": "video", "playbackUrl": tc.stream + query, "playbackMode": "inline", "videoGeneration": generation}}}
+			projectVideoIdentity(&domain.TimelineItem{ID: "card", Source: tc.src, Evidence: &b})
+			return b.Media[0]
+		}
+		a, b, c := project(tc.id, "?token=a", 1), project(tc.id, "?token=b", 1), project(tc.id, "?token=b", 2)
+		if projectedRef(a) == "" || projectedRef(a) != projectedRef(b) || projectedRef(b) != projectedRef(c) {
+			t.Fatalf("%s unstable asset", tc.src)
+		}
+		refs := map[string]bool{}
+		for _, m := range []map[string]any{a, b, c} {
+			id := m["videoIdentity"].(map[string]any)
+			candidate := stringValue(id, "candidateRef")
+			if id["role"] != "primary" || id["strength"] != "single" || candidate == "" || refs[candidate] {
+				t.Fatalf("%s invalid candidate", tc.src)
+			}
+			refs[candidate] = true
+		}
+		conflict := project(tc.id+"9", "", 1)
+		if projectedRef(conflict) != "" || conflict["playbackUrl"] != nil || conflict["videoConflict"] != true {
+			t.Fatalf("%s conflicting owner", tc.src)
+		}
+	}
+}

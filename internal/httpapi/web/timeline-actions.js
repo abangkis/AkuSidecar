@@ -351,11 +351,11 @@ export function createTimelineActions({
       if (captureMode === "background" && completed?.outcome !== "recovered" && bridgeCollector) {
         if (instagramPlayback) clearNotice();
         state.foregroundRecaptureOffers.set(key, reason);
-        await refreshTimeline();
+        await refreshTimeline({ preserveScroll: true });
         return;
       }
       state.foregroundRecaptureOffers.delete(key);
-      await refreshTimeline(instagramPlayback ? { preserveScroll: true } : undefined);
+      await refreshTimeline(instagramPlayback || target ? { preserveScroll: true } : undefined);
       const notice = $("#provider-notice");
       notice.className = "notice notice-complete";
       notice.setAttribute("role", "status");

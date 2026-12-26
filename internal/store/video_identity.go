@@ -32,6 +32,17 @@ func videoOwner(source domain.Source, b domain.Block) string {
 			return ""
 		}
 		return id
+	case domain.SourceFacebook:
+		// Older video cards use facebook:video:<id>. Compare the ID with
+		// the post route but keep the existing owner key for stored jobs.
+		id := strings.Replace(b.PlatformID, "facebook:video:", "facebook:post:", 1)
+		if strings.HasPrefix(id, "facebook:post:") && domain.ReplyPostIdentity(source, id, b.Permalink) == "" {
+			return ""
+		}
+	case domain.SourceLinkedIn:
+		if b.PlatformID != "" && strings.HasPrefix(owner, "linkedin:") && domain.NormalizeNativeIdentity(source, b.PlatformID) != owner {
+			return ""
+		}
 	case domain.SourceInstagram:
 		if b.PlatformID != "" && domain.NormalizeNativeIdentity(source, b.PlatformID) != owner {
 			return ""
@@ -80,6 +91,31 @@ func instagramBindings(b domain.Block, owner string) (map[int]string, bool) {
 	return ids, true
 }
 
+// Only the first captured alternative is in contract. Recheck ownership
+// against the displayed poster after JSON round trips and before recovery.
+func xAlternateMaster(m map[string]any) string {
+	var raw string
+	switch variants := m["playbackAlternatives"].(type) {
+	case []string:
+		if len(variants) == 1 {
+			raw = variants[0]
+		}
+	case []any:
+		if len(variants) == 1 {
+			raw, _ = variants[0].(string)
+		}
+	}
+	if raw == "" || raw == stringValue(m, "playbackUrl") || !timelineQuotePlaybackValid(m, timelineQuoteVideoAsset(m)) {
+		return ""
+	}
+	alternate := maps.Clone(m)
+	alternate["playbackUrl"] = raw
+	if !hasInlineXHLSPlayback(domain.Block{Media: []map[string]any{alternate}}) {
+		return ""
+	}
+	return raw
+}
+
 func projectVideoMedia(item domain.TimelineItem, role string, b domain.Block, owner string) []map[string]any {
 	media := make([]map[string]any, len(b.Media))
 	single := videoCount(b) == 1
@@ -97,7 +133,9 @@ func projectVideoMedia(item domain.TimelineItem, role string, b domain.Block, ow
 		delete(m, "videoGeneration")
 		delete(m, "videoBinding")
 		delete(m, "videoIdentity")
-		if owner == "" && videoEntry(m) && (role == "quote" || (item.Source == domain.SourceInstagram && raw["videoBinding"] != nil)) {
+		delete(m, "playbackAlternatives")
+		if owner == "" && videoEntry(m) && (role == "quote" || (item.Source == domain.SourceInstagram && raw["videoBinding"] != nil) ||
+			(b.PlatformID != "" && directPostIdentity(item.Source, b.Permalink) != "")) {
 			delete(m, "playbackUrl")
 			delete(m, "playbackMode")
 			m["videoConflict"] = true
@@ -135,7 +173,13 @@ func projectVideoMedia(item domain.TimelineItem, role string, b domain.Block, ow
 			identity["recoveryVersion"] = 1
 			identity["generation"] = videoGeneration(raw)
 			if stream := videoStream(item.Source, m); stream != "" {
-				identity["candidateRef"] = videoRef(ref, item.Source, "candidate", role+fmt.Sprint(identity["generation"]), stream)
+				candidateScope := role + fmt.Sprint(identity["generation"])
+				identity["candidateRef"] = videoRef(ref, item.Source, "candidate", candidateScope, stream)
+				if item.Source == domain.SourceX && asset != "single" {
+					if master := xAlternateMaster(raw); master != "" {
+						identity["alternative"] = map[string]any{"playbackUrl": master, "candidateRef": videoRef(ref, item.Source, "candidate", candidateScope, master)}
+					}
+				}
 				if expiredVideo(item.Source, stream) {
 					identity["rejection"] = "expired"
 				}

@@ -51,3 +51,22 @@ test("source-specific playable URLs suppress unresolved-video recovery; images a
   assert.equal(f.context.safePlaybackUrl("https://video.twimg.com/ext_tw_video/12345/master.m3u8", "x"), null);
   assert.equal(f.context.mediaRecaptureReasonForEntry({ source: "x", item: { sourceUrl: "https://evil.test/status/12345" }, evidence: { contentKind: "video" } }), "missing_media");
 });
+
+test("Sidecar and Timeline share the same read-only video decisions", async () => {
+  const {currentVideoCandidate,resolveVideo}=await import("../internal/httpapi/web/video-playback-resolver.js");
+  const {readFileSync}=await import("node:fs");
+  const f=fixture();
+  for(const row of JSON.parse(readFileSync(new URL("./fixtures/video-decisions.json",import.meta.url)))) {
+    const m=row.media[0];
+    if(!m){assert.equal(row.action,"missing");continue;}
+    const id={version:1,recoveryVersion:1,generation:m.videoGeneration,assetRef:"owner",role:"primary",strength:"native",candidateRef:m.playbackUrl?"choice":undefined};
+    m.videoIdentity=id;
+    const choice=resolveVideo(m,row.media,"x",f.context.safePlaybackUrl);
+    const missing=videoPlaybackMissing(row,"x",f.context.safePlaybackUrl);
+    const got=choice.rejected.includes("ownership_conflict")?"native":
+      !currentVideoCandidate(row.media,{...id,generation:1})?"reload":missing?"recapture":"play";
+    assert.equal(got,row.action,row.name);
+    assert.equal(!!(choice.hlsPlaylist||choice.inlinePlaybackUrl),!missing);
+  }
+  assert.equal(f.calls.length,0);
+});

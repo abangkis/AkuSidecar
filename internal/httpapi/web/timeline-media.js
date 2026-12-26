@@ -2,16 +2,18 @@ import { boundedTimelineMedia, mediaViewerCanPan, mediaViewerPanPosition, moveTi
 import { collectionModeState } from "./collection-mode.js";
 import { reserveMediaDimensions } from "./timeline-media-layout.js";
 import { attachTimelineHls } from "./timeline-hls-player.js";
-import { resolveVideo } from "./video-playback-resolver.js";
+import { resolveVideo, currentVideoCandidate } from "./video-playback-resolver.js";
 import { createTimelineVideoQuality } from "./timeline-video-quality.js";
 import { createInstagramRecoveryStatus, instagramResumeMs } from "./instagram-recovery-status.js";
 import { instagramExpiryHint, observeInstagramPlayback } from "./instagram-playback-diagnostics.js";
 
 export function createTimelineMedia({
+  attachHls = attachTimelineHls,
   $, buildMediaRecaptureButton, buildForegroundRecaptureOffer, configureNativePostLink, getPlaybackRecovery, refreshTimeline, recordUIActivity, safeMediaUrl, safePlaybackUrl, safeSourceUrl, showNotice, sourceDescriptor, sourceLabel, state
 }) {
   let inlineVideoVisibilityObserver = null;
   const hlsPlaybackSessions = new WeakMap();
+  const retiredPlayers = new WeakSet();
   // The refresh replaces the entire card. Keep playback details on the new
   // control only; queued callbacks retain neither the old DOM nor the entry.
   const instagramPosters = new WeakMap();
@@ -36,14 +38,18 @@ export function createTimelineMedia({
       // A completed job does not guarantee that the Timeline reload succeeded.
       const media = state?.timelineItems?.find(item => item.id === id)?.evidence?.media;
       const current = target ? media?.find(m => m.videoIdentity?.assetRef === target.assetRef) : media?.[index];
-      if (target && current?.videoIdentity?.generation !== target.generation + 1) {
+      if ((Array.isArray(state?.timelineItems) && !current) ||
+          (target && current?.videoIdentity?.generation !== target.generation + 1)) {
+        if (current?.playbackUrl === failedUrl) instagramStatus.set(key, failedUrl, "failed");
         showNotice("The updated video is unavailable. Select the current video to try again.");
         return false;
       }
-      if (target && current?.playbackUrl && current.playbackUrl !== failedUrl && !instagramExpiryHint(current.playbackUrl)) {
-        instagramStatus.set(key, current.playbackUrl, "ready");
+      const choice = target && resolveVideo(current, media, "instagram", safePlaybackUrl);
+      if (target && (!choice.inlinePlaybackUrl || choice.stale || !choice.target?.candidateRef)) {
+        showNotice("No current video link is available. Refresh the video or open the native post.");
+        return false;
       }
-      if (current && safePlaybackUrl(current.playbackUrl, "instagram") === failedUrl) {
+      if (current && (choice?.inlinePlaybackUrl || safePlaybackUrl(current.playbackUrl, "instagram")) === failedUrl) {
         instagramStatus.set(key, failedUrl, "failed");
         showNotice("The new video link is unavailable. Retry or open the native post.");
         return false;
@@ -52,10 +58,12 @@ export function createTimelineMedia({
         const next = instagramPosters.get(control);
         if (next?.entry.id !== id || (target ? next.target?.assetRef !== target.assetRef : next.index !== index)) continue;
         const recovery = next.entry.evidence?.mediaRecovery;
+        if (target && (next.target.candidateRef !== choice.target.candidateRef ||
+            next.playbackUrl !== choice.inlinePlaybackUrl)) continue;
         if ((target ? next.target.generation !== target.generation + 1 : recovery?.reason !== "playback_error" || recovery.outcome !== "recovered")
           || next.playbackUrl === failedUrl || instagramExpiryHint(next.playbackUrl)) {
           instagramStatus.set(key, next.playbackUrl, "failed");
-          return;
+          return false;
         }
         instagramStatus.set(key, next.playbackUrl, "ready");
         if (manual) return;
@@ -248,7 +256,7 @@ export function createTimelineMedia({
     const hlsPlaylist = value.inlinePlaybackUrl ? null : value.hlsPlaylist;
     const index = value.mediaIndex ?? 0;
     const target = value.target;
-    const allowRecovery = Boolean(target || !value.ambiguous && !value.videoIdentity && !value.videoConflict);
+    const allowRecovery = !value.videoConflict && Boolean(target || !value.ambiguous && !value.videoIdentity);
     const stale = value.stale && allowRecovery;
     const key = source === "instagram" && entry?.id && value.inlinePlaybackUrl ? entry.id + ":" + (target?.assetRef ?? index) : null;
     const phase = key && instagramStatus.phaseFor(key, value.inlinePlaybackUrl);
@@ -322,26 +330,32 @@ export function createTimelineMedia({
     return control;
   }
 
-  function activateInlineVideo(shell, { playbackUrl, hlsPlaylist, posterUrl, alt, source, nativePostUrl, width, height, entry = null, index = 0, target, videoRecovery, allowRecovery = true, alternative, deadline = performance.now() + instagramResumeMs, previousCodecError = false }, automatic = false, retry = false) {
+  function activateInlineVideo(shell, { playbackUrl, hlsPlaylist, posterUrl, alt, source, nativePostUrl, width, height, entry = null, index = 0, target, videoRecovery, allowRecovery = true, alternative, fallbackAttempt = false, deadline = performance.now() + instagramResumeMs, previousCodecError = false }, automatic = false, retry = false) {
     if (!shell || shell.querySelector("video.source-layout-inline-video")) return;
     if (target && state?.timelineItems) {
       const current = state.timelineItems.find(item => item.id === entry?.id)
         ?? state.timelineAds?.find(item => item.id === entry?.id);
-      const matches = [...(current?.evidence?.media ?? []), ...(current?.evidence?.quotedPost?.media ?? [])]
-        .some(({ videoIdentity: id }) => id?.assetRef === target.assetRef
-          && id.generation === target.generation && id.candidateRef === target.candidateRef);
-      if (!matches) {
+      const media = [...(current?.evidence?.media ?? []), ...(current?.evidence?.quotedPost?.media ?? [])];
+      const matches = currentVideoCandidate(media, target);
+      const choice = matches && resolveVideo(matches, fallbackAttempt ? [] : media, source, safePlaybackUrl);
+      if (!choice || !(choice.inlinePlaybackUrl || choice.hlsPlaylist) ||
+          (fallbackAttempt && choice.target?.candidateRef !== target.candidateRef)) {
         playSequence++;
         showNotice("Video changed. Select the current video to try again.");
         if (!automatic) void refreshTimeline?.({ preserveScroll: true });
         return;
       }
+      // Expiry and available variants can change between render and Play.
+      playbackUrl = choice.inlinePlaybackUrl;
+      hlsPlaylist = choice.hlsPlaylist;
+      target = choice.target;
+      alternative = fallbackAttempt ? null : choice.alternative;
     }
     const control = shell.querySelector(".source-layout-media-item");
     if (!control) return;
     const key = source === "instagram" && entry?.id ? entry.id + ":" + (target?.assetRef ?? index) : null;
     if (key) instagramStatus.clear(key);
-    const sequence = ++playSequence;
+    let sequence = ++playSequence;
     const video = document.createElement("video");
     reserveMediaDimensions(video, { width, height });
     video.className = "source-layout-inline-video";
@@ -361,6 +375,17 @@ export function createTimelineMedia({
       }) : null;
     video.setAttribute("aria-label", `${sourceLabel(source)} video`);
     video.addEventListener("play", () => {
+      if (fallbackUsed || retiredPlayers.has(video) || !video.isConnected || video.paused) return;
+      // A resumed native control is a new intent, unlike a queued play
+      // event from a superseded player that never actually resumed.
+      if (cancelled) {
+        sequence = ++playSequence;
+        deadline = performance.now() + instagramResumeMs;
+        automatic = false;
+      } else if (sequence !== playSequence) {
+        video.pause();
+        return;
+      }
       cancelled = false;
       pauseOtherInlineVideos(video);
       recordUIActivity(false);
@@ -374,14 +399,15 @@ export function createTimelineMedia({
     video.addEventListener("pause", () => { if (!video.error && !fallbackUsed) cancelled = true; });
     let qualityControl;
     const useNativeFallback = (failure) => {
-      if (fallbackUsed || cancelled || sequence !== playSequence || video.error?.code === 1) return;
+      if (fallbackUsed || cancelled || retiredPlayers.has(video) || sequence !== playSequence || video.error?.code === 1) return;
       const codecError = video.error?.code === 4 || video.error?.code === 3 || failure?.name === "NotSupportedError";
       fallbackUsed = true;
-      qualityControl?.dispose();
-      if (!video.isConnected) return;
+      if (!hlsPlaybackSessions.has(video)) qualityControl?.dispose();
       stopObservingInlineVideoVisibility(video);
+      if (!video.isConnected) return;
       video.pause();
       video.removeAttribute("src");
+      video.load?.();
       video.replaceWith(buildVideoPosterControl({
         width,
         height,
@@ -390,9 +416,11 @@ export function createTimelineMedia({
         source,
         nativePostUrl,
       }));
-      if (alternative && !automatic) {
+      if (alternative && !automatic && !fallbackAttempt &&
+          alternative.target?.assetRef === target?.assetRef && alternative.target?.generation === target?.generation &&
+          (alternative.playbackUrl || alternative.hlsPlaylist?.url) !== (playbackUrl || hlsPlaylist?.url)) {
         activateInlineVideo(shell, { ...alternative, posterUrl, alt, source, nativePostUrl, width, height,
-          entry, index, deadline, previousCodecError: codecError, allowRecovery });
+          entry, index, deadline, previousCodecError: codecError, allowRecovery, fallbackAttempt: true });
         return;
       }
       if (automatic) {
@@ -420,7 +448,7 @@ export function createTimelineMedia({
         let session;
         qualityControl = createTimelineVideoQuality(quality => session?.setQuality(quality));
         shell.append(qualityControl.element);
-        session = attachTimelineHls(video, {
+        session = attachHls(video, {
           ...hlsPlaylist,
           onState: playbackState => { if (!fallbackUsed) qualityControl.update(playbackState); },
           onError: useNativeFallback,
@@ -509,6 +537,7 @@ export function createTimelineMedia({
   }
 
   function stopObservingInlineVideoVisibility(video) {
+    retiredPlayers.add(video);
     inlineVideoVisibilityObserver?.unobserve(video);
     hlsPlaybackSessions.get(video)?.dispose();
     hlsPlaybackSessions.delete(video);

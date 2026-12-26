@@ -20,6 +20,7 @@ import { createScrollIdleGate } from "./timeline-scroll-layout.js";
 
 import { createScrollPerformanceTrace } from "./scroll-performance-trace.js";
 
+import { currentVideoCandidate } from "./video-playback-resolver.js";
 import { createPlaybackRecoveryQueue } from "./playback-recovery-queue.js";
 
 
@@ -1835,12 +1836,10 @@ const playbackRecovery = createPlaybackRecoveryQueue({
     if ((entry?.source || entry?.item?.source) !== request.source
       || !safeSourceUrl(entry.item?.sourceUrl || entry.evidence?.permalink, request.source)) return null;
     if (request.target) {
-      const { assetRef, generation, candidateRef } = request.target;
-      return [...(entry.evidence?.media ?? []), ...(entry.evidence?.quotedPost?.media ?? [])].some(media => {
-        const id = media.videoIdentity;
-        return id?.recoveryVersion === 1 && id.assetRef === assetRef && id.generation === generation
-          && id.candidateRef === candidateRef && media.playbackMode === "inline" && media.playbackUrl === request.playbackUrl;
-      }) ? entry : null;
+      const media = currentVideoCandidate([...(entry.evidence?.media ?? []),
+        ...(entry.evidence?.quotedPost?.media ?? [])], request.target);
+      return request.target.candidateRef && media?.playbackMode === "inline" &&
+        media.playbackUrl === request.playbackUrl ? entry : null;
     }
     return entry.evidence?.media?.some((media) => media.playbackMode === "inline"
       && safePlaybackUrl(media.playbackUrl, request.source) === request.playbackUrl) ? entry : null;

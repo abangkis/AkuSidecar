@@ -26,7 +26,7 @@ export function createPlaybackRecoveryQueue({ isReady, resolveEntry, recover, ma
         request.onPhase?.("limited", Math.max(1, blocked.at + instagramWindowMs - now()));
         return false;
       }
-    } else if (history.at(-1)?.key === key && history.at(-1)?.url === request.playbackUrl) return false;
+    } else if (history.some(item => item.key === key && item.url === request.playbackUrl)) return false;
     if (!pending.has(key) && pending.size >= maxEntries) {
       request.onPhase?.("limited", 30_000);
       return false;
@@ -58,7 +58,10 @@ export function createPlaybackRecoveryQueue({ isReady, resolveEntry, recover, ma
         }
         if (!attempted.has(id) && attempted.size >= maxEntries) attempted.delete(attempted.keys().next().value);
         // Count only dispatched jobs. A replacement can itself be stale.
-        const previous = request.source === "instagram" ? (attempted.get(id) ?? []).slice(1 - instagramAttemptLimit) : [];
+        // Dispatching B must not re-enable the failed request for A.
+        const history = attempted.get(id) ?? [];
+        const previous = request.source === "instagram" ? history.slice(1 - instagramAttemptLimit)
+          : history.filter(item => item.key !== key).slice(-19);
         attempted.delete(id);
         const attempt = { key, url: request.playbackUrl, at: now() };
         active = key;

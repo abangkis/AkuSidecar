@@ -87,7 +87,7 @@ for(const spec of [
   {name:'caption',verdict:'complete'},
   {name:'owned image',image:true,verdict:'complete'},
   {name:'detected image without URL',image:true,missing:true,verdict:'usable_degraded'},
-  {name:'video poster without playback',video:true,verdict:'complete',limitation:'video_stream_not_resolved'},
+  {name:'video poster without playback',video:true,verdict:'usable_degraded',limitation:'video_stream_not_resolved'},
   {name:'owned video URL without playback verification',video:true,playback:true,verdict:'complete'},
   {name:'collapsed caption with no mutation authority',collapsed:true,verdict:'complete',limitation:'text_may_be_collapsed'},
   {name:'media-only post',image:true,text:'',verdict:'complete'},
@@ -125,7 +125,7 @@ test('Instagram terminal policy reassesses recovered media and never accepts pag
   assert.equal(contract.assess(candidate,unknown,'unknown').verdict,'complete');
   assert.throws(()=>instagramCandidateQualityPolicyFor(assets.filter(a=>a.relative!=='AkuBridge/capture-quality-policy.js')),/Instagram candidate quality asset is required/);
   assert.equal(instagramCandidateQualityPolicyFor(assets),contract);
-  assert.equal(f.context.AkuSourceAdapters.get('instagram').mediaAcquisition.isComplete,undefined,'no new acquisition semantics');
+  assert.equal(f.context.AkuSourceAdapters.get('instagram').mediaAcquisition.isComplete([{kind:'video',playbackMode:'native'}]),false,'a poster does not resolve a video');
   const withoutFacts=toObservation({source:'instagram',requestedUrl:'https://www.instagram.com/',
     snapshots:[{posts:[{id:candidate.platformId,...candidate}]}],capturedAt:'2026-11-15T00:00:00Z',instagramCandidateQualityPolicy:contract});
   assert.equal(withoutFacts.snapshots[0].blocks[0].captureQuality.status,'unverified');

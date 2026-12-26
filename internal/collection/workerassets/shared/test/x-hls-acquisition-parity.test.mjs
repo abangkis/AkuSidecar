@@ -153,6 +153,8 @@ test('progressive DOM MP4 takes precedence over an observed HLS master in both c
     const block = observation(await f.snapshot(), f.context.AkuBoundedCapturePolicy).snapshots[0].blocks[0];
     assert.deepEqual(mediaURLs(block.media), mediaURLs(f.windowed()));
     assert.equal(block.media[0].playbackUrl, mp4);
+    assert.deepEqual(Array.from(block.media[0].playbackAlternatives), [master]);
+    assert.deepEqual(Array.from(f.windowed()[0].playbackAlternatives), [master]);
   }
 });
 
@@ -167,6 +169,7 @@ test('structured own MP4 can still upgrade an internal HLS poster before final p
     deadlineAt: Date.now() + 1000 });
   const block = observation({ ...snapshot, posts: resolved.posts }, f.context.AkuBoundedCapturePolicy).snapshots[0].blocks[0];
   assert.equal(block.media[0].playbackUrl, mp4);
+  assert.deepEqual(Array.from(block.media[0].playbackAlternatives), [master]);
   assert.equal(block.media[0].kind, 'video');
 });
 
@@ -301,4 +304,15 @@ test('native-capability capture composition consumes the real staged policy with
   assert.equal(f.context.AkuWorkerCapturePolicy.allowContentExpansion, false);
   assert.equal(browser.createTemporaryPage, undefined);
   assert.equal(result.snapshots[0].blocks[0].mediaRecovery.outcome, 'owned_playback_url_observed');
+});
+
+test("standalone observation policy keeps only one same-asset master", async () => {
+  const {boundedCapturePolicyFor}=await import("../capture-primitives.mjs");
+  const policy=boundedCapturePolicyFor([{relative:"AkuBridge/bounded-capture-policy.js",content:scripts["bounded-capture-policy.js"]}]);
+  const f=fixture({ownVideos:[video(poster,mp4)],resources:[entry(master)]});
+  const snap=await f.snapshot();
+  const project=()=>observation(snap,policy).snapshots[0].blocks[0].media[0];
+  assert.deepEqual(Array.from(project().playbackAlternatives),[master]);
+  snap.posts[0].media[0].playbackAlternatives=[quoteMaster];
+  assert.equal(project().playbackAlternatives,undefined);
 });

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 import { createPlaybackRecoveryQueue } from "../internal/httpapi/web/playback-recovery-queue.js";
+import { currentVideoCandidate } from "../internal/httpapi/web/video-playback-resolver.js";
 import { collectionModeState } from "../internal/httpapi/web/collection-mode.js";
 
 const request = (id, playbackUrl = `https://s.cdninstagram.com/${id}.mp4`) => ({ id, source: "instagram", playbackUrl });
@@ -55,7 +56,7 @@ function uiFixture() {
   const requests = []; const notices = []; const waits = []; const elements = new Map();
   const state = { session: { id: "batch" }, timelineItems: [entry], foregroundRecaptureOffers: new Map(),
     bootstrap: { onboarding: { status: "completed" }, collectionRuntime: { available: true, effective: "headless", state: "ready", activeLeases: 1 } } };
-  const context = { state, requests, notices, waits, URL, console, createPlaybackRecoveryQueue, collectionModeState,
+  const context = { state, requests, notices, waits, URL, console, createPlaybackRecoveryQueue, collectionModeState, currentVideoCandidate,
     sourceDescriptor: () => ({ playbackRecoveryCapability: "native_post_recapture" }),
     safeSourceUrl: (url) => url?.startsWith("https://www.instagram.com/p/") ? url : null,
     showNotice: (s) => notices.push(s), showError: (e) => assert.fail(e), clearNotice() {},
@@ -83,7 +84,7 @@ test("targeted dispatch sends only references and drops stale queued generations
   for (const stale of [false, true]) {
     const f = uiFixture();
     const target = { assetRef: "B", generation: 2, candidateRef: "B2" };
-    f.entry.evidence.media[0].videoIdentity = { ...target, recoveryVersion: 1 };
+    f.entry.evidence.media[0].videoIdentity = { ...target, version: 1, recoveryVersion: 1 };
     f.context.queueInlinePlaybackRecovery(f.entry, "instagram", request("ig").playbackUrl, undefined, undefined, false, target);
     if (stale) f.entry.evidence.media[0].videoIdentity.generation++;
     f.state.session = null;
@@ -166,4 +167,33 @@ test("Instagram bounds changing links per card, with a rolling retry window", as
   assert.equal(await attempt("ig", "c"), true);
   assert.deepEqual(calls, ["ig", "ig", "other", "ig"]);
   for (const url of ["a", "b", "c"]) assert.equal(await attempt("x", url, "x"), true);
+});
+
+test("separate assets do not reset one another after a failed dispatch", async () => {
+  let ready=false,active=0;
+  const calls=[];
+  const queue=createPlaybackRecoveryQueue({isReady:()=>ready,resolveEntry:r=>r,recover:async (entry,target,sent)=>{
+    assert.equal(active++,0);sent();calls.push(target.assetRef);await settle();active--;return false;
+  }});
+  const make=(assetRef,generation=1)=>({id:"card",source:"x",target:{assetRef,generation,candidateRef:assetRef+generation},playbackUrl:assetRef+".mp4"});
+  assert.ok(queue.enqueue(make("A")));assert.ok(queue.enqueue(make("B")));assert.equal(queue.enqueue(make("A")),false);
+  await queue.drain();assert.deepEqual(calls,[]);
+  ready=true;await queue.drain();assert.deepEqual(calls,["A","B"]);
+  assert.equal(queue.enqueue(make("A")),false);
+  assert.ok(queue.enqueue(make("A",2)));await queue.drain();
+  assert.deepEqual(calls,["A","B","A"]);
+});
+
+test("removed cards and transport failure release UI collection", async () => {
+  for (const remove of [true,false]) {
+    const f=uiFixture();
+    f.context.queueInlinePlaybackRecovery(f.entry,"instagram",request("ig").playbackUrl);
+    if(remove) f.state.timelineItems=[];
+    f.state.session=null;f.state.bootstrap.collectionRuntime.activeLeases=0;
+    f.context.syncRunButtons();await settle();
+    if(!remove){f.waits[0]({outcome:"unavailable"});await settle();}
+    assert.equal(f.requests.length,remove?0:1);
+    assert.ok(!f.state.mediaRecaptureActive);
+    assert.ok(f.context.playbackRecoveryReady());
+  }
 });

@@ -8,13 +8,37 @@ export function videoTarget(identity) {
   return { assetRef, generation, ...(candidateRef ? { candidateRef } : {}) };
 }
 
+// The server binds the optional master to this slot, role and generation.
+// Never expand a raw capture field into another display tile.
+export function videoCandidates(media) {
+  const id = media?.videoIdentity;
+  const alt = id?.alternative;
+  if (!alt?.candidateRef || !id.candidateRef || id.strength !== "native" || !videoTarget(id) ||
+      alt.candidateRef === id.candidateRef || media.videoConflict ||
+      !timelineHlsPlayback({...media, playbackUrl:alt.playbackUrl}, "x")) return [media];
+  return [media, {...media, playbackUrl: alt.playbackUrl,
+    videoIdentity: {...id, candidateRef:alt.candidateRef, alternative:undefined}}];
+}
+
+export function currentVideoCandidate(media, target) {
+  if (!target) return null;
+  return media.flatMap(videoCandidates).find(item => {
+    const id = videoTarget(item?.videoIdentity);
+    return !item?.videoConflict && id?.assetRef === target.assetRef && id.generation === target.generation
+      && id.candidateRef === target.candidateRef;
+  }) ?? null;
+}
+
 // Keep alternatives only for the same provider-proven asset. Legacy records
 // can play their own URL but cannot contribute a variant to another entry.
 export function resolveVideo(value, values, source, safePlaybackUrl, now = Date.now()) {
   const binding = value.videoIdentity;
+  if (value.videoConflict) return { target:null, stale:false, alternative:null, rejected:["ownership_conflict"] };
   const candidates = [], rejected = [];
   const seen = new Set();
-  for (const m of [value, ...(binding?.strength === "native" ? values : [])]) {
+  const pool = [value, ...(binding?.strength === "native" ? values : [])];
+  for (const m of source === "x" ? pool.flatMap(videoCandidates) : pool) {
+    if (!m) continue;
     const id = m.videoIdentity;
     if (m !== value && !(binding?.strength === "native" && binding.assetRef && binding.assetRef === id?.assetRef
       && binding.generation === id.generation && binding.role === id.role && id.strength === "native")) continue;

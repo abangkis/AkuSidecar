@@ -285,7 +285,7 @@ test("targeted resume follows B across reorder, rejects A and respects autoplay 
   f.current.dispatchEvent(new Event("click"));
   assert.deepEqual(f.queued[0].target, target);
   const resume = () => f.queued[0].onRecovered("ig", f.expired);
-  f.state.timelineItems = [{ id: "ig", evidence: { media: [{ videoIdentity: updated, playbackUrl: f.fresh }] } }];
+  f.state.timelineItems = [{ id: "ig", evidence: { media: [{ videoIdentity: { version:1, recoveryVersion:1, ...updated }, playbackUrl: f.fresh, playbackMode:"inline", kind:"video" }] } }];
   f.ui.buildVideoMedia({ inlinePlaybackUrl: f.fresh, target: { ...updated, assetRef: "A" }, mediaIndex: 1 }, "instagram", f.nativePostUrl, f.entry);
   resume();
   assert.deepEqual(f.assignments, []);
@@ -309,3 +309,50 @@ test("autoplay rejection leaves the video controls available without retrying", 
   assert.match(f.notices.at(-1), /Select Play/);
   assert.equal(instagramPlaybackEvents().at(-1).rejection, "NotAllowedError");
 });
+
+test("Play rechecks expiry and chooses a current same-generation sibling variant before recovery", t => {
+  const f=playbackFixture(t);
+  let now=0x70000000*1000-1;
+  t.mock.method(Date,"now",()=>now);
+  const url="https://s.cdninstagram.com/clip.mp4?oe=70000000";
+  const target={assetRef:"B",generation:1,candidateRef:"first"};
+  const make=(playbackUrl,changes)=>({kind:"video",playbackMode:"inline",playbackUrl,
+    videoIdentity:{version:1,recoveryVersion:1,strength:"native",role:"primary",...target,...changes}});
+  const media=[make(url,{}),make(f.fresh+"&other",{assetRef:"A",candidateRef:"other"}),make(f.fresh,{candidateRef:"later"})];
+  f.state.timelineItems=[{id:f.entry.id,evidence:{media}}];
+  f.ui.buildVideoMedia({inlinePlaybackUrl:url,target},"instagram",f.nativePostUrl,f.entry);
+  assert.deepEqual(f.assignments,[]);
+  now++;
+  f.current.dispatchEvent(new Event("click"));
+  assert.deepEqual(f.assignments,[f.fresh]);
+  assert.equal(f.queued.length,0);
+});
+test("an obsolete card never plays a replaced generation",t=>{
+  const f=playbackFixture(t);
+  const target={assetRef:"B",generation:1,candidateRef:"old"};
+  f.state.timelineItems=[{id:"ig",evidence:{media:[{videoIdentity:{version:1,recoveryVersion:1,...target,generation:2}}]}}];
+  f.ui.buildVideoMedia({inlinePlaybackUrl:f.fresh,target},"instagram",f.nativePostUrl,f.entry);
+  f.current.dispatchEvent(new Event("click"));
+  assert.deepEqual(f.assignments,[]);
+  assert.equal(f.queued.length,0);
+});
+
+for (const result of ["empty","missing card","expired","unchanged","wrong candidate","wrong generation"]) {
+  test("a refreshed job cannot resume a "+result+" result", t=>{
+    const f=playbackFixture(t);
+    const target={assetRef:"B",generation:1,candidateRef:"old"};
+    f.ui.buildVideoMedia({inlinePlaybackUrl:f.expired,stale:true,target,mediaIndex:1},"instagram",f.nativePostUrl,f.entry);
+    f.current.dispatchEvent(new Event("click"));
+    const updated={...target,generation:2,candidateRef:"new"};
+    const videoIdentity={version:1,recoveryVersion:1,...updated};
+    if (result==="wrong generation") videoIdentity.generation=3;
+    if (result==="wrong candidate") videoIdentity.candidateRef="different";
+    const playbackUrl=result==="expired"?f.expired+"&x=2":result==="unchanged"?f.expired:f.fresh;
+    const media=result==="empty"?[]:[{kind:"video",playbackMode:"inline",videoIdentity,playbackUrl}];
+    f.state.timelineItems=result==="missing card"?[]:[{id:"ig",evidence:{media}}];
+    f.ui.buildVideoMedia({inlinePlaybackUrl:f.fresh,target:updated,mediaIndex:0},"instagram",f.nativePostUrl,f.entry);
+    f.queued[0].onRecovered("ig",f.expired);
+    assert.deepEqual(f.assignments,[]);
+    assert.equal(f.queued.length,1);
+  });
+}

@@ -235,3 +235,25 @@ test('worker retains bound slides, exact replays, separate native identities and
   assert.deepEqual(blocks[0].media.map(m=>m.playbackUrl),[slide(1).playbackUrl,f.playback+'?refresh']);
   assert.equal(blocks[1].media.length,0);
 });
+
+test("bound Instagram poster survives partial carousel enrichment and observation", async () => {
+  const f=fixtures[0], resolver={available:true,functionSource:"function(){}",runtimeRevision:"fixture"};
+  const first={kind:"video",url:f.poster,playbackUrl:f.playback,playbackMode:"inline",videoBinding:"ig1:AbC_123:123:456:100"};
+  const second={...first,url:"https://s.cdninstagram.com/b.jpg",playbackUrl:null,playbackMode:"native",videoBinding:"ig1:AbC_123:123:456:101"};
+  const run=async(media,original=[]) => (await resolveAdditionalSourceMedia({source:f.source,resolver,deadlineAt:Date.now()+5000,
+    posts:[{id:f.id,permalink:f.permalink,author:"Fixture",text:"Body",media:original,mediaExpected:["video"]}],
+    page:{evaluate:async()=>({runtimeRevision:"fixture",candidates:[{candidateId:f.candidateId,media}]})}})).posts[0];
+  for (const list of [[second],[first,second]]) {
+    const post=await run(list);
+    assert.deepEqual(post.media.map(m=>m.videoBinding),list.map(m=>m.videoBinding));
+    assert.equal(post.media.at(-1).playbackMode,"native");
+    const block=toObservation({source:f.source,requestedUrl:f.permalink,snapshots:[{posts:[post]}],provenance:{},capturedAt:"2026-10-03T00:00:00Z"}).snapshots[0].blocks[0];
+    assert.equal(block.mediaRecovery.limitation,"video_stream_not_resolved");
+    const update=[{...second,playbackMode:"inline",playbackUrl:"https://s.cdninstagram.com/b.mp4"}];
+    const enriched=await run(update,post.media);
+    const repeat=await run(update,enriched.media);
+    assert.deepEqual(repeat.media.map(m=>m.videoBinding),list.map(m=>m.videoBinding));
+    assert.ok(repeat.media.every(m=>m.playbackUrl));
+  }
+  for (const videoBinding of [null,"ig1:Wrong:123:456:101"]) assert.equal((await run([{...second,videoBinding}])).media.length,0);
+});
