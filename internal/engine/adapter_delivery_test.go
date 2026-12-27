@@ -91,7 +91,7 @@ func sourceDeliveryWithChoice(t *testing.T, source domain.Source, enabled, fail 
 		}
 	})
 	e.RecordHeartbeat(ExpectedHeartbeat())
-	if choice != "" {
+	if choice != "" && choice != domain.RecommendationCurrent {
 		if err := e.SetNextRecommendation(ctx, choice); err != nil {
 			t.Fatal(err)
 		}
@@ -99,6 +99,9 @@ func sourceDeliveryWithChoice(t *testing.T, source domain.Source, enabled, fail 
 	session, err := e.StartPreparedUpdateNow(ctx)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if choice == domain.RecommendationCurrent {
+		pinLegacySession(t, state, session.ID)
 	}
 	command, err := e.ClaimCommand(ctx, session.Runs[0].ID, "bridge-test")
 	if err != nil || command == nil {

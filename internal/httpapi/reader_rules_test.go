@@ -40,7 +40,7 @@ func TestReaderRulesAPI(t *testing.T) {
 	first := request("PUT", body, 200)
 	request("PUT", body, 409)
 	for _, v := range []string{domain.RecommendationNew, domain.RecommendationCurrent} {
-		if err := s.engine.SetNextRecommendation(t.Context(), v); err != nil {
+		if err := s.engine.SetNextRecommendation(t.Context(), v); (err != nil) != (v == domain.RecommendationCurrent) {
 			t.Fatal(err)
 		}
 		if got := request("GET", "", 200); len(got.Rules) != 1 || got.Revision != first.Revision || !got.Rules[0].Locked {

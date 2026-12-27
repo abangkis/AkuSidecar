@@ -25,54 +25,40 @@ invalid proposals, and check one capture command and one inference with
 synthetic usage of 101 input and 17 output tokens. These are accounting
 fixtures, not measurements of live cost or latency.
 
-New is the default for new sessions without a saved choice, including after
-a full reset. Current is deprecated and retained for explicit rollback,
-historical sessions and passive comparisons. Existing choices, including
-Current, survive upgrades. Removal requires a separate decision.
+## Next-batch policy and historical receipts
 
-## Stage D switch
+New (`new-repeated-v1`) is the default. A stored `current-v1` choice resolves
+to New for future admissions without rewriting the settings row or past
+receipts. Unversioned sessions retain Current. Only sessions already pinned
+to Current can finish on it. The old Current comparison cannot start a batch.
+Calibration calls the shared preference fitter independently.
 
-Settings offers a separate action for the next batch. PUT
-`/api/recommendation/next` takes a single version, `current-v1` (the original
-selection-v1 policy) or `new-repeated-v1`. The saved choice survives restart.
-A pending choice can be replaced before the next admission. The engine serializes
-the write with session creation. Only one session can be admitted, so a switch
-takes effect when the running session finishes or the reader cancels it.
-Session coverage records version and eligibility mode. Legacy sessions use Current.
-The queue shows original versions in preparation order. Switching does not reveal
-or rerank anything, change discovery, or update provider or source settings.
+PUT `/api/recommendation/next` changes only future admissions. The engine
+serializes the change with session creation. A running session, prepared
+items and their reveal order keep their original versions. Unsupported or
+unavailable choices fail closed. Select New explicitly to recover.
 
-New fits canonical feedback per source and never reads or writes Current's profile.
-The host checks proposals before normal publication. New shares the two worker
-slots and 100 ms deadline with passive evaluation. A failure ends that selection
-without automatic retry under Current. Choose Current for subsequent batches.
-Passive diagnostics require explicitly selecting Current first.
+## Personal Value switch preparation (J2)
 
-## Stage C development comparison
+Only isolated fixtures open the store with `OpenWithPersonalValuePilot`.
+The normal host uses `Open`. A development deployment alone cannot authorize
+the pilot. No user setting, environment flag or shadow report grants access.
+The development UI and API require the separate host capability before
+offering `personal-value-v1`. No live pilot is enabled by this change.
 
-Use the development API only after the owner opts into a real prepared batch.
-Every request below requires the header `X-Aku-Compare: new-repeated-v1`.
-No saved flag enables this on subsequent checks.
+Personal Value scores original source assessments before New's filtering.
+It reads a local snapshot of the C3 sidecar after provider work. A missing
+profile starts empty. Unreadable data fails selection without a fallback.
+Private notes are discarded. More/Less stays with New. The passive shadow
+continues to use an empty profile. Source selection enforces exclusions,
+protection, explicit reader rules and capacity. Global composition keeps
+protected Personal Value picks ahead of ordinary ones at the same budget,
+with the existing separate duplicate limits. Only the host publishes.
 
-* POST `/api/diagnostics/recommendation-comparison` starts one ordinary Prepare
-  with its existing budget and buffer checks. Save the returned session ID.
-  Do not retry an ambiguous start. Check the active session first.
-* GET the same path with `?sessionId=<id>` to inspect aggregate counts per
-  source. Check session status separately. A missing source may still be
-  running or may have failed before selection. Only `compared` has measured
-  counts. `empty` skipped text reasoning. Treat `capacity`, `timeout`, `failed`
-  and `invalid` as missing comparisons, never as agreement.
-* DELETE with the same ID cancels diagnostics and discards the report. It
-  leaves the prepared batch alone. A new opted-in session, cancellation,
-  learning reset, database cleanup, shutdown or 15-minute expiry also clears
-  the report. The worker cannot reinsert a deleted report.
-
-After a successful Current commit, the host copies the original candidate
-pool, masks, feedback and decisions. New fits its own model and returns counts
-only. No second capture, provider request, feedback, notification or publication
-is available to it. Counts describe source selection before final composition.
-`snapshotUs` measures the synchronous copy and admission check. `elapsedUs`
-also includes scheduling and comparison. Neither measures end-to-end latency.
+Before enabling a pilot, verify mixed queues, restart and restoration on an
+isolated copy. The C3 sidecar is independent of the main database. Do not
+assume a main database backup or learning reset covers both. Confirm the
+profile to use and its reset behavior before authorizing live selection.
 
 There are two slots per engine and no waiting queue. Results arriving after
 100 ms are discarded. Only returning workers release slots. A worker that
@@ -99,7 +85,7 @@ Retraction alone creates no tombstone, so another More can restore a reference.
 ## Reader rules in New
 
 Only explicit rules in the local editor and the optional Timeline correction
-control enter this layer. A rule grants one use, local ranking in New on the
+control enter this layer. A rule grants one use, local ranking in New and the gated Personal Value policy on the
 specified feed or all three supported feeds. No connector, reading history,
 provider, notification or native action has a grant. Current, historical replay
 and passive comparison keep their original inputs. More/Less retains its

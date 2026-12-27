@@ -18,11 +18,14 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 	if err := e.store.SetRunPipelineStage(ctx, runID, "candidate_evaluation"); err != nil {
 		return err
 	}
-	result, err := e.evaluateDelivery(ctx, run, merged, settings, promoted)
+	version, mode, err := e.store.SessionRecommendation(ctx, run.SessionID)
 	if err != nil {
 		return err
 	}
-	version, mode, err := e.store.SessionRecommendation(ctx, run.SessionID)
+	if version == domain.RecommendationPersonalValue && !e.store.PersonalValueAvailable() {
+		return errors.New("Personal Value pilot unavailable for this batch")
+	}
+	result, err := e.evaluateDelivery(ctx, run, merged, settings, promoted)
 	if err != nil {
 		return err
 	}
@@ -32,13 +35,15 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 	var profile preference.Profile
 	var inputs []preference.Signal
 	var signals *[]preference.Signal
-	if version == domain.RecommendationNew {
+	switch version {
+	case domain.RecommendationNew:
 		canonical, err := e.store.PreferenceSignals(ctx)
 		if err != nil {
 			return err
 		}
 		inputs = preferenceInputs(canonical)
-	} else {
+	case domain.RecommendationPersonalValue: // Never import the More/Less ledger.
+	case domain.RecommendationCurrent:
 		if e.comparison.enabled(run.SessionID) {
 			signals = &inputs
 		}
@@ -46,6 +51,8 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 		if err != nil {
 			return err
 		}
+	default:
+		return errors.New("unknown recommendation policy")
 	}
 	evidenceKeys := make([]string, 0, len(result.CandidateAssessments))
 	for _, assessment := range result.CandidateAssessments {
@@ -83,7 +90,7 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 	var shadow *valueTrial
 	var rules domain.ReaderRules
 	var asOf time.Time
-	if version == domain.RecommendationNew {
+	if domain.ModernRecommendation(version) {
 		// Resolve permissions after provider work, including for queued runs.
 		// Serialize edits only with local selection and its durable receipt.
 		e.readerRulesMu.RLock()
@@ -92,12 +99,23 @@ func (e *Engine) evaluateCandidatesAndCompleteRun(ctx context.Context, runID str
 		if readErr != nil {
 			return readErr
 		}
-		asOf = time.Now()
-		shadow = e.valueShadow.waiting(asOf)
 		rules = p
-		scored, err = e.assessNew(ctx, repeatedPolicy{signals: inputs, rules: p.ForRanking(run.Source, asOf)}, batch)
+		if version == domain.RecommendationPersonalValue {
+			valueProfile, readErr := e.personalValueProfile(ctx)
+			if readErr != nil {
+				return readErr
+			}
+			asOf = time.Now()
+			scored, err = e.assessBounded(ctx, personalValuePolicy{source: run.Source, at: asOf, profile: valueProfile, rules: p}, batch)
+		} else {
+			asOf = time.Now()
+			shadow = e.valueShadow.waiting(asOf)
+			scored, err = e.assessBounded(ctx, repeatedPolicy{signals: inputs, rules: p.ForRanking(run.Source, asOf)}, batch)
+		}
+	} else if version == domain.RecommendationCurrent {
+		scored, err = assessBatch(ctx, e.legacySessionPolicy(), batch)
 	} else {
-		scored, err = assessBatch(ctx, e.recommendationPolicy(), batch)
+		return errors.New("unknown recommendation policy")
 	}
 	if err != nil {
 		return err

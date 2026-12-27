@@ -17,8 +17,8 @@ func (s *Server) setNextRecommendation(w http.ResponseWriter, r *http.Request) e
 	if err := readJSON(r, &body); err != nil {
 		return err
 	}
-	if !domain.ValidRecommendation(body.Version) {
-		return badRequest("Choose Current or New")
+	if !s.store.CanRecommend(body.Version) || (body.Version == domain.RecommendationPersonalValue && !s.config.Dev) {
+		return badRequest("Choose an available recommendation version")
 	}
 	if err := s.engine.SetNextRecommendation(r.Context(), body.Version); err != nil {
 		return conflict(err.Error())

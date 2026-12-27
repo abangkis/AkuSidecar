@@ -29,8 +29,13 @@ import (
 
 func testEngine(t *testing.T) (*Engine, *store.Store) {
 	t.Helper()
+	return testEngineWithStore(t, store.Open)
+}
+
+func testEngineWithStore(t *testing.T, open func(string, domain.Settings) (*store.Store, error)) (*Engine, *store.Store) {
+	t.Helper()
 	settings := domain.DefaultSettings("expanded", "quiet", "promote_unused_budget", true)
-	state, err := store.Open(filepath.Join(t.TempDir(), "sidecar.db"), settings)
+	state, err := open(filepath.Join(t.TempDir(), "sidecar.db"), settings)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -80,7 +80,7 @@ func (e *Engine) processSession(ctx context.Context, sessionID string, settings 
 	if err != nil {
 		return summary, err
 	}
-	policy := reportPolicy{guarded: version == domain.RecommendationNew}
+	policy := reportPolicy{guarded: domain.ModernRecommendation(version)}
 
 	cutoff := time.Now().UTC().AddDate(0, 0, -settings.KnowledgeRetentionDays).Format(time.RFC3339Nano)
 	catalog, err := e.store.ListSemanticEvents(ctx, cutoff, localCatalogLimit)
@@ -263,7 +263,7 @@ func (e *Engine) ProcessTimelineItem(ctx context.Context, timelineID string, set
 	if err != nil {
 		return domain.ResolvedSemanticReport{}, err
 	}
-	policy := reportPolicy{guarded: version == domain.RecommendationNew, expectComparison: len(shortlist) > 0}
+	policy := reportPolicy{guarded: domain.ModernRecommendation(version), expectComparison: len(shortlist) > 0}
 	var resolution domain.SemanticResolution
 	var resolverFailure error
 	if e.resolver != nil && len(shortlist) > 0 && len(resolverCandidates) > 0 {

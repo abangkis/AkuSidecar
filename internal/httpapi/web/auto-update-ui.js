@@ -2,6 +2,15 @@ import { captureBehaviorDiagnostics } from "./capture-behavior-status.js";
 import { confirmSourceCaptureRecovery, renderSourceCapturePause } from "./source-capture-pause.js";
 import { renderOperationalBanner } from "./operational-banner.js";
 
+export function preparedRecommendationLabel(version) {
+  switch (version) {
+    case "current-v1": return "Current";
+    case "new-repeated-v1": return "New";
+    case "personal-value-v1": return "Personal Value";
+    default: return "Unknown";
+  }
+}
+
 export function createAutoUpdateUi({
   clearNotice,
   $, api, formatDate, formatSchedulerMoment, formatTokenCount, humanize, renderNativeReaderNotice, renderSession, renderTimelineActions, setNoticeText, setView, showError, sourceLabel, startPolling, state
@@ -142,7 +151,7 @@ export function createAutoUpdateUi({
     if (status.technicalBackoffUntil && Date.parse(status.technicalBackoffUntil) > Date.now()) diagnostics.push(`Retry cooldown until ${formatDate(status.technicalBackoffUntil)}`);
     diagnostics.push(...captureBehaviorDiagnostics(status.captureBehavior, { sourceLabel, formatMoment: formatDate }));
     if (prepared) {
-      const origins = status.preparedBatches.map(batch => batch.recommendationVersion === "new-repeated-v1" ? "New" : "Current");
+      const origins = status.preparedBatches.map(batch => preparedRecommendationLabel(batch.recommendationVersion));
       diagnostics.push("Prepared in order: " + origins.join(" → "));
     }
     queue.textContent = diagnostics.join(" · ");

@@ -270,7 +270,7 @@ func (e *Engine) profileWithSignals(ctx context.Context, persist bool, snapshot 
 	if snapshot != nil {
 		*snapshot = converted
 	}
-	profile := e.recommendationPolicy().BuildProfile(converted)
+	profile := preference.Fit(converted)
 	if persist {
 		projection := preferenceProjection{
 			AlgorithmVersion: preferenceAlgorithmVersion, SourceWatermark: watermark,

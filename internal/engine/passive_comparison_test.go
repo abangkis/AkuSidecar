@@ -2,7 +2,7 @@ package engine
 
 import (
 	"context"
-	"encoding/json"
+
 	"reflect"
 	"strings"
 	"testing"
@@ -35,39 +35,11 @@ func TestPassiveComparisonAdmission(t *testing.T) {
 	if _, err = e.StartComparison(ctx); err == nil || !strings.Contains(err.Error(), "requires Current") {
 		t.Fatal("comparison must not implicitly switch away from New", err)
 	}
-	if err = e.SetNextRecommendation(ctx, domain.RecommendationCurrent); err != nil {
-		t.Fatal(err)
+	if err = e.SetNextRecommendation(ctx, domain.RecommendationCurrent); err == nil {
+		t.Fatal("legacy comparison could be reactivated")
 	}
-	session, err := e.StartComparison(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e.Comparison(session.ID) == nil || e.Comparison("other") != nil {
-		t.Fatal("wrong trial")
-	}
-	const key = "x:000000000000000000000124"
-	completeActiveRun(t, e, s, session.ID, domain.SourceX, key)
-	done := waitSession(t, e, session.ID, func(v domain.Session) bool { return v.Status == "completed" })
-	report := awaitComparison(t, e, session.ID, domain.SourceX)
-	if report.Status != "compared" || report.Current != len(done.Items) || report.Candidates != 1 {
-		t.Fatal(report)
-	}
-	raw, _ := json.Marshal(e.Comparison(session.ID))
-	if strings.Contains(string(raw), key) {
-		t.Fatal("private evidence in report")
-	}
-	if !e.DeleteComparison(session.ID) || e.Comparison(session.ID) != nil {
-		t.Fatal("report survived deletion")
-	}
-	ordinary, err := e.StartPreparedUpdateNow(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if e.Comparison(ordinary.ID) != nil {
-		t.Fatal("opt-in persisted")
-	}
-	if err = e.CancelSession(ctx, ordinary.ID); err != nil {
-		t.Fatal(err)
+	if active, err := s.ActiveSession(ctx); err != nil || active != nil {
+		t.Fatal("unexpected batch", active, err)
 	}
 }
 

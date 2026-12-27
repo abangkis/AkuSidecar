@@ -28,7 +28,7 @@ func candidateRef(runID, evidenceKey string) string {
 // the reader switches policies or retries an old request. Undo stays available.
 func (s *Store) reviewExpired(ctx context.Context, run domain.Run) (bool, error) {
 	version, _, err := s.SessionRecommendation(ctx, run.SessionID)
-	if err != nil || version != domain.RecommendationNew {
+	if err != nil || !domain.ModernRecommendation(version) {
 		return false, err
 	}
 	settings, err := s.GetSettings(ctx)

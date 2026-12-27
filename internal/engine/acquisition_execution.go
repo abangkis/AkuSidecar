@@ -38,7 +38,8 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 		return false, nil
 	}
 	if hasAdapterDelivery(run, observations) {
-		if run.Source != domain.SourceX || session.Delivery != domain.UpdateDeliveryPrepared || session.Coverage["recommendationVersion"] != domain.RecommendationNew {
+		version, _ := session.Coverage["recommendationVersion"].(string)
+		if run.Source != domain.SourceX || session.Delivery != domain.UpdateDeliveryPrepared || !domain.ModernRecommendation(version) {
 			promoted = nil
 		}
 		return e.continueDelivery(ctx, run, observations, merged, settings, promoted)

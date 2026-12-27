@@ -1,7 +1,7 @@
 import { trialFeedback, trialPath } from "./personal-value-trial.js";
 
 // Resolve the response on demand. No per-card requests during Timeline render.
-export function timelineValueButton({ document, api, timelineId, manage }) {
+export function timelineValueButton({ document, api, timelineId, manage, pilot = false }) {
   function make(tag, text, className) {
     const el = document.createElement(tag);
     if (text) el.textContent = text;
@@ -19,7 +19,9 @@ export function timelineValueButton({ document, api, timelineId, manage }) {
     done.onclick = () => dialog.close();
     header.append(make("strong", "Was this post useful?"), done);
     const body = make("div");
-    const help = make("p", "Your feedback stays in the local Personal Value preview. To change what New recommends, use More / Less in post options.");
+    const help = make("p", pilot
+      ? "When selected, Personal Value uses your local feedback for upcoming recommendations. More / Less only affects New."
+      : "Your feedback stays in the local Personal Value preview. To change what New recommends, use More / Less in post options.");
     dialog.append(header, help, body);
     if (manage) {
       const settings = make("button", "Manage preferences", "value-manage");
@@ -33,7 +35,7 @@ export function timelineValueButton({ document, api, timelineId, manage }) {
     };
     function reflect(row) {
       trigger.classList.toggle("selected", !!row.LastID);
-      trigger.title = row.LastID ? "Review or undo your Personal Value feedback" : "Personal Value preview";
+      trigger.title = row.LastID ? "Review or undo your Personal Value feedback" : pilot ? "Personal Value feedback" : "Personal Value preview";
       trigger.setAttribute("aria-label", row.LastID ? "Feedback · Review or undo" : "Feedback");
     }
     async function load() {

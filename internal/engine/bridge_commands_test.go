@@ -31,8 +31,12 @@ func newBridgeCommandFixture(t *testing.T, sources ...domain.Source) bridgeComma
 
 func bridgeCommandFixtureWithChoice(t *testing.T, choice string, sources ...domain.Source) bridgeCommandFixture {
 	t.Helper()
-	e, state := testEngine(t)
-	if choice != "" {
+	open := store.Open
+	if choice == domain.RecommendationPersonalValue {
+		open = store.OpenWithPersonalValuePilot
+	}
+	e, state := testEngineWithStore(t, open)
+	if choice != "" && choice != domain.RecommendationCurrent {
 		if err := e.SetNextRecommendation(t.Context(), choice); err != nil {
 			t.Fatal(err)
 		}
@@ -63,7 +67,23 @@ func bridgeCommandFixtureWithChoice(t *testing.T, choice string, sources ...doma
 	if err != nil {
 		t.Fatal(err)
 	}
+	if choice == domain.RecommendationCurrent {
+		pinLegacySession(t, state, session.ID)
+	}
 	return bridgeCommandFixture{e, state, db, session, session.Runs[0], manager}
+}
+
+// Reproduce a session admitted before retirement without making Current selectable.
+func pinLegacySession(t *testing.T, s *store.Store, id string) {
+	t.Helper()
+	db, err := sql.Open("sqlite", s.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec("UPDATE sessions SET coverage_json=json_set(coverage_json,'$.recommendationVersion',?) WHERE id=?", domain.RecommendationCurrent, id); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (f bridgeCommandFixture) exec(t *testing.T, query string, args ...any) {

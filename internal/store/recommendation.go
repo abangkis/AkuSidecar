@@ -8,6 +8,23 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
+// OpenWithPersonalValuePilot is an explicit host capability. The application
+// continues to use Open. Neither a settings row nor a client can grant access.
+func OpenWithPersonalValuePilot(path string, defaults domain.Settings) (*Store, error) {
+	s, err := Open(path, defaults)
+	if err != nil {
+		return nil, err
+	}
+	s.personalValuePilot = true
+	return s, nil
+}
+
+func (s *Store) PersonalValueAvailable() bool { return s.personalValuePilot }
+
+func (s *Store) CanRecommend(version string) bool {
+	return version == domain.RecommendationNew || (version == domain.RecommendationPersonalValue && s.personalValuePilot)
+}
+
 // The single settings row is the next admission's choice. While a session
 // exists its immutable coverage takes precedence, including after restart.
 func (s *Store) NextRecommendation(ctx context.Context) (string, error) {
@@ -19,14 +36,19 @@ func (s *Store) NextRecommendation(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !domain.ValidRecommendation(version) {
-		return "", errors.New("unknown recommendation version, select Current or New again")
+	// Remap only future admissions. Do not rewrite a single session or
+	// silently change an unknown or unauthorized policy into New.
+	if version == domain.RecommendationCurrent {
+		return domain.RecommendationNew, nil
+	}
+	if !s.CanRecommend(version) {
+		return "", errors.New("recommendation unavailable, select New for the next batch")
 	}
 	return version, nil
 }
 
 func (s *Store) SetNextRecommendation(ctx context.Context, version string) error {
-	if !domain.ValidRecommendation(version) {
+	if !s.CanRecommend(version) {
 		return errors.New("unsupported recommendation version")
 	}
 	_, err := s.db.ExecContext(ctx, `INSERT INTO settings(key,value_json,updated_at) VALUES('recommendation.next.v1',json_quote(?),?)
@@ -39,7 +61,7 @@ func (s *Store) SessionRecommendation(ctx context.Context, id string) (string, s
 	var version, mode string
 	err := s.db.QueryRowContext(ctx, `SELECT COALESCE(json_extract(coverage_json,'$.recommendationVersion'),'current-v1'),
  COALESCE(json_extract(coverage_json,'$.recommendationMode'),'') FROM sessions WHERE id=?`, id).Scan(&version, &mode)
-	if err == nil && !domain.ValidRecommendation(version) {
+	if err == nil && version != domain.RecommendationCurrent && !domain.ModernRecommendation(version) {
 		err = errors.New("unknown recommendation version pinned to this batch")
 	}
 	return version, mode, err

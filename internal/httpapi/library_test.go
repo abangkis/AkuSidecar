@@ -21,8 +21,13 @@ import (
 
 func openLibraryHTTPFixture(t *testing.T) (*Server, *store.Store) {
 	t.Helper()
+	return openHTTPFixtureWithStore(t, store.Open)
+}
+
+func openHTTPFixtureWithStore(t *testing.T, open func(string, domain.Settings) (*store.Store, error)) (*Server, *store.Store) {
+	t.Helper()
 	settings := domain.DefaultSettings("expanded", "quiet", "promote_unused_budget", true)
-	state, err := store.Open(filepath.Join(t.TempDir(), "library-http.db"), settings)
+	state, err := open(filepath.Join(t.TempDir(), "library-http.db"), settings)
 	if err != nil {
 		t.Fatal(err)
 	}

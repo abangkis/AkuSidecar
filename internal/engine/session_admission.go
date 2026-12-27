@@ -67,11 +67,7 @@ func noGrantedActiveSourceError() error {
 }
 
 func (e *Engine) startSession(ctx context.Context, intent string, policy domain.UpdatePolicy) (domain.Session, error) {
-	return e.startSessionWithComparison(ctx, intent, policy, false)
-}
-
-func (e *Engine) startSessionWithComparison(ctx context.Context, intent string, policy domain.UpdatePolicy, compare bool) (domain.Session, error) {
-	e.operation.lockFor("startSessionWithComparison")
+	e.operation.lockFor("startSession")
 	operationLocked := true
 	defer func() {
 		if operationLocked {
@@ -83,15 +79,6 @@ func (e *Engine) startSessionWithComparison(ctx context.Context, intent string, 
 	}
 	if err := e.store.RequireCollectionHealth(ctx); err != nil {
 		return domain.Session{}, err
-	}
-	if compare {
-		version, err := e.store.NextRecommendation(ctx)
-		if err != nil {
-			return domain.Session{}, err
-		}
-		if version != domain.RecommendationCurrent {
-			return domain.Session{}, errors.New("passive comparison requires Current")
-		}
 	}
 	if err := policy.Validate(); err != nil {
 		return domain.Session{}, err
@@ -197,9 +184,6 @@ func (e *Engine) startSessionWithComparison(ctx context.Context, intent string, 
 		lease.Release()
 		return domain.Session{}, err
 	}
-	if compare {
-		e.comparison.begin(session.ID)
-	}
 	e.rememberCaptureSession(session.ID, lease)
 	// The queued session is durable now. Do not hold operation while acquiring
 	// schedule: finalization can hold schedule while acquiring operation for
@@ -207,9 +191,6 @@ func (e *Engine) startSessionWithComparison(ctx context.Context, intent string, 
 	e.operation.Unlock()
 	operationLocked = false
 	if _, err := e.startNext(ctx, session.ID); err != nil {
-		if compare {
-			e.comparison.clear(session.ID)
-		}
 		return domain.Session{}, err
 	}
 	return e.store.GetSession(ctx, session.ID)

@@ -1379,8 +1379,8 @@ func TestPreferenceSignalsUseLatestCanonicalSourceEvidenceLabel(t *testing.T) {
 		t.Fatal(prior, err)
 	}
 	insertSignal(2, "less", &reason, "2026-07-16T02:00:00Z")
-	if err := state.SetNextRecommendation(ctx, domain.RecommendationCurrent); err != nil {
-		t.Fatal(err)
+	if err := state.SetNextRecommendation(ctx, domain.RecommendationCurrent); err == nil {
+		t.Fatal("retired choice accepted")
 	}
 	signals, err := state.PreferenceSignals(ctx)
 	if err != nil {

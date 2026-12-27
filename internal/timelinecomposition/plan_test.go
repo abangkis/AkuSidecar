@@ -70,3 +70,16 @@ func TestPlanEmptyAndNonpositiveLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestPlanDiversityCannotEvictProtected(t *testing.T) {
+	pool := []Candidate{{Source: "linkedin"}, {Source: "x", Protected: true}, {Source: "x", Protected: true}, {Source: "x", Protected: true}}
+	got := Plan(pool, 3)
+	if len(got) != 4 || got[3].Index != 0 || got[3].Keep {
+		t.Fatal(got)
+	}
+	for i := 0; i < 3; i++ {
+		if !got[i].Keep || got[i].Index != i+1 {
+			t.Fatal(got)
+		}
+	}
+}

@@ -14,9 +14,9 @@ import (
 )
 
 func TestCurrentRecommendationParity(t *testing.T) {
-	policy := (&Engine{}).recommendationPolicy()
+	policy := (&Engine{}).legacySessionPolicy()
 	if _, ok := policy.(recommendation.Current); !ok {
-		t.Fatal("unexpected default")
+		t.Fatal("unexpected legacy policy")
 	}
 	reason := "not_interested"
 	more := preference.Signal{Direction: "more", Tags: []string{"models"}}

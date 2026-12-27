@@ -10,7 +10,8 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/recommendation"
 )
 
-func (e *Engine) recommendationPolicy() recommendation.Policy {
+// Only sessions pinned before Current was retired may finish with this policy.
+func (e *Engine) legacySessionPolicy() recommendation.Policy {
 	if e.policy != nil {
 		return e.policy
 	}

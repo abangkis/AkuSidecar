@@ -16,7 +16,8 @@ import (
 )
 
 // Dev cards and the manual Settings preview share one private profile.
-// Live ranking and the passive, empty-profile comparison never read it.
+// New and the passive, empty-profile comparison never read it. The gated
+// Personal Value selector can read a snapshot when explicitly enabled.
 type valueTrial struct {
 	titles map[string]string
 	db     *sql.DB

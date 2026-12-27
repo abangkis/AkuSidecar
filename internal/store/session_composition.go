@@ -22,20 +22,22 @@ type compositionItem struct {
 
 // ComposeSession establishes one global personalized order after every source
 // has finished. It prevents more than two consecutive items from one source
-// whenever another source is still available.
+// whenever another source with the same protection priority is available.
 func (s *Store) ComposeSession(ctx context.Context, sessionID string) error {
 	var limit int
-	if err := s.db.QueryRowContext(ctx, `SELECT max_items_total FROM sessions WHERE id=?`, sessionID).Scan(&limit); err != nil {
+	var personal bool
+	if err := s.db.QueryRowContext(ctx, `SELECT max_items_total, COALESCE(json_extract(coverage_json,'$.recommendationVersion')=?,0) FROM sessions WHERE id=?`, domain.RecommendationPersonalValue, sessionID).Scan(&limit, &personal); err != nil {
 		return err
 	}
 	rows, err := s.db.QueryContext(ctx, `
 		SELECT t.id,t.source,t.evidence_key,a.final_score,t.item_json,t.created_at,
-		       COALESCE(r.event_id,''),COALESCE(r.relation,'')
+		       COALESCE(r.event_id,''),COALESCE(r.relation,''),
+		       CASE WHEN ? THEN COALESCE(json_extract(a.assessment_json,'$.selectionDecision.reason')=?,0) ELSE 0 END
 		FROM timeline_items t
 		JOIN candidate_assessments a ON a.run_id=t.run_id AND a.evidence_key=t.evidence_key
 		LEFT JOIN semantic_event_reports r ON r.timeline_id=t.id
 		WHERE t.session_id=?
-		ORDER BY a.final_score DESC,t.created_at,t.rank`, sessionID)
+		ORDER BY a.final_score DESC,t.created_at,t.rank`, personal, domain.SelectionProtected, sessionID)
 	if err != nil {
 		return err
 	}
@@ -43,7 +45,8 @@ func (s *Store) ComposeSession(ctx context.Context, sessionID string) error {
 	var candidates []timelinecomposition.Candidate
 	for rows.Next() {
 		var item compositionItem
-		if err := rows.Scan(&item.id, &item.source, &item.evidence, &item.score, &item.itemRaw, &item.created, &item.semanticEventID, &item.semanticRelation); err != nil {
+		var protected bool
+		if err := rows.Scan(&item.id, &item.source, &item.evidence, &item.score, &item.itemRaw, &item.created, &item.semanticEventID, &item.semanticRelation, &protected); err != nil {
 			rows.Close()
 			return err
 		}
@@ -54,7 +57,7 @@ func (s *Store) ComposeSession(ctx context.Context, sessionID string) error {
 		items = append(items, item)
 		candidates = append(candidates, timelinecomposition.Candidate{
 			Source: string(item.source), EvidenceKey: item.evidence,
-			SemanticEventID: item.semanticEventID, SemanticRelation: item.semanticRelation,
+			SemanticEventID: item.semanticEventID, SemanticRelation: item.semanticRelation, Protected: protected,
 		})
 	}
 	if err := rows.Err(); err != nil {

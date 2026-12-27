@@ -9,6 +9,7 @@ type Candidate struct {
 	EvidenceKey      string
 	SemanticEventID  string
 	SemanticRelation string
+	Protected        bool
 }
 
 // Decision refers to a candidate by its input index. Rank is zero-based for kept
@@ -24,16 +25,25 @@ type Decision struct {
 // and duplicate-report budgets. Dropped candidates still influence diversity.
 // The input is not modified.
 func Plan(candidates []Candidate, limit int) []Decision {
-	remaining := make([]int, len(candidates))
-	for index := range candidates {
-		remaining[index] = index
+	// Preserve score order within each class. Diversity may reorder items
+	// only at the same priority, never displace protection at capacity.
+	remaining := make([]int, 0, len(candidates))
+	for i, c := range candidates {
+		if c.Protected {
+			remaining = append(remaining, i)
+		}
+	}
+	for i, c := range candidates {
+		if !c.Protected {
+			remaining = append(remaining, i)
+		}
 	}
 	ordered := make([]int, 0, len(candidates))
 	for len(remaining) > 0 {
 		chosen := 0
 		if len(ordered) >= 2 && candidates[ordered[len(ordered)-1]].Source == candidates[ordered[len(ordered)-2]].Source {
 			for index, candidate := range remaining {
-				if candidates[candidate].Source != candidates[ordered[len(ordered)-1]].Source {
+				if candidates[candidate].Protected == candidates[remaining[chosen]].Protected && candidates[candidate].Source != candidates[ordered[len(ordered)-1]].Source {
 					chosen = index
 					break
 				}

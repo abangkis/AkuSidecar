@@ -16,16 +16,23 @@ import (
 func (e *Engine) SetNextRecommendation(ctx context.Context, version string) error {
 	e.operation.lockFor("SetNextRecommendation")
 	defer e.operation.Unlock()
+	if !e.store.CanRecommend(version) {
+		return errors.New("recommendation unavailable")
+	}
 	if err := e.store.RequireHealthyDatabase(ctx); err != nil {
 		return err
 	}
-	if version == domain.RecommendationNew {
+	if version == domain.RecommendationPersonalValue {
+		if _, err := e.personalValueProfile(ctx); err != nil {
+			return err
+		}
+	} else if version == domain.RecommendationNew {
 		if experimental.RepeatedVersion != version {
 			return errors.New("New is unavailable")
 		}
 		// New has no saved model. Exercise the installed module without
 		// synchronizing the feedback ledger or touching any external service.
-		if _, err := e.assessNew(ctx, repeatedPolicy{}, recommendation.Batch{}); err != nil {
+		if _, err := e.assessBounded(ctx, repeatedPolicy{}, recommendation.Batch{}); err != nil {
 			return err
 		}
 	}
@@ -57,12 +64,12 @@ type assessmentPolicy interface {
 }
 
 // Share the passive worker ceiling. Late results have no path to publication.
-func (e *Engine) assessNew(parent context.Context, policy assessmentPolicy, b recommendation.Batch) ([]domain.ScoredAssessment, error) {
+func (e *Engine) assessBounded(parent context.Context, policy assessmentPolicy, b recommendation.Batch) ([]domain.ScoredAssessment, error) {
 	p := &e.comparison
 	p.mu.Lock()
 	if p.workers >= 2 {
 		p.mu.Unlock()
-		return nil, errors.New("New is busy. Select Current for the next batch or wait for New")
+		return nil, errors.New("Recommendation engine is busy. Try again later.")
 	}
 	p.workers++
 	p.mu.Unlock()
@@ -78,7 +85,7 @@ func (e *Engine) assessNew(parent context.Context, policy assessmentPolicy, b re
 		var r result
 		defer func() {
 			if recover() != nil {
-				r = result{err: errors.New("New failed. Select Current for the next batch")}
+				r = result{err: errors.New("Recommendation evaluation failed")}
 			}
 			p.mu.Lock()
 			p.workers--

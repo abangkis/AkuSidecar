@@ -19,6 +19,7 @@ import (
 )
 
 type Store struct {
+	personalValuePilot      bool
 	health                  healthMonitor
 	dsn                     string
 	timelineAds             timelineAdIndex

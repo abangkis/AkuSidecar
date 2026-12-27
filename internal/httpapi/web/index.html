@@ -664,15 +664,15 @@
           <div class="settings-row">
             <span class="settings-copy"><strong>Timeline recommendations</strong>
               <small id="recommendation-status" role="status">Loading next batch preference…</small>
-              <small>New is the default. Current is deprecated and remains available for rollback. Running and prepared batches keep their original version.</small>
+              <small id="recommendation-detail">Running and prepared batches keep their original version.</small>
             </span>
-            <button type="button" class="secondary-button" id="switch-recommendation" disabled>Switch version</button>
+            <button type="button" class="secondary-button" id="switch-recommendation" hidden disabled>Switch version</button>
           </div>
           <details id="personal-value-preview" hidden>
             <summary>Personal Value · Preview only</summary>
             <p><strong>Empty profile.</strong> No feedback history, reading activity, Library or Living Topics are imported. Your explicit local topic rules and delivery exclusions still apply.</p>
             <p>Compare one upcoming New source evaluation locally for up to 15 minutes. A separately authorized passive comparison keeps only totals for up to 30 source evaluations or 24 hours. Neither mode starts capture, calls AI or trains a profile.</p>
-            <p>Timeline Feedback uses a separate preview profile. More / Less in post options still influences New. The comparison cannot switch algorithms or change prepared batches.</p>
+            <p>Timeline Feedback uses a separate Personal Value profile. More / Less in post options still influences New. The comparison cannot switch algorithms or change prepared batches.</p>
             <div data-preview-report role="status" aria-live="polite"></div>
             <div class="value-preview-actions">
               <button type="button" class="secondary-button" data-preview-start disabled>Compare next evaluation</button>
@@ -690,7 +690,7 @@
           </details>
           <details id="reader-rules">
             <summary>New · Interests and prior knowledge</summary>
-            <p class="settings-detail">Your rules affect only local ranking in New. Current ignores them. They are never sent to an AI provider or a social network. No reading history, Personal Memory or SI context is imported here.</p>
+            <p class="settings-detail">Your rules guide local ranking in New and, if enabled, Personal Value. They are never sent to an AI provider or a social network. No reading history, Personal Memory or SI context is imported here.</p>
             <p class="settings-detail">Use exact topic tags. A source-specific rule takes priority over an all-source rule. Changes affect upcoming selections, including queued work. Prepared items keep their order.</p>
             <div data-rules-list></div>
             <form autocomplete="off" class="settings-form" inert>
@@ -701,7 +701,7 @@
               <label class="settings-row">Ranking<select name="direction"><option value="more">Raise priority</option><option value="neutral">Neutral</option><option value="less">Lower priority</option></select></label>
               <label class="settings-row">I know the basics. Lower priority for low novelty.<input name="familiar" type="checkbox"></label>
               <label class="settings-row">Lock this direction. Keep stronger preferences in the same direction. Neutral ignores learned preferences.<input name="locked" type="checkbox"></label>
-              <label class="settings-row">Allow local ranking in New<input name="enabled" type="checkbox"></label>
+              <label class="settings-row">Allow local ranking<input name="enabled" type="checkbox"></label>
               <small role="status" data-rule-preview></small>
               <div><button type="submit" class="primary-button">Save rule</button> <button type="reset" class="secondary-button">Cancel edit</button></div>
             </form>

@@ -42,8 +42,9 @@ export function createTimelineActions({
       }
     }
     const feedback = getTimelineFeedbackUI().build(entry, options);
+    const pilot = state.bootstrap?.personalValueAvailable === true;
     const preview = state.bootstrap?.deployment?.mode === "development" &&
-      state.bootstrap.nextRecommendation === "new-repeated-v1" &&
+      ((pilot && state.bootstrap.nextRecommendation === "personal-value-v1") || state.bootstrap.nextRecommendation === "new-repeated-v1") &&
       entry.id && !entry.id.startsWith("ad:") && onTimeline;
     if (preview) {
       const live = document.createElement("details");
@@ -52,7 +53,7 @@ export function createTimelineActions({
       summary.textContent = "More / Less · Adjust New";
       live.append(summary, feedback);
       options.append(live);
-      primary.append(timelineValueButton({ document, api, timelineId: entry.id, manage: manageValueFeedback }));
+      primary.append(timelineValueButton({ document, api, timelineId: entry.id, manage: manageValueFeedback, pilot }));
       actions.append(primary);
     } else {
       actions.append(primary, feedback);

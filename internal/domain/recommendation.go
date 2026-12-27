@@ -1,11 +1,14 @@
 package domain
 
 const (
-	// Deprecated: retain Current for explicit rollback and historical sessions.
-	RecommendationCurrent = "current-v1"
-	RecommendationNew     = "new-repeated-v1"
+	// Current can identify a historical session, never a new choice.
+	RecommendationCurrent       = "current-v1"
+	RecommendationNew           = "new-repeated-v1"
+	RecommendationPersonalValue = "personal-value-v1"
 )
 
-func ValidRecommendation(version string) bool {
-	return version == RecommendationCurrent || version == RecommendationNew
+// ModernRecommendation identifies policies sharing the same host protections.
+// This is not authorization to select either policy.
+func ModernRecommendation(version string) bool {
+	return version == RecommendationNew || version == RecommendationPersonalValue
 }

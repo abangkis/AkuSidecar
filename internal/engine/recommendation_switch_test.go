@@ -10,8 +10,8 @@ import (
 
 func TestRecommendationNewSinglePublication(t *testing.T) {
 	f := newCandidateEvaluationFixture(t)
-	if err := f.e.SetNextRecommendation(t.Context(), domain.RecommendationCurrent); err != nil {
-		t.Fatal(err)
+	if err := f.e.SetNextRecommendation(t.Context(), domain.RecommendationCurrent); err == nil {
+		t.Fatal("Current must remain unavailable")
 	}
 	f.e.provider = &candidateEvaluationProvider{analyze: candidateEvaluationResult}
 	if err := f.e.process(t.Context(), f.run.ID, false); err != nil {
@@ -51,8 +51,8 @@ func TestRecommendationCapacityNeverReplays(t *testing.T) {
 	if version, err := f.state.NextRecommendation(ctx); err != nil || version != domain.RecommendationNew {
 		t.Fatal("silent fallback", err)
 	}
-	if err := f.e.SetNextRecommendation(ctx, domain.RecommendationCurrent); err != nil {
-		t.Fatal(err)
+	if err := f.e.SetNextRecommendation(ctx, domain.RecommendationCurrent); err == nil {
+		t.Fatal("Current must remain unavailable")
 	}
 }
 
@@ -61,14 +61,14 @@ func TestRecommendationNewFailure(t *testing.T) {
 	blocked := make(chan struct{})
 	defer close(blocked)
 	for _, fn := range []func(){func() { panic("bad model") }, func() { <-blocked }} {
-		_, err := e.assessNew(t.Context(), policyProbe{assess: func(recommendation.Batch) []recommendation.Proposal { fn(); return nil }}, recommendation.Batch{})
+		_, err := e.assessBounded(t.Context(), policyProbe{assess: func(recommendation.Batch) []recommendation.Proposal { fn(); return nil }}, recommendation.Batch{})
 		if err == nil {
 			t.Fatal("expected failure")
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := e.assessNew(ctx, repeatedPolicy{}, recommendation.Batch{}); err == nil {
+	if _, err := e.assessBounded(ctx, repeatedPolicy{}, recommendation.Batch{}); err == nil {
 		t.Fatal("cancelled")
 	}
 	if _, err := assessBatch(t.Context(), recommendation.Current{}, recommendation.Batch{}); err != nil {
