@@ -383,6 +383,18 @@ func fakeCodexAppServer() {
 			}
 			threadID, _ := params["threadId"].(string)
 			fakeRPC(map[string]any{"id": id, "result": map[string]any{"turn": map[string]any{"id": turnID}}})
+			if gate := os.Getenv("AKU_FAKE_CODEX_TURN_GATE"); gate != "" {
+				if err := os.WriteFile(filepath.Join(gate, fmt.Sprint(os.Getpid())), nil, 0o600); err != nil {
+					panic(err)
+				}
+				for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+					if _, err := os.Stat(filepath.Join(gate, "release")); err == nil {
+						break
+					} else if !os.IsNotExist(err) || time.Now().After(deadline) {
+						panic(err)
+					}
+				}
+			}
 			if os.Getenv("AKU_FAKE_CODEX_HANG_TURN") == fmt.Sprint(turn) {
 				if marker := os.Getenv("AKU_FAKE_CODEX_HANG_MARKER"); marker != "" {
 					_ = os.WriteFile(marker, []byte("hung"), 0o600)
@@ -527,6 +539,84 @@ func TestCodexAppServerMalformedStructuredResultDoesNotPoisonTransport(t *testin
 	result, _, err := provider.Analyze(context.Background(), run, observation, nil)
 	if err != nil || len(result.Items) != 1 {
 		t.Fatalf("transport did not remain reusable after malformed result: result=%+v err=%v", result, err)
+	}
+}
+
+func TestCodexConfiguredParallelEvaluations(t *testing.T) {
+	gate := t.TempDir()
+	t.Setenv("AKU_FAKE_CODEX_APP_SERVER", "1")
+	t.Setenv("AKU_FAKE_CODEX_TURN_GATE", gate)
+	cfg, err := config.Load(config.Options{
+		ConfigPath:            filepath.Join(filepathRoot(t), "config", "sidecar.json"),
+		CodexPath:             os.Args[0],
+		Provider:              "codex-app-server",
+		BridgeExtensionOrigin: "chrome-extension://abcdefghijklmnopabcdefghijklmnop/",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := NewCodexAppServer(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer provider.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	if err := provider.Preflight(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Both sources use candidate_001 on the wire. Each response must bind
+	// to its own evidence, even with both turns held open at the same time.
+	done := make(chan error, 2)
+	evaluate := func(source domain.Source) {
+		run, observation := fakeAppServerInput()
+		run.Source, observation.Source, run.ID = source, source, "run-"+string(source)
+		key := string(source) + ":000000000000000000000001"
+		observation.Snapshots[0].Blocks[0].EvidenceKey = key
+		result, telemetry, err := provider.Analyze(ctx, run, observation, nil)
+		if err == nil && (telemetry.RunID != run.ID || telemetry.Status != "completed" ||
+			len(result.CandidateAssessments) != 1 || result.CandidateAssessments[0].EvidenceKey != key ||
+			len(result.Items) != 1 || result.Items[0].EvidenceKey != key) {
+			err = fmt.Errorf("incorrect evaluation binding for %s", source)
+		}
+		done <- err
+	}
+	go evaluate(domain.SourceX)
+	go evaluate(domain.SourceLinkedIn)
+	for {
+		owners, err := os.ReadDir(gate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(owners) == 2 {
+			break
+		}
+		select {
+		case err := <-done:
+			t.Fatalf("evaluation returned before release: %v", err)
+		case <-ctx.Done():
+			t.Fatalf("expected two concurrent App Server processes, got %d", len(owners))
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+
+	queued, stop := context.WithTimeout(ctx, 150*time.Millisecond)
+	defer stop()
+	run, observation := fakeAppServerInput()
+	_, _, err = provider.Analyze(queued, run, observation, nil)
+	var failure *inference.Error
+	if !errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &failure) ||
+		failure.Code != inference.FailureCodeTimeout || failure.Stage != inference.FailureStageQueue {
+		t.Fatalf("third evaluation should expire in the queue: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(gate, "release"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

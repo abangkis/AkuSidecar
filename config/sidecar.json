@@ -20,6 +20,7 @@
     "providers": {
       "codex-app-server": {
         "executable": "",
+        "codexSessionPoolSize": 2,
         "maxRetries": 0,
         "timeoutMs": 300000,
         "planning": {

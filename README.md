@@ -386,11 +386,16 @@ fields are retained in reasoning, event-resolution, and AI Deep Detection
 telemetry.
 
 Ollama invocation capacity remains one by default. Set `maxConcurrentInvocations`
-only after measuring the local runtime;
-values are bounded and validated at startup. Codex App Server remains a single
-managed session unless `codexSessionPoolSize` is set to a positive value. That
-option explicitly creates an SDK session pool; it does not use the SDK pool's
-multi-session default implicitly. Invocation `durationMs` is the caller-observed
+only after measuring the local runtime. Values are bounded and validated at startup.
+
+`config/sidecar.json` sets `codexSessionPoolSize` to 2 for Codex App Server.
+Independent source evaluations can run in parallel. Preflight starts both
+managed sessions, and a third concurrent request waits for a free session
+within its deadline. The pool does not change capture pacing, model selection,
+or retry limits. To return to a single session, omit this setting or set it
+to zero and restart Sidecar.
+
+Invocation `durationMs` is the caller-observed
 end-to-end latency, including binding. The API also reports `callerLatencyMs`,
 `queueWaitMs`, `providerExecutionMs`, and `responseTotalMs` separately when the
 provider returns typed timing.
