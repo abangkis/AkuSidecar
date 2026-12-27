@@ -187,7 +187,7 @@ export async function runDOMShadowParity({chrome,output,source,canonicalUrl,prob
           assert.equal(primaryMediaMissing(block,source),expected.recapture,label+' media recapture');
           if(expected.socialContext!==undefined)assert.equal(block.presentation.socialContext,expected.socialContext,label+' social context');
         }
-        if(expected.windowedTrace)assert.ok(blocks[0].mediaRecovery.trace.includes(expected.windowedTrace),spec.name+' Windowed media diagnostic');
+        if(expected.windowedTrace)assert.deepEqual(blocks[0].mediaRecovery.trace,expected.windowedTrace,spec.name+' Windowed media diagnostic');
       }
       if(Object.hasOwn(spec,'recoveryClickCount')){
         assert.equal(w.recoveryClicks,spec.recoveryClickCount,spec.name+' Windowed recovery clicks');
