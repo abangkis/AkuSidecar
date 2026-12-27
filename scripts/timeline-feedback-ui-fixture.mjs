@@ -30,6 +30,8 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewp
 ${extracted ? 'import { createTimelineFeedbackUI } from "/timeline-feedback.js";' : ""}
 ${extracted && !sourcePath ? 'import { createTimelineVisibility } from "/timeline-visibility.js";' : ""}
 const state = { bootstrap: { instanceEpoch: "fixture-epoch" }, sidecarEpochReloading: false };
+// buildActions normally receives these bindings from createTimelineActions.
+const openInvestigation = null;
 window.qa = { errors: [], invalidations: 0, traces: [] };
 function invalidateLibraryStorage() { window.qa.invalidations++; }
 function showError(error) { window.qa.errors.push(error.message); document.querySelector('#notice').textContent = error.message; }
@@ -45,13 +47,17 @@ if (typeof createTimelineVisibility === "function") {
   window.qa.visibility = visibility;
   window.qa.render = () => document.querySelector("article").replaceWith(visibility.render(entry, () => {
     const article = template.cloneNode(true);
-    article.append(buildActions(entry));
+    const actions = buildActions(entry);
+    // Timeline moves the options out of the primary action row.
+    const options = actions.querySelector(".post-options");
+    if (options) article.querySelector(".item-presentation-toolbar").append(options);
+    article.append(actions);
     return article;
   }));
   window.qa.render();
 } else document.querySelector('article').append(buildActions(entry));
 window.qa.entry=entry; window.qa.ready=true;
-window.qa.buildFeedback = item => buildActions(item).querySelector(".feedback-actions");
+window.qa.buildFeedback = item => timelineFeedbackUI.build(item);
 </script></body></html>`;
 const requests = [], held = [], moduleRequests = [];
 let hold = false, fail = false;
@@ -116,6 +122,9 @@ try {
     await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: label === "mobile" });
     await page.navigate(`http://127.0.0.1:${server.address().port}/`); await until("window.qa?.ready === true");
     assert.equal(await page.evaluate(`document.querySelector('${more}').getAttribute('aria-pressed')`), "true");
+    const measure = () => page.evaluate(`(()=>{const a=document.querySelector('.timeline-primary-actions').getBoundingClientRect(), b=document.querySelector('.feedback-actions').getBoundingClientRect();return {primaryBottom:a.bottom,feedbackTop:b.top,primaryRight:a.right,feedbackLeft:b.left}})()`);
+    const initial = await measure();
+    assert.ok(label === "mobile" ? initial.feedbackTop >= initial.primaryBottom : initial.feedbackLeft >= initial.primaryRight, JSON.stringify({label, initial}));
     assert.equal(await page.evaluate(`document.querySelector('${more}').title`), "Chosen during onboarding calibration");
     await shot(label + "-initial");
     await click(less); await until("window.qa.entry.feedback.direction === 'less'");
@@ -135,10 +144,13 @@ try {
     assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     assert.equal(await page.evaluate("window.scrollY"), 0);
     assert.equal(await page.evaluate("window.qa.invalidations"), 4);
-    const geometry = await page.evaluate(`(()=>{const a=document.querySelector('.timeline-primary-actions').getBoundingClientRect(), b=document.querySelector('.feedback-actions').getBoundingClientRect();return {primaryBottom:a.bottom,feedbackTop:b.top,primaryRight:a.right,feedbackLeft:b.left}})()`);
-    assert.ok(label === "mobile" ? geometry.feedbackTop >= geometry.primaryBottom : geometry.feedbackLeft >= geometry.primaryRight);
+    const geometry = await measure();
+    // A non-empty confirmation takes a full row on both breakpoints.
+    const confirmed = await page.evaluate("!!document.querySelector('.feedback-confirmation:not(:empty)')");
+    assert.ok(confirmed || label === "mobile" ? geometry.feedbackTop >= geometry.primaryBottom : geometry.feedbackLeft >= geometry.primaryRight, JSON.stringify({label, geometry}));
     await shot(label + "-selected");
     if (extracted && !sourcePath) {
+      await click(".post-options > summary");
       await click(".feedback-memory-help summary");
       assert.equal(await page.evaluate("document.querySelector('.feedback-memory-help').open"), true);
       assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
