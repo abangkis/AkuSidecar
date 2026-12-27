@@ -41,6 +41,32 @@ func TestRetainedUIOfflineChrome(t *testing.T) {
 			t.Fatal("Timeline changed", err)
 		}
 	})
+	t.Run("timeline-layout", func(t *testing.T) {
+		f := newHTTPTimelineFixture(t)
+		server, state := f.s, f.s.store
+		if _, err := state.CompleteOnboarding(t.Context(), []domain.Source{domain.SourceX}); err != nil {
+			t.Fatal(err)
+		}
+		createTimelineMemoryHTTPFixture(t, state, "completed", "First source post.", "9903")
+		createTimelineMemoryHTTPFixture(t, state, "completed", "Second source post.", "9904")
+		site := httptest.NewServer(server.http.Handler)
+		defer site.Close()
+		for _, layout := range []string{"source", "brief"} {
+			settings, err := state.GetSettings(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			settings.TimelineCapacity = 10
+			settings.DefaultPresentation = layout
+			if err := state.SaveSettings(t.Context(), settings); err != nil {
+				t.Fatal(err)
+			}
+			runOfflineUIFixture(t, chrome, "timeline-layout-ui-fixture.mjs", t.TempDir(), site.URL, layout)
+			if got, err := state.GetSettings(t.Context()); err != nil || got.DefaultPresentation != layout {
+				t.Fatal("Post toggle changed the default layout", err)
+			}
+		}
+	})
 	t.Run("embedded-frontend", func(t *testing.T) {
 		server, state := openLibraryHTTPFixture(t)
 		// Start on Timeline after the synthetic update, without first-run calibration.

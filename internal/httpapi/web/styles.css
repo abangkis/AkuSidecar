@@ -1254,8 +1254,7 @@ h3 { letter-spacing: -0.02em; }
 .timeline-side-pane-items { display: grid; gap: 12px; }
 .timeline-side-pane-card { min-width: 0; }
 .timeline-side-pane-card .item-presentation-toolbar { grid-template-columns: minmax(0,1fr) auto; }
-.timeline-side-pane-card .item-presentation-toolbar > .presentation-label,
-.timeline-side-pane-card .item-presentation-toolbar .presentation-toggle { display: none; }
+.timeline-side-pane-card .item-presentation-toolbar > .presentation-label { display: none; }
 .timeline-side-pane-empty { padding: 18px; border: 1px dashed var(--line-strong); border-radius: 12px; color: var(--muted); text-align: center; }
 .media-viewer { flex-direction: column; width: min(96vw, 1200px); max-width: none; height: min(94vh, 900px); max-height: none; overflow: hidden; padding: 0; border: 1px solid var(--line-strong); border-radius: 16px; background: #070908; color: var(--text); }
 .media-viewer[open] { display: flex; }
@@ -1680,6 +1679,7 @@ body:has(#timeline-panel:not(.hidden)) {
   & .source-layout-card > header { flex-wrap:wrap; align-items:center; }
   & .source-layout-card > header > div:first-of-type { flex:1 1 140px; }
   & .source-layout-card > header > .item-presentation-actions { display:flex; flex:none; gap:6px; }
+  & .item-presentation-actions > .presentation-toggle { min-width:64px; min-height:32px; font-size:.82rem; }
   & strong > .timeline-source-icon { display:inline-grid; vertical-align:middle; margin-left:8px; }
   & .source-tools { display:flex; padding:4px 18px; border:0; gap:14px; }
   & .source-tools .presentation-label { display:none; }
@@ -1688,6 +1688,13 @@ body:has(#timeline-panel:not(.hidden)) {
   & .recommendation-why summary:hover { color:var(--accent); }
   & .recommendation-why[open] { order:4; flex-basis:100%; }
   & .source-social-context-above { padding:10px 22px 0; }
+}
+@media (max-width:480px) {
+  /* Keep Why this?, the layout switch and the menu together below the byline. */
+  #timeline-panel .reading-post .source-layout-card > header > div:first-of-type {
+    flex-basis:calc(100% - var(--stream-font-size) * 2.75 - 10px);
+  }
+  #timeline-panel .reading-post .item-presentation-actions > .presentation-toggle { min-height:38px; }
 }
 
 /* Post actions and the combined options disclosure. */

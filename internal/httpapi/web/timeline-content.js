@@ -163,15 +163,16 @@ export function createTimelineContent({
       source.classList.toggle("hidden", !sourceActive);
       brief.classList.toggle("hidden", sourceActive);
       label.textContent = sourceActive ? "Source layout" : "AI brief";
-      toggle.textContent = sourceActive ? "Switch to brief" : "Switch to source layout";
+      toggle.textContent = sourceActive ? "Brief" : "Source";
       toggle.disabled = !entry.evidence;
-      if (!entry.evidence) toggle.textContent = "Source layout unavailable";
+      toggle.title = toggle.disabled ? "Source layout unavailable"
+        : sourceActive ? "Switch to AI Brief" : "Switch to Source layout";
+      toggle.setAttribute("aria-label", toggle.title);
     };
     toggle.addEventListener("click", () => {
-      trigger.click();
       layout = layout === "source" ? "brief" : "source";
       render();
-      trigger.focus();
+      toggle.focus({ preventScroll: true });
     });
     const presentationActions = document.createElement("div");
     presentationActions.className = "item-presentation-actions";
@@ -184,7 +185,6 @@ export function createTimelineContent({
     panel.setAttribute("role", "dialog");
     panel.setAttribute("aria-label", "Post options");
     for (const item of panel.querySelectorAll('[role="menuitem"]')) item.removeAttribute("role");
-    panel.prepend(toggle);
     for (const button of actions.querySelectorAll(".feedback-actions > button[aria-pressed]")) {
       if (button.textContent === "More like this") button.textContent = "More";
       if (button.textContent === "Less like this") button.textContent = "Less";
@@ -201,7 +201,7 @@ export function createTimelineContent({
         trigger.focus();
       });
     }
-    presentationActions.append(overflow);
+    presentationActions.append(toggle, overflow);
     toolbar.append(signalSlot, label, presentationActions);
     container.append(toolbar);
     container.append(ai.details);
