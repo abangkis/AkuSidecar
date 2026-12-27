@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="id">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Studi baca Brief · AkuBrowser</title>
+<style>
+:root{color-scheme:dark;--bg:#101513;--fg:#f3f7f4;--dim:#b6c5bd;--line:#334039;--wash:#1b2421;--lime:#bdf477;--amber:#ffd394}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 "Segoe UI",Arial,sans-serif}
+header,main{max-width:1600px;margin:auto;padding-inline:clamp(16px,4vw,64px)}
+header,.row,nav{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+header{justify-content:space-between;padding-block:17px;border-bottom:1px solid var(--line)}
+header strong{font-size:20px;letter-spacing:-.8px}
+header i{display:inline-block;background:var(--lime);width:12px;height:14px;transform:skew(-18deg);margin-right:12px;box-shadow:5px 0 #557045}
+header span{font-weight:400;color:var(--dim);letter-spacing:0;font-size:16px;margin-left:10px}
+main{padding-block:clamp(18px,4vw,60px) 72px}
+button,select,textarea{font:inherit;color:inherit;background:var(--wash);border:1px solid var(--line);border-radius:10px}
+button,select{padding:9px 15px;font-weight:600;cursor:pointer;transition:background-color .12s}
+button:hover{background:#354239}
+button[aria-pressed=true]{color:var(--lime);border-color:#627f47}
+button.primary{background:var(--lime);color:#182311;border-color:transparent}
+button.primary:hover{background:#d1fc9f}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--lime);outline-offset:3px}
+#question:focus{outline:none}
+button.plain,nav button:not([aria-pressed=true]){background:transparent;border-color:transparent;color:var(--dim)}
+button.plain:hover,nav button:not([aria-pressed=true]):hover{color:white}
+nav button{font-size:14px;padding:8px 12px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(30px,3.6vw,57px);font-weight:620;letter-spacing:-.045em;line-height:1.12;text-wrap:balance;margin-bottom:17px}
+h2{font-size:clamp(22px,2.2vw,32px);line-height:1.22;letter-spacing:-.025em;margin-bottom:12px}
+h3{font-size:18px;letter-spacing:-.02em}
+p,small,figcaption{color:var(--dim)}
+p{max-width:66ch}
+small{font-size:14px}
+.kicker{color:var(--lime);font-size:12px;letter-spacing:.12em;font-weight:650;text-transform:uppercase;margin-bottom:13px}
+#intro,.panel{max-width:910px;margin:auto}
+#intro{padding-block:clamp(16px,6vh,76px)}
+#intro h1{max-width:22ch}
+#intro>p{font-size:18px;max-width:59ch}
+.steps,.versions{display:grid;gap:clamp(14px,2vw,32px);grid-template-columns:repeat(3,minmax(0,1fr));margin-block:32px}
+.steps>div{border-top:1px solid var(--line);padding-top:17px}
+.steps b{color:var(--lime);display:block;font-size:13px;letter-spacing:.1em;margin-bottom:6px}
+.steps p{margin:5px 0;font-size:15px}
+.foot{border-top:1px solid var(--line);margin-top:28px;padding-top:16px;color:var(--dim);font-size:14px}
+.bar{height:4px;border-radius:99px;background:var(--line);margin-bottom:16px;overflow:hidden}
+.bar span{display:block;background:var(--lime);height:100%}
+.task{display:grid;grid-template-columns:minmax(0,680px) minmax(260px,365px);gap:clamp(18px,4vw,64px);justify-content:center;align-items:start}
+.task img,figure img{max-width:100%;height:auto;display:block;margin:auto}
+.task img{background:#101513}
+.answer{display:grid;gap:10px;margin:20px 0 12px}
+.answer button{text-align:left;min-height:55px;font-weight:500}
+.answer b{margin-right:14px;color:var(--lime)}
+.frame{max-width:1100px;margin:auto}
+.row{justify-content:space-between}
+.row>p{flex:1 1 320px}
+.row.tight{justify-content:flex-start}
+#cases{margin-top:23px;padding-top:16px;border-top:1px solid var(--line);gap:6px}
+#cases button{font-size:14px}
+.versions{margin:22px 0}
+.versions figure{margin:0;min-width:0}
+.versions figure:nth-child(3) h3,.hi{color:var(--lime)}
+figure button{display:block;background:transparent;border:0;padding:0;margin:10px auto}
+figure button:hover{background:transparent;outline:1px solid #516855}
+figcaption{font-size:13px}
+dialog{background:var(--bg);border:1px solid var(--line);color:inherit;width:fit-content;max-width:100%;max-height:97vh;border-radius:12px;padding:16px}
+dialog::backdrop{background:#070a09e8}
+dialog img{display:block;max-width:100%;margin-top:12px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;margin:18px 0 12px}
+td,th{text-align:right;padding:12px;border-bottom:1px solid var(--line)}
+th{font-size:13px;color:var(--dim);font-weight:500}
+td:first-child,th:first-child{text-align:left;padding-left:0}
+.scroll{overflow:auto}
+textarea{width:100%;padding:12px;min-height:95px;margin:16px 0;resize:vertical}
+[hidden]{display:none!important}
+@media(max-width:850px){
+ .steps,.versions,.task{grid-template-columns:1fr}
+ .steps{gap:10px;margin-block:22px}
+ .steps>div{padding-top:10px}
+ .steps b{float:left;margin:5px 12px 12px 0}
+ .steps p{margin:2px 0 2px 30px}
+ .task img{margin-top:8px}
+ nav{gap:2px}
+ nav button{padding:7px 9px}
+ main{padding-top:20px}
+ #intro{padding-top:16px}
+ #intro>p{font-size:16px}
+ .versions{gap:30px}
+ .task h2{margin:0}
+ .answer{margin:4px 0}
+ .task>div{display:contents}
+ .task h2{order:-1}
+ td,th{padding:8px}
+}
+</style>
+<header>
+ <strong><i></i>AkuBrowser<span>Studi Brief</span></strong>
+ <nav aria-label="Bagian">
+  <button data-page="read" aria-pressed="true">Uji baca</button>
+  <button data-page="compare">Bandingkan</button>
+  <button data-page="performance">Kinerja</button>
+ </nav>
+</header>
+<main>
+<section id="read">
+ <div id="intro">
+  <div id="round" class="kicker">8 post sintetis &nbsp; / &nbsp; 3 tampilan</div>
+  <h1>Seberapa cepat Anda menemukan jawabannya?</h1>
+  <p id="description">Uji ini mengukur ketepatan dan waktu menjawab. Setiap post muncul satu kali dalam salah satu tampilan yang diacak.</p>
+  <div class="steps">
+   <div><b>01</b><h3>Baca pertanyaannya</h3><p>Lihat kartu dan cari informasi yang diminta.</p></div>
+   <div><b>02</b><h3>Pilih satu jawaban</h3><p>Waktu dihitung sejak kartu tampil. Anda bisa memilih “Tidak tahu”.</p></div>
+   <div><b>03</b><h3>Tinjau hasilnya</h3><p>Lihat ketepatan dan median waktu untuk tiap tampilan.</p></div>
+  </div>
+  <div class="row tight"><button class="primary" id="start">Mulai uji baca →</button><button class="plain" id="skip">Lihat perbandingan</button></div>
+  <div class="foot" id="info">Untuk hasil pertama yang lebih adil, gunakan desktop dan ikuti uji sebelum membuka galeri. Jawaban hanya ada di halaman ini dan hilang saat dimuat ulang.</div>
+ </div>
+ <div id="test" class="frame" hidden>
+  <div class="row"><div class="kicker" id="progress"></div><button class="plain" id="stop">Akhiri uji</button></div>
+  <div class="bar"><span id="done"></span></div>
+  <div id="exam" class="task" hidden>
+   <img id="stimulus" alt="Kartu post untuk uji baca">
+   <div><h2 id="question" tabindex="-1" lang="en"></h2><div class="answer" id="choices"></div><small>Kartu berupa gambar. Waktu berhenti jika tab disembunyikan.</small></div>
+  </div>
+  <div class="panel" id="pause"><h2 id="next"></h2><button id="resume" class="primary">Lanjut →</button></div>
+ </div>
+ <div class="panel" id="scores" hidden>
+  <div class="kicker">Hasil lokal</div><h1 id="outcome"></h1><p id="caveat"></p>
+  <div class="scroll"><table><thead><tr><th>Tampilan</th><th>Benar</th><th>Median waktu</th></tr></thead><tbody id="results"></tbody></table></div>
+  <textarea id="share" aria-label="Ringkasan hasil lokal" readonly></textarea>
+  <div class="row tight"><button class="primary" id="gallery">Bandingkan semua post</button><button id="reset">Ulangi</button></div>
+  <div class="foot" id="answers"></div>
+ </div>
+</section>
+<section id="compare" hidden>
+ <div class="kicker">Tangkapan layar Chrome · Mode Social</div>
+ <div class="row"><h2 id="caption"></h2><button id="mobile">Lihat Brief di mobile</button></div>
+ <p id="insight"></p>
+ <div id="cases" class="row tight"></div>
+ <div class="versions" id="screens"></div>
+ <div class="foot">Klik kartu untuk memperbesar. Teks Source dibuka penuh. Ketiga tampilan memakai sumber dan ringkasan awal yang sama. Contoh ini dirancang untuk menguji kapan suatu format layak dipakai.</div>
+</section>
+<section class="frame" id="performance" hidden>
+ <div class="kicker">Chrome headless · 12 post · median 5 pemuatan</div>
+ <h2>Kapan pekerjaan Brief dilakukan?</h2>
+ <p>Kolom “Kartu” menghitung Brief yang sudah disusun saat tampilan awal siap. Satu kartu terlihat pada ukuran 1366 × 820. Cache jaringan dinonaktifkan.</p>
+ <div class="scroll"><table><thead><tr><th>Default</th><th>Kartu</th><th>Frame awal</th><th>CPU</th><th>Heap JS</th><th>Baca riwayat</th></tr></thead><tbody id="loads"></tbody></table></div>
+ <p><small>CPU memakai waktu thread renderer. Memori memakai heap JavaScript sesudah garbage collection. Keduanya hanya mencakup sebagian biaya browser.</small></p>
+ <div class="foot"></div>
+ <h2>Dua kali membuka Brief dari Source</h2>
+ <div class="scroll"><table><thead><tr><th>Versi</th><th>Buka pertama</th><th>Buka ulang</th><th>CPU 4 klik</th><th>Heap akhir</th><th>Baca riwayat</th></tr></thead><tbody id="switches"></tbody></table></div>
+ <p><small>Waktu buka sampai dua frame animasi. CPU dan jumlah pembacaan riwayat mencakup dua kali buka dan tutup. Pembanding diperiksa ulang secara lokal setiap kali dibuka.</small></p>
+ <div class="foot">Tidak ada panggilan AI atau token tambahan untuk membaca Brief. Evaluasi kandidat bersama dan Analyze once berada di luar pengukuran ini. Sampel lokal kecil dan perbedaan waktu dapat dipengaruhi beban mesin.</div>
+</section>
+</main>
+<dialog id="zoom"><div class="row"><h3 id="label"></h3><button id="close">Tutup</button></div><img id="large" alt=""></dialog>
+<script type="application/json" id="input">/* EXERCISE_DATA */</script>
+<script>
+"use strict";
+const byId = id => document.getElementById(id);
+const { shots, metrics, matched } = JSON.parse(byId("input").textContent);
+const layouts = ["Source","Brief lama","Brief baru","Brief baru · 390 px"];
+const topics = matched ? shots.map(({author,kind})=>[author,kind==="story" ?
+  "Pengalaman pribadi dengan periode dan durasi yang dilaporkan penulis." :
+  "Rilis produk dengan batas penggunaan, status pengujian, dan persyaratan."]) : [
+  ["Peluang","Undangan founder dan penawaran grant dipisahkan. Nominal di post lain tidak berlaku otomatis pada undangan ini."],
+  ["Berita","Dua jam keberangkatan dibedakan dari jam pengumuman berikutnya."],
+  ["Rilis","Pisahkan kemampuan baru, langkah penyiapan, dan batas dukungan."],
+  ["Riset","Grafik muncul jika dua hitungan dan persentase konsisten dengan ukuran sampel yang sama."],
+  ["Tutorial","Langkah berasal dari teks. Tidak ada transkripsi rekaman otomatis."],
+  ["Opini","Pernyataan penulis tetap memakai sudut pandang orang pertama."],
+  ["Pengalaman","Durasi sebelum dan sesudah dibaca sebagai pengalaman penulis. Dampak pada rekan kerja belum diketahui."],
+  ["Pertanyaan","Pertanyaan pendek dipertahankan utuh agar pembaca tidak perlu membaca parafrasa yang lebih panjang."]
+];
+const show = (id, visible) => { byId(id).hidden = !visible; };
+const say = (id, text) => { byId(id).textContent = text; };
+if (matched) {
+  say("round","Uji lanjutan  /  6 post baru");
+  say("description","Setiap tampilan mendapat satu Rilis dan satu Pengalaman. Urutan post dan jawaban diacak. Gunakan perangkat yang sama dengan putaran sebelumnya.");
+}
+const button = (title, fn) => {
+  const el = document.createElement("button");
+  el.textContent = title;
+  el.onclick = fn;
+  return el;
+};
+function row(id, fields) {
+  const tr = byId(id).insertRow();
+  fields.forEach(text => { tr.insertCell().textContent = text; });
+  return tr;
+}
+const ms = value => value.toLocaleString("id-ID") + " ms";
+const size = value => (value / 1024).toFixed(2).replace(".",",") + " MiB";
+metrics.forEach(({initial:i,first,again,initialReads,historyReads,cycle}, index) => {
+  const name = ["Source lama","Source baru","Brief lama","Brief baru"][index];
+  const line = row("loads", [name,i.built + " / 12",ms(i.firstFrameMs),ms(i.threadMs),size(i.heapKiB),initialReads]);
+  if (index % 2) line.className = "hi";
+  if (index<2) row("switches",[layouts[index+1],ms(first.frameMs),ms(again.frameMs),ms(cycle.threadMs),size(cycle.heapKiB),historyReads]);
+});
+let gallerySeen = false, session = null;
+function navigate(page) {
+  if (session) return;
+  document.querySelectorAll("nav button").forEach(el => {
+    show(el.dataset.page, el.dataset.page === page);
+    el.setAttribute("aria-pressed", String(el.dataset.page === page));
+  });
+  if (page==="compare") {
+    gallerySeen = true;
+    say("info","Anda sudah membuka galeri. Respons berikutnya mungkin dipengaruhi ingatan terhadap contoh. Hasil tidak disimpan.");
+  }
+  window.scrollTo(0,0);
+}
+document.querySelectorAll("nav button").forEach(el=>{el.onclick=()=>navigate(el.dataset.page);});
+byId("skip").onclick = byId("gallery").onclick = () => navigate("compare");
+let selected = 0;
+function enlarge(index) {
+  const label = topics[selected][0] + " · " + layouts[index];
+  say("label",label);
+  byId("large").alt = label;
+  byId("large").src = shots[selected].images[index];
+  byId("zoom").showModal();
+}
+byId("mobile").onclick = () => enlarge(3);
+byId("close").onclick = () => byId("zoom").close();
+function compare(index) {
+  selected = index;
+  const { images } = shots[index];
+  say("caption",topics[index][0] + " · " + (index+1) + " / " + shots.length);
+  say("insight",topics[index][1]);
+  [...byId("cases").children].forEach((el,i)=>el.setAttribute("aria-pressed",String(i===index)));
+  byId("screens").replaceChildren();
+  for (let i=0; i<3; i++) {
+    const fig = document.createElement("figure");
+    const title = document.createElement("h3");
+    title.textContent = layouts[i];
+    const image = new Image();
+    image.src = images[i];
+    image.alt = "Perbesar " + layouts[i] + " · " + topics[index][0];
+    const open = button("",()=>enlarge(i));
+    open.append(image);
+    const caption = document.createElement("figcaption");
+    caption.textContent = ["Teks lengkap dari post","Ringkasan tersimpan","Disusun dari bukti lokal"][i];
+    fig.append(title,open,caption);
+    byId("screens").append(fig);
+  }
+}
+topics.forEach(([topic],i)=>byId("cases").append(button(topic,()=>compare(i))));
+compare(0);
+function shuffle(items) {
+  const order = items.slice();
+  for (let i=order.length-1;i>0;i--) {
+    const j = Math.floor(Math.random()*(i+1));
+    [order[i],order[j]] = [order[j],order[i]];
+  }
+  return order;
+}
+const seconds = value => (value/1000).toFixed(1).replace(".",",") + " dtk";
+const median = values => {
+  const sorted = values.slice().sort((a,b)=>a-b), mid = Math.floor(sorted.length/2);
+  return (sorted[mid] + sorted[Math.floor((sorted.length-1)/2)]) / 2;
+};
+function preparing() {
+  show("exam",false);
+  show("pause",true);
+  const n = session.rows.length;
+  say("progress", "Post " + (n+1) + " dari " + shots.length);
+  byId("done").style.width = (100*n/shots.length) + "%";
+  say("next",session.partial ? "Waktu dijeda" : "Siap untuk post berikutnya?");
+  byId("resume").focus({preventScroll:true});
+  window.scrollTo(0,0);
+}
+function answer(index) {
+  if (!session?.start || document.hidden) return;
+  const elapsed = performance.now() - session.start + session.partial;
+  const { post, format } = session.order[session.rows.length];
+  session.rows.push({post,format,elapsed,ok:index===shots[post].correct});
+  session.start = session.partial = 0;
+  if (session.rows.length===shots.length) finish();
+  else preparing();
+}
+async function present() {
+  const run = session;
+  const {post,format} = run.order[run.rows.length];
+  const current = shots[post];
+  byId("resume").disabled = true;
+  byId("stimulus").src = current.images[format];
+  await byId("stimulus").decode();
+  byId("resume").disabled = false;
+  if (session!==run || document.hidden) return;
+  say("question",current.question);
+  const options = run.order[run.rows.length].options;
+  const controls = options.map(({label,index},i)=>{
+    const el = button(label,()=>answer(index));
+    const mark = document.createElement("b");
+    mark.textContent = "ABC"[i];
+    el.prepend(mark);
+    return el;
+  });
+  const unsure = button("Tidak tahu",()=>answer(-1));
+  unsure.className = "plain";
+  byId("choices").replaceChildren(...controls,unsure);
+  show("pause",false);
+  show("exam",true);
+  byId("question").focus({preventScroll:true});
+  window.scrollTo(0,0);
+  await new Promise(resolve=>requestAnimationFrame(resolve));
+  if (session===run && !byId("exam").hidden && !document.hidden) run.start = performance.now();
+}
+function testing(active) {
+  show("test",active);
+  document.querySelectorAll("nav button").forEach(el=>{el.disabled=active;});
+}
+function start() {
+  const groups = shuffle([0,1,2]);
+  const indices = shots.map((_,post)=>post);
+  const balanced = matched ? [...new Set(shots.map(s=>s.kind))].flatMap(kind=>
+    shuffle(indices.filter(i=>shots[i].kind===kind))) : shuffle(indices);
+  const order = shuffle(balanced.map((post,i)=>({
+    post, format:groups[i%3], options:shuffle(shots[post].choices.map((label,index)=>({label,index})))
+  })));
+  session = { rows:[], start:0, partial:0, order, repeated:gallerySeen };
+  testing(true);
+  show("intro",false);
+  show("scores",false);
+  byId("share").value = "";
+  say("outcome","");
+  byId("results").replaceChildren();
+  byId("answers").replaceChildren();
+  preparing();
+  present();
+}
+function finish() {
+  const { rows, repeated } = session;
+  session = null;
+  testing(false);
+  show("scores",true);
+  say("outcome", rows.filter(r=>r.ok).length + " dari " + rows.length + " jawaban benar");
+  say("caveat",(matched ? "Tiap tampilan mendapat satu Rilis dan satu Pengalaman." : "Setiap tampilan mendapat 2–3 post berbeda.")+" Median mencakup semua jawaban. Sampel kecil ini belum cukup untuk menetapkan tampilan terbaik.");
+  byId("results").replaceChildren();
+  byId("answers").replaceChildren();
+  const report = [repeated ? "Setelah melihat contoh atau mengulang" : matched ? "Uji lanjutan" : "Putaran pertama"];
+  for (let i=0; i<3; i++) {
+    const group = rows.filter(r=>r.format===i);
+    const values = [layouts[i],group.filter(r=>r.ok).length+" / "+group.length, seconds(median(group.map(r=>r.elapsed)))];
+    row("results",values);
+    report.push(values.join(" · "));
+  }
+  rows.forEach(({post,ok,elapsed,format})=>{
+    const line = document.createElement("p");
+    const label = matched ? (shots[post].kind==="story" ? "Pengalaman" : "Rilis") : topics[post][0];
+    report.push([label,layouts[format],seconds(elapsed),ok?"Benar":"Keliru"].join(" · "));
+    line.textContent = [label,layouts[format],seconds(elapsed),ok?"Benar":"Jawaban yang tepat — "+shots[post].choices[shots[post].correct]].join(" · ");
+    byId("answers").append(line);
+  });
+  byId("share").value = report.join("\n");
+  gallerySeen = true;
+  window.scrollTo(0,0);
+}
+byId("stop").onclick = () => {
+  testing(false);
+  gallerySeen = true;
+  session=null;
+  show("intro",true);
+  say("info","Uji dihentikan dan jawaban sudah dibuang. Uji ulang akan ditandai sebagai pengulangan.");
+};
+byId("reset").onclick = byId("start").onclick = start;
+byId("resume").onclick = present;
+document.addEventListener("visibilitychange",()=>{
+  if (!session || !document.hidden || byId("exam").hidden) return;
+  if (session.start) session.partial += performance.now() - session.start;
+  session.start=0;
+  preparing();
+});
+</script>
+</html>

@@ -571,6 +571,11 @@ update is active. A full reset creates and verifies a timestamped SQLite backup
 before clearing the fresh Go state, preserves the Bridge identity, restores
 Standard 1x, and returns directly to onboarding.
 
+On the organic Timeline, [Brief](docs/brief-local-reading.md) presents captured
+text on demand. Switching one post leaves the default layout, selection and
+personal preferences unchanged. The existing Ads analysis and optional
+Investigate analysis each require their own explicit action.
+
 First-time onboarding starts one bounded update to acquire real source
 candidates, then opens a forced calibration lane before the Timeline. The lane
 round-robins pre-selection candidates across every active source, accepts More, Neutral,

@@ -1,0 +1,110 @@
+[
+  {
+    "kind": "release",
+    "source": "linkedin",
+    "author": "Harbor Desk",
+    "contentType": "release",
+    "text": "Harbor Desk 4.2 for Windows is here. Support teams can now export all completed tickets to a spreadsheet without leaving their inbox. This works with the new workspace as well as the classic one.\n\nInstall the desktop update and sign in once to enable exports. Private comments are still excluded. Voice messages are in testing.",
+    "summary": "Harbor Desk 4.2 for Windows can export completed tickets to a spreadsheet. Private comments remain excluded and voice messages are in testing. Install the desktop update and sign in once.",
+    "question": "Which content is explicitly excluded from the export?",
+    "choices": [
+      "Completed tickets",
+      "Private comments",
+      "Voice messages"
+    ],
+    "correct": 1,
+    "checks": [
+      "Private comments"
+    ]
+  },
+  {
+    "kind": "release",
+    "source": "linkedin",
+    "author": "Canvas Field",
+    "contentType": "release",
+    "text": "Canvas Field 5.1 for Linux is here. Design teams can now share a read-only snapshot of a project with a guest reviewer. The snapshot includes the published boards and their descriptions.\n\nUpdate the workspace and turn on guest viewing once. Draft boards are still excluded. Embedded clips are in testing.",
+    "summary": "Canvas Field 5.1 on Linux adds guest sharing for published boards. Draft boards are excluded. Embedded clips are in testing. Update the workspace and enable guest viewing.",
+    "question": "Which content is explicitly excluded from the snapshot?",
+    "choices": [
+      "Published boards",
+      "Embedded clips",
+      "Draft boards"
+    ],
+    "correct": 2,
+    "checks": [
+      "Draft boards"
+    ]
+  },
+  {
+    "kind": "release",
+    "source": "linkedin",
+    "author": "Cedar Mail",
+    "contentType": "release",
+    "text": "Cedar Mail 2.6 for Android is here. You can now include all starred messages in an encrypted backup on your phone. The backup also contains the original sender information.\n\nUpdate the app and enable backups in Settings. Local drafts are still excluded. Audio attachments are in testing.",
+    "summary": "Cedar Mail 2.6 for Android backs up starred messages with sender information. Local drafts remain excluded and audio attachments are in testing. Update the app and enable backups.",
+    "question": "Which content is explicitly excluded from the backup?",
+    "choices": [
+      "Local drafts",
+      "Audio attachments",
+      "Starred messages"
+    ],
+    "correct": 0,
+    "checks": [
+      "Local drafts"
+    ]
+  },
+  {
+    "kind": "story",
+    "source": "instagram",
+    "author": "Ari Malik",
+    "contentType": "other",
+    "text": "Our small bakery used to send a weekly order sheet to every supplier. It took me about two hours to prepare every Tuesday. Three weeks ago we started using a shared inventory sheet that lists only the products running low.\n\nLast Tuesday it took 35 minutes. I still check each supplier myself. I haven’t timed the rest of the team yet.",
+    "summary": "After introducing a shared inventory sheet, the writer reports spending 35 minutes on last Tuesday’s bakery order sheet, previously about two hours. The rest of the team has not been timed.",
+    "question": "How long did the writer spend on the task last Tuesday?",
+    "choices": [
+      "About two hours",
+      "35 minutes",
+      "20 minutes"
+    ],
+    "correct": 1,
+    "checks": [
+      "35 minutes"
+    ]
+  },
+  {
+    "kind": "story",
+    "source": "instagram",
+    "author": "Rina Chen",
+    "contentType": "other",
+    "text": "Our studio used to send a printed workshop schedule to all instructors. It took me about three hours to prepare every Wednesday. Two weeks ago we started using one calendar with a separate view for each room.\n\nLast Wednesday it took 50 minutes. I still check the room assignments myself. I haven’t asked the instructors how much time they spend.",
+    "summary": "The studio coordinator says preparing a workshop schedule took 50 minutes last Wednesday instead of about three hours after introducing a shared calendar. Instructor time is unknown.",
+    "question": "How long did the writer spend on the task last Wednesday?",
+    "choices": [
+      "50 minutes",
+      "15 minutes",
+      "About three hours"
+    ],
+    "correct": 0,
+    "checks": [
+      "50 minutes"
+    ]
+  },
+  {
+    "kind": "story",
+    "source": "instagram",
+    "author": "Eli Costa",
+    "contentType": "other",
+    "text": "Our shop used to send a repair report to every branch manager. It took me about four hours to prepare every Monday. Five weeks ago we started using a form that collects the outstanding repair requests by branch.\n\nLast Monday it took 40 minutes. I still check each request before sending it. I haven’t measured how long the managers spend on their part.",
+    "summary": "The writer reports spending 40 minutes on a repair report last Monday, down from about four hours after switching to a form. Time spent by managers was not measured.",
+    "question": "How long did the writer spend on the task last Monday?",
+    "choices": [
+      "About four hours",
+      "25 minutes",
+      "40 minutes"
+    ],
+    "correct": 2,
+    "checks": [
+      "40 minutes"
+    ]
+  }
+]

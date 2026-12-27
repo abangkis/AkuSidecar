@@ -1,0 +1,162 @@
+[
+  {
+    "kind": "opportunity",
+    "source": "x",
+    "author": "Seed42",
+    "contentType": "announcement",
+    "text": "At Seed42, we're looking to meet founders creating new products.\n\nWe're particularly interested in:\n\n- AI-native companies\n- Enterprise and SaaS\n- Fintech and financial infrastructure\n- Deep tech\n- Developer tools\n- Future of work\n\nPre-seed to seed.\n\nWe’d love to hear from you.\n\nApply:",
+    "summary": "Seed42 invites pre-seed to seed founders in AI, enterprise, fintech, deep tech, developer tools or future of work to apply. The invitation does not state a funding amount or deadline.",
+    "question": "What amount does the invitation confirm?",
+    "choices": [
+      "No amount specified",
+      "Up to $12,000",
+      "Exactly $12,000"
+    ],
+    "correct": 0,
+    "checks": [
+      "pre-seed",
+      "developer tools"
+    ]
+  },
+  {
+    "kind": "news",
+    "source": "x",
+    "author": "Kota Rail",
+    "contentType": "news",
+    "text": "Update on the Harbour Line. Our crews need an extra 45 minutes to finish work on the eastbound switch. The first eastbound train will now leave Pier Station at 09:15 instead of 08:30 today.\n\nWestbound trains are running on schedule. The replacement shuttle will keep running until the first eastbound departure. We’ll post our next update at 09:00.",
+    "summary": "Kota Rail moved its first eastbound departure from 08:30 to 09:15 while work is completed. Westbound trains are on schedule and a replacement shuttle will run until departure.",
+    "question": "When is the first eastbound train now due?",
+    "choices": [
+      "08:30",
+      "09:15",
+      "09:00"
+    ],
+    "correct": 1,
+    "checks": [
+      "09:15",
+      "08:30",
+      "westbound"
+    ]
+  },
+  {
+    "kind": "release",
+    "source": "linkedin",
+    "author": "Keel Notes",
+    "contentType": "release",
+    "text": "Keel Notes 3.8 for Windows is here. We’ve heard from field researchers who need access to their notes without a reliable connection. You can now search the full text of notes you have already synced to this computer while offline. Until today only the titles were searchable offline.\n\nUpdate the desktop app and open your notebook while online once to build its index. Shared attachments are still excluded. Mac support is in testing.",
+    "summary": "Keel Notes 3.8 for Windows adds offline full-text search of synced notes. Update the app and open the notebook online once. Shared attachments remain excluded. Mac support is in testing.",
+    "question": "Which content is excluded?",
+    "choices": [
+      "Synced notes",
+      "Note titles",
+      "Shared attachments"
+    ],
+    "correct": 2,
+    "checks": [
+      "windows",
+      "offline",
+      "online",
+      "attachments"
+    ]
+  },
+  {
+    "kind": "research",
+    "source": "linkedin",
+    "author": "Mira Tan",
+    "contentType": "research",
+    "text": "We asked whether mixing lexical and vector retrieval would help with product support. On our internal set of 240 English support questions, the correct article appeared in the first five results for 163 questions with keyword search and 197 with hybrid search. Rounded hit rates were 68% and 82%.\n\nWe kept the article collection and cut-off fixed. This was a single internal test. We haven’t measured the latency impact yet or tested other languages. No public dataset is available.",
+    "summary": "In an internal test on 240 English support questions, keyword search returned the correct article among the first five results 68% of the time and hybrid search 82%. Latency was not measured.",
+    "question": "Which approach had the higher reported hit rate?",
+    "choices": [
+      "Hybrid",
+      "Keyword",
+      "They were tied"
+    ],
+    "correct": 0,
+    "checks": [
+      "240",
+      "hybrid",
+      "82%",
+      "68%",
+      "latency"
+    ]
+  },
+  {
+    "kind": "tutorial",
+    "source": "instagram",
+    "author": "Dian Putri",
+    "contentType": "tutorial",
+    "text": "If you have a long list of project notes in Keel Notes Desktop, try a saved view instead of moving everything into new folders.\n\nOpen Search and select the “Project” tag. Then set the status filter to “Open”. Choose Save view and name it “Active projects”. New matching notes appear automatically. The original files stay where they are. This is a desktop walkthrough, and the recording shows how I pin the view.",
+    "summary": "The desktop guide shows how to save an Active projects view by selecting the Project tag, setting status to Open and saving the view. The pinning instructions are in the recording.",
+    "question": "Which status filter is required?",
+    "choices": [
+      "Closed",
+      "Open",
+      "Any status"
+    ],
+    "correct": 1,
+    "checks": [
+      "project",
+      "open",
+      "save view"
+    ]
+  },
+  {
+    "kind": "opinion",
+    "source": "x",
+    "author": "Ravi Sen",
+    "contentType": "opinion",
+    "text": "My first test for any note-taking app is exporting my work. I think teams spend too much time comparing AI features before checking what happens when they leave.\n\nA good demo tells me very little about whether my links, timestamps and attachments will still make sense elsewhere. I’d rather spend an hour doing a trial migration now than find out in two years.",
+    "summary": "The author recommends testing data export before comparing AI features, especially to see how links, timestamps and attachments survive migration.",
+    "question": "Which capability would the author test first?",
+    "choices": [
+      "Search",
+      "AI features",
+      "Export"
+    ],
+    "correct": 2,
+    "checks": [
+      "export",
+      "links",
+      "attachments"
+    ]
+  },
+  {
+    "kind": "story",
+    "source": "instagram",
+    "author": "Nadia Lim",
+    "contentType": "other",
+    "text": "Our tiny team used to send a six-page weekly status email. It took me about two hours to write every Friday. Four weeks ago we started keeping a shared decision log and I began sending just the open questions instead.\n\nLast Friday it took 25 minutes. A teammate still had to ask me about one decision, so we added an owner to each entry. I haven’t checked whether anyone else on the team saves time yet.",
+    "summary": "After introducing a shared decision log, the writer reports spending 25 minutes on a Friday update previously taking about two hours. Effects on colleagues were not measured.",
+    "question": "What did the writer report for last Friday?",
+    "choices": [
+      "25 minutes",
+      "Two hours",
+      "Six minutes"
+    ],
+    "correct": 0,
+    "checks": [
+      "25 minutes",
+      "decision log"
+    ]
+  },
+  {
+    "kind": "question",
+    "source": "x",
+    "author": "Kai Ellis",
+    "contentType": "other",
+    "text": "My local session folder is up to 64 GB.\n\nWhat do you do with your old sessions?",
+    "summary": "The author asks how other people handle old sessions after the size of a local session folder increased to 64 GB.",
+    "question": "What is the author asking about?",
+    "choices": [
+      "How to update the app",
+      "What to do with old sessions",
+      "How to download a model"
+    ],
+    "correct": 1,
+    "checks": [
+      "64 gb",
+      "old sessions"
+    ]
+  }
+]

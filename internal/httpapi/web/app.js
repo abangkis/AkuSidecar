@@ -2209,6 +2209,10 @@ async function api(path, options = {}) {
   }
   const response = await fetchFromSidecar(path, init);
   enforceCurrentSidecarEpoch(response);
+  if (response.ok && init.method !== "GET" && !path.startsWith("/api/living-topics/discover") &&
+      /\/(?:event-corrections?|living-topics|library|recapture|full-reset|reset-learning|settings)(?:[/?]|$)/.test(path)) {
+    window.dispatchEvent(new Event("brief-context-changed"));
+  }
   if (options.responseType === "blob") {
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));

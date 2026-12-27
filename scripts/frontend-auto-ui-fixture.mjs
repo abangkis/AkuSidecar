@@ -28,22 +28,25 @@ try {
   await click(why+' summary');
   const toggle='#result-items .presentation-toggle';
   await click(toggle);
-  await until(`document.querySelector('#result-items .item-layout-view:not(.hidden) .why-it-matters summary')?.textContent.includes('AI interpretation')`);
+  await until(`document.querySelector('#result-items .item-layout-view:not(.hidden) .brief-evidence summary')?.textContent.includes('Capture details')`);
   await click(toggle);
   await until(`!!document.querySelector('#result-items .source-layout-card:not(.hidden)')`);
   await shot(label+'-timeline');
   const hide = '#result-items .hide-timeline-post', undoHide = '#result-items .timeline-post-hidden button';
+  const menu = '#result-items .post-screenshot-menu-button';
+  await click(menu);
   await click(hide);
   await until(`document.activeElement.matches('${undoHide}') && !document.querySelector('#result-items .presentable-item')`);
   assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   await click(undoHide);
-  await until(`document.activeElement.matches('${hide}') && document.querySelector('${more}')?.getAttribute('aria-pressed') === 'true'`);
+  await until(`document.activeElement.matches('${menu}') && document.querySelector('${more}')?.getAttribute('aria-pressed') === 'true'`);
   await page.send('Page.handleJavaScriptDialog',{accept:true}).catch(()=>{});
   let dialogSeen=false;const unsubscribe=page.on(event=>{if(event.method==='Page.javascriptDialogOpening'){dialogSeen=true;void page.send('Page.handleJavaScriptDialog',{accept:true});}});
   const alreadySaved=await page.evaluate(`document.querySelector('.memory-read-later-button').disabled && document.querySelector('.memory-read-later-button').textContent==='Saved'`);
   if(!alreadySaved){await click('.memory-read-later-button');await until(`document.querySelector('.memory-read-later-button')?.textContent==='Saved'`);assert.equal(dialogSeen,true);}else assert.equal(dialogSeen,false);
   if(typeof unsubscribe==='function')unsubscribe();
   await click('#settings-view-button');await until(`!document.querySelector('#settings-panel').classList.contains('hidden')`);
+  await click('[data-settings-nav="recommendations"]');
   await click('#reader-rules summary');
   await until(`document.querySelector('#reader-rules').open && (document.querySelector('[data-rules-list]').childElementCount || document.querySelector('[data-rules-status]').textContent==='No rules yet.')`);
   await page.evaluate(`document.querySelector('#reader-rules [name=topic]').value='test-${label}'`);
@@ -53,6 +56,7 @@ try {
   assert.equal(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'),true);
   await click('#reader-rules summary');
   await until(`document.querySelector('[data-rules-list]').childElementCount===0`);
+  await click('[data-settings-nav="sources"]');
   await page.evaluate(`(()=>{const field=document.querySelector('#timeline-capacity');field.value=field.value==='12'?'13':'12';field.dispatchEvent(new Event('input',{bubbles:true}));field.dispatchEvent(new Event('change',{bubbles:true}));})()`);
   await until(`!document.querySelector('#save-runtime-settings').disabled`);await shot(label+'-settings-dirty');
   await click('#save-runtime-settings');await until(`document.querySelector('#runtime-settings-status').textContent.startsWith('Saved') && document.querySelector('#save-runtime-settings').disabled`);
@@ -63,12 +67,12 @@ try {
   await click('#topics-view-button');await until(`!document.querySelector('#topics-panel').classList.contains('hidden')`);
   await click('#session-view-button');await until(`document.querySelector('#result-items .presentable-item')`);
   await page.evaluate(`document.querySelector('.timeline-content-context-anchor').scrollIntoView({block:'center',behavior:'instant'})`);await settleLayout();
-  if(label==='desktop'){
+  {
    await until(`document.querySelector('.timeline-content-context-tab').classList.contains('is-visible')`);
    await click('.timeline-content-context-tab');await until(`document.querySelector('#timeline-content-context-drawer').getAttribute('aria-hidden')==='false' && document.querySelector('#timeline-content-context-body').textContent.includes('No related local context found.')`);
    await shot(label+'-context');await click('#timeline-content-context-close');await until(`document.querySelector('#timeline-content-context-drawer').getAttribute('aria-hidden')==='true'`);
-  }else assert.equal(await page.evaluate(`getComputedStyle(document.querySelector('.timeline-content-context-tab')).pointerEvents`),'none');
-  assert.equal(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'),true);results.push({viewport:label,width,height,bootstrap:true,feedback:true,readLater:true,settingsDirtySave:true,navigation:true,librarySavedRead:true,topicsNavigation:true,context:label==='desktop'?'open-close':'gutter-trigger-hidden',noOverflow:true});
+  }
+  assert.equal(await page.evaluate('document.documentElement.scrollWidth <= innerWidth'),true);results.push({viewport:label,width,height,bootstrap:true,feedback:true,readLater:true,settingsDirtySave:true,navigation:true,librarySavedRead:true,topicsNavigation:true,context:'open-close',noOverflow:true});
  }
  assert.deepEqual(errors,[]);await page.close();await writeFile(join(artifacts,'result.json'),JSON.stringify({status:'passed',scope:'actual embedded app, real disposable Store/Engine/HTTP, offline provider, no scheduler/capture/profile',results},null,2));console.log(JSON.stringify({status:'passed',results}));
 }finally{if(browser)await browser.close();}

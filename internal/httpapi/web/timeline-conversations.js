@@ -105,7 +105,13 @@ export function decorateTimelineConversation(card, member, group, {
     }
     return cue;
   };
-  // Both presentation modes retain the cue; only their visible copy is exposed.
+  // The live byline travels with the layout switch. Legacy surfaces still
+  // have distinct headers.
+  const shared = card.querySelector?.(".reading-byline > div");
+  if (shared) {
+    shared.append(buildCue());
+    return;
+  }
   const identity = !card.classList.contains("semantic-duplicate-item")
     && card.querySelector?.(".source-layout-card > header > div");
   if (identity) {

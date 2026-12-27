@@ -366,9 +366,9 @@ h3 { letter-spacing: -0.02em; }
 .source-layout-card { overflow: hidden; background: transparent; }
 .source-x { border: 1px solid var(--line-strong); border-radius: 16px; background: #080b09; }
 .source-linkedin, .source-facebook, .source-instagram { background: #171d1a; }
-.source-layout-card > header { display: flex; align-items: center; gap: 11px; padding: 16px 18px 12px; transition: background-color 160ms ease, background-image 160ms ease; }
-.source-layout-card > header > div { display: grid; min-width: 0; gap: 2px; }
-.source-layout-card > header span:not(.source-layout-badge) { color: var(--quiet); font-size: 0.75rem; }
+:is(.source-layout-card,.brief-toolbar) > header { display: flex; align-items: center; gap: 11px; padding: 16px 18px 12px; transition: background-color 160ms ease, background-image 160ms ease; }
+:is(.source-layout-card,.brief-toolbar) > header > div { display: grid; min-width: 0; gap: 2px; }
+:is(.source-layout-card,.brief-toolbar) > header span:not(.source-layout-badge) { color: var(--quiet); font-size: 0.75rem; }
 .source-layout-card[data-freshness="current"] { --freshness-border-opacity: 0.28; }
 .source-layout-card[data-freshness="fresh"] { --freshness-border-opacity: 0.20; }
 .source-layout-card[data-freshness="recent"] { --freshness-border-opacity: 0.13; }
@@ -390,9 +390,9 @@ h3 { letter-spacing: -0.02em; }
 [data-post-freshness-style="header_shade"] .presentable-item[data-freshness] > .ai-assessment-detail,
 [data-post-freshness-style="header_shade"] .presentable-item[data-freshness] > .result-actions { border-color: var(--freshness-card-divider); background: var(--freshness-card-shell); }
 [data-post-freshness-style="header_shade"] .presentable-item[data-freshness] .source-layout-card { border: 0; border-radius: 0; background: var(--freshness-card-shell); }
-[data-post-freshness-style="header_shade"] .presentable-item[data-freshness] .source-layout-card > header,
+[data-post-freshness-style="header_shade"] .presentable-item[data-freshness] :is(.source-layout-card,.brief-toolbar) > header,
 [data-post-freshness-style="header_shade"] .presentable-item[data-freshness] .source-social-context-above { background: var(--freshness-card-header); }
-[data-post-freshness-style="header_shade"] .presentable-item[data-freshness] .source-layout-card > header span:not(.source-layout-badge),
+[data-post-freshness-style="header_shade"] .presentable-item[data-freshness] :is(.source-layout-card,.brief-toolbar) > header span:not(.source-layout-badge),
 [data-post-freshness-style="header_shade"] .presentable-item[data-freshness] .source-social-context-above { color: #a3ae9c; }
 [data-post-freshness-style="header_shade"] .presentable-item[data-freshness] .source-layout-engagement,
 [data-post-freshness-style="header_shade"] .presentable-item[data-freshness] .source-layout-media,
@@ -1643,9 +1643,9 @@ body:has(#timeline-panel:not(.hidden)) {
 #timeline-panel {
   --panel-raised:#171e1c;
   & .presentable-item { border-radius:18px; border-color:#34403c; background:#171e1c; }
-  & .source-layout-card > header { padding:18px 22px 10px; gap:14px; }
-  & .source-layout-card > header strong { font-size:calc(var(--stream-font-size) + .0625rem); line-height:1.25; }
-  & .source-layout-card > header span:not(.source-layout-badge) { color:var(--muted); font-size:.96rem; }
+  & :is(.source-layout-card,.brief-toolbar) > header { padding:18px 22px 10px; gap:14px; }
+  & :is(.source-layout-card,.brief-toolbar) > header strong { font-size:calc(var(--stream-font-size) + .0625rem); line-height:1.25; }
+  & :is(.source-layout-card,.brief-toolbar) > header span:not(.source-layout-badge) { color:var(--muted); font-size:.96rem; }
   & :is(.source-layout-avatar,.source-layout-badge) { width:calc(var(--stream-font-size) * 2.75); height:calc(var(--stream-font-size) * 2.75); }
   & .source-layout-content { padding:0 22px 14px; }
   & .source-layout-content p, & .item-layout-view > :is(h3,.why-it-matters) {
@@ -1664,11 +1664,11 @@ body:has(#timeline-panel:not(.hidden)) {
 [data-post-freshness-style="header_shade"] #timeline-panel .presentable-item[data-freshness] {
   --freshness-card-shell:#171e1c; --freshness-card-divider:#303b38;
   border-color:color-mix(in srgb,var(--freshness-card-border) 35%,#303b38);
-  & .source-layout-card > header, & .source-social-context-above { background:color-mix(in srgb,var(--freshness-card-header) 22%,#171e1c); }
+  & :is(.source-layout-card,.brief-toolbar) > header, & .source-social-context-above { background:color-mix(in srgb,var(--freshness-card-header) 22%,#171e1c); }
 }
 @media(max-width:760px) {
   #timeline-panel .timeline-actions button { font-size:.85rem; padding-inline:6px; }
-  #timeline-panel .source-layout-card > header { padding:14px 14px 8px; gap:10px; }
+  #timeline-panel :is(.source-layout-card,.brief-toolbar) > header { padding:14px 14px 8px; gap:10px; }
   #timeline-panel .source-layout-content { padding-inline:14px; }
   #timeline-panel #timeline-side-tabs { gap:0; }
   #timeline-panel #timeline-meta { font-size:.83rem; flex:1 1 180px; }
@@ -1676,9 +1676,9 @@ body:has(#timeline-panel:not(.hidden)) {
 
 /* Author, source and time lead each expanded post. */
 #timeline-panel .reading-post {
-  & .source-layout-card > header { flex-wrap:wrap; align-items:center; }
-  & .source-layout-card > header > div:first-of-type { flex:1 1 140px; }
-  & .source-layout-card > header > .item-presentation-actions { display:flex; flex:none; gap:6px; }
+  & :is(.source-layout-card,.brief-toolbar) > header { flex-wrap:wrap; align-items:center; }
+  & :is(.source-layout-card,.brief-toolbar) > header > div:first-of-type { flex:1 1 140px; }
+  & :is(.source-layout-card,.brief-toolbar) > header > .item-presentation-actions { display:flex; flex:none; gap:6px; }
   & .item-presentation-actions > .presentation-toggle { min-width:64px; min-height:32px; font-size:.82rem; }
   & strong > .timeline-source-icon { display:inline-grid; vertical-align:middle; margin-left:8px; }
   & .source-tools { display:flex; padding:4px 18px; border:0; gap:14px; }
@@ -1691,7 +1691,7 @@ body:has(#timeline-panel:not(.hidden)) {
 }
 @media (max-width:480px) {
   /* Keep Why this?, the layout switch and the menu together below the byline. */
-  #timeline-panel .reading-post .source-layout-card > header > div:first-of-type {
+  #timeline-panel .reading-post :is(.source-layout-card,.brief-toolbar) > header > div:first-of-type {
     flex-basis:calc(100% - var(--stream-font-size) * 2.75 - 10px);
   }
   #timeline-panel .reading-post .item-presentation-actions > .presentation-toggle { min-height:38px; }

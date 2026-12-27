@@ -1,5 +1,7 @@
 import { classifyPostFreshness, postHeaderContext } from "./post-freshness.js";
 import { primaryMediaMissing } from "./video-recapture-policy.js";
+import { createBriefReader } from "./brief-reader.js";
+import { resolvedRelationship } from "./brief-evidence.js";
 
 const explanations = new Map([
   ["baseline", "This report qualified under the standard ranking rules."],
@@ -10,8 +12,9 @@ const explanations = new Map([
 
 export function recommendationExplanation(entry) {
   const reason = entry.selectedByReader ? "" : entry.selectionReason;
-  const hint = entry.semanticEvent?.unresolved ? "Possible overlap"
-    : entry.item?.knowledgeDelta === "contradiction" ? "Conflicting reports"
+  const relation = resolvedRelationship(entry.semanticEvent);
+  const hint = relation === "Possible overlap" ? relation
+    : entry.semanticEvent?.relation === "contradiction" || (!entry.semanticEvent && entry.item?.knowledgeDelta === "contradiction") ? "Conflicting reports"
     : entry.item?.evidenceState === "unverified" ? "Unverified evidence"
     : reason === "discovery" ? "Exploration"
     : reason === "preference_promotion" ? "Local preferences" : "";
@@ -25,6 +28,10 @@ export function createTimelineContent({
   QUOTE_TEXT_COLLAPSE_CHARACTERS, QUOTE_TEXT_COLLAPSE_LINES, SOURCE_TEXT_COLLAPSE_CHARACTERS, SOURCE_TEXT_COLLAPSE_LINES, buildAIDetectionControls, buildActions, buildForegroundRecaptureOffer, buildMedia, buildMediaRecaptureButton, buildSourceIcon, buildTimelineContentContextAnchor, closeTimelineContentContextDrawer, formatDate, humanize, initials, mediaRecaptureReasonForEntry, getPostScreenshotUI, safeMediaUrl, safeSourceUrl, sourceDescriptor, sourceIdentity, sourceLabel, state, syncTimelineContentContextTabs
 }) {
   const postHeaderContexts = new WeakMap();
+  const briefHelpers = {
+    api, formatDate, sourceLabel,
+    isOnTimeline: entry => state.timelineItems?.some(item => item.id === entry.id && item.evidenceKey === entry.evidenceKey)
+  };
 
   function buildCapturedAd(entry) {
     const card = document.createElement("article");
@@ -134,45 +141,53 @@ export function createTimelineContent({
     const ai = buildAIDetectionControls(entry);
     const platform = buildSourceIcon(entry.source);
     signalSlot.append(ai.badge);
-    const label = document.createElement("span");
-    label.className = "presentation-label";
     const toggle = document.createElement("button");
     toggle.type = "button";
     toggle.className = "presentation-toggle";
-    const brief = buildBrief(entry);
+    const brief = createBriefReader(entry, briefHelpers);
     const source = buildSourceCard(entry);
     const byline = source.querySelector(":scope > header > div > strong");
     const header = source.querySelector(":scope > header");
+    const avatar = header.querySelector(".source-layout-badge");
+    const defaultBadge = avatar?.textContent;
+    header.classList.add("reading-byline");
+    const position = document.createComment("Source byline");
+    header.before(position);
     container.classList.add("reading-post");
     container.dataset.freshness = source.dataset.freshness;
     const actions = buildActions(entry);
     let layout = entry.evidence && state.bootstrap?.settings?.defaultPresentation !== "brief" ? "source" : "brief";
-    const render = () => {
+    const render = (requested = false) => {
       const sourceActive = layout === "source" && Boolean(entry.evidence);
       if (sourceActive) {
-        byline.append(platform);
-        header.append(explanation, presentationActions);
+        position.after(header);
         header.after(ai.details);
         source.after(toolbar);
       } else {
-        signalSlot.prepend(platform);
-        toolbar.append(presentationActions);
-        container.prepend(toolbar, ai.details, explanation, brief, source);
+        toolbar.prepend(header);
+        container.prepend(toolbar, ai.details);
       }
       toolbar.classList.toggle("source-tools", sourceActive);
+      if (avatar) {
+        const author = entry.evidence?.author || entry.item?.author;
+        avatar.textContent = sourceActive || !author ? defaultBadge : initials(author);
+      }
+      toolbar.classList.toggle("brief-toolbar", !sourceActive);
       source.classList.toggle("hidden", !sourceActive);
-      brief.classList.toggle("hidden", sourceActive);
-      label.textContent = sourceActive ? "Source layout" : "AI brief";
+      brief.render(!sourceActive, requested);
       toggle.textContent = sourceActive ? "Brief" : "Source";
       toggle.disabled = !entry.evidence;
       toggle.title = toggle.disabled ? "Source layout unavailable"
-        : sourceActive ? "Switch to AI Brief" : "Switch to Source layout";
+        : sourceActive ? "Switch to Brief" : "Switch to Source layout";
       toggle.setAttribute("aria-label", toggle.title);
     };
     toggle.addEventListener("click", () => {
+      const top = toggle.getBoundingClientRect().top;
       layout = layout === "source" ? "brief" : "source";
-      render();
+      render(true);
       toggle.focus({ preventScroll: true });
+      const shift = toggle.getBoundingClientRect().top - top;
+      if (Math.abs(shift) >= 1) window.scrollBy({ top: shift, behavior: "instant" });
     });
     const presentationActions = document.createElement("div");
     presentationActions.className = "item-presentation-actions";
@@ -202,7 +217,7 @@ export function createTimelineContent({
       });
     }
     presentationActions.append(toggle, overflow);
-    toolbar.append(signalSlot, label, presentationActions);
+    toolbar.append(signalSlot);
     container.append(toolbar);
     container.append(ai.details);
     const explanation = document.createElement("details");
@@ -218,12 +233,14 @@ export function createTimelineContent({
     const { hint, message } = recommendationExplanation(entry);
     summary.textContent = hint ? "Why this? · " + hint : "Why this?";
     explanation.append(summary, message);
-    container.append(explanation);
-    container.append(brief, source, actions);
+    byline.append(platform);
+    header.append(explanation, presentationActions);
+    container.append(brief.shell, source, actions);
     render();
     return container;
   }
 
+  // Ads retain the independent explicit Generate AI brief workflow.
   function buildBrief(entry) {
     const item = entry.item ?? {};
     const brief = document.createElement("div");
