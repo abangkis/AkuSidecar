@@ -18,7 +18,7 @@ func hasAdapterDelivery(run domain.Run, observations []domain.Observation) bool 
 }
 
 // A queued follow-up postpones selection. Initial evaluation may overlap it.
-func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, run domain.Run, observations []domain.Observation, merged domain.Observation, settings domain.Settings, allowPlanning bool, promoted map[string]string) (bool, error) {
+func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, run domain.Run, observations []domain.Observation, merged domain.Observation, settings domain.Settings, allowPlanning bool, promoted map[string]string, continuity map[string]domain.ContentContinuityDecision) (bool, error) {
 	session, err := e.store.GetSession(ctx, run.SessionID)
 	if err != nil {
 		return false, err
@@ -41,8 +41,9 @@ func (e *Engine) executeAcquisitionPlanning(ctx context.Context, runID string, r
 		version, _ := session.Coverage["recommendationVersion"].(string)
 		if run.Source != domain.SourceX || session.Delivery != domain.UpdateDeliveryPrepared || !domain.ModernRecommendation(version) {
 			promoted = nil
+			continuity = nil
 		}
-		return e.continueDelivery(ctx, run, observations, merged, settings, promoted)
+		return e.continueDelivery(ctx, run, observations, merged, settings, promoted, continuity)
 	}
 	if len(observations) == 1 && e.config.Capture.LegacyFollowUpAllowed() {
 		decision := acquisition.DecideFirstRound(run.Source, observations[0], merged)

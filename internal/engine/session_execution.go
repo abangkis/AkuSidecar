@@ -301,7 +301,7 @@ func (e *Engine) process(ctx context.Context, runID string, allowPlanning bool) 
 		_, continueX = acquisition.XFollowUpReason(run.Source, observations[0])
 	}
 	if !empty || hasAdapterDelivery(run, observations) || continueX {
-		followUpQueued, err := e.executeAcquisitionPlanning(ctx, runID, run, observations, merged, settings, allowPlanning, promoted)
+		followUpQueued, err := e.executeAcquisitionPlanning(ctx, runID, run, observations, merged, settings, allowPlanning, promoted, continuity)
 		if err != nil || followUpQueued {
 			return err
 		}

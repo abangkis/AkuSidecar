@@ -79,7 +79,27 @@ func deliveryHead(source domain.Source, observations []domain.Observation) (capt
 	return g, f, nil
 }
 
-func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, observations []domain.Observation, merged domain.Observation, settings domain.Settings, promoted map[string]string) (bool, error) {
+// A new identity in this stream can still be unchanged across batches.
+// Require a complete continuity classification and a negative probe on the
+// second frame. A missing probe or an ad-only prefix is not negative evidence.
+func unchangedXPrefix(latest domain.Observation, used int, continuity map[string]domain.ContentContinuityDecision) bool {
+	if latest.Source != domain.SourceX || used == 0 || len(continuity) != used {
+		return false
+	}
+	frontier, _ := latest.Coverage["frontier"].(map[string]any)
+	ahead, known := frontier["unseenAhead"].(bool)
+	if !known || ahead {
+		return false
+	}
+	for _, d := range continuity {
+		if d.Status != "resurfaced_unchanged" || d.Action != "fail_fast" || d.EvaluationPending {
+			return false
+		}
+	}
+	return true
+}
+
+func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, observations []domain.Observation, merged domain.Observation, settings domain.Settings, promoted map[string]string, continuity map[string]domain.ContentContinuityDecision) (bool, error) {
 	grant, frame, err := deliveryHead(run.Source, observations)
 	if err != nil {
 		return false, err
@@ -111,6 +131,10 @@ func (e *Engine) continueDelivery(ctx context.Context, run domain.Run, observati
 			reason = "no_gain"
 		case cursor == nil || used >= grant.Keys || *frame.Browser >= grant.Browser || time.Now().UnixMilli() >= grant.Deadline:
 			reason = "continuation_unavailable"
+		case frame.Stream && frame.Seq == 2 && eligible == 0 && unchangedXPrefix(observations[1], used, continuity):
+			reason = "x_unchanged_no_unseen_ahead"
+			delete(receipt, "spacingWaitMs")
+			delete(receipt, "minimumCaptureMs")
 		}
 	}
 	proceed := reason == "progress"
@@ -184,6 +208,10 @@ func (e *Engine) queueProgressive(ctx context.Context, run domain.Run, merged do
 	}
 	receipt["spacingWaitMs"] = window.WaitMS
 	receipt["minimumCaptureMs"] = window.MinimumMS
+	delete(receipt, "peerEstimateMs")
+	if window.PeerEstimateMS > 0 {
+		receipt["peerEstimateMs"] = window.PeerEstimateMS
+	}
 	receipt["followUpQueued"] = window.Stop == ""
 	if window.Stop != "" {
 		receipt["decision"] = "finish"

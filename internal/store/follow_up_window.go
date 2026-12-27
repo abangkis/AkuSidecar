@@ -11,6 +11,7 @@ import (
 
 type FollowUpWindow struct {
 	WaitMS, MinimumMS int64
+	PeerEstimateMS    int64
 	Stop              string
 }
 
@@ -46,7 +47,12 @@ func (s *Store) FollowUpWindow(ctx context.Context, id string, source domain.Sou
 	if err != nil {
 		return w, err
 	}
-	return projectFollowUp(b, source, pacing, s.Now(), payload)
+	now := s.Now()
+	w, err = projectFollowUp(b, source, pacing, now, payload)
+	if err != nil || w.Stop != "" || source != domain.SourceX || payload["adapterGrant"] == nil {
+		return w, err
+	}
+	return s.checkXPeerWindow(ctx, tx, id, b, policy, now, pacing.NotBefore, w)
 }
 
 func projectFollowUp(b capturebudget.Batch, source domain.Source, pacing batchbehavior.Decision, now time.Time, payload map[string]any) (FollowUpWindow, error) {
@@ -61,7 +67,17 @@ func projectFollowUp(b capturebudget.Batch, source domain.Source, pacing batchbe
 		w.Stop = "insufficient_capture_window"
 		return w, nil
 	}
-	d, err := capturebudget.Admission(b, string(source), earliest)
+	var d capturebudget.Decision
+	var err error
+	if source == domain.SourceX && payload["adapterGrant"] != nil {
+		req, decodeErr := adapterRequest(source, payload)
+		if decodeErr != nil {
+			return w, decodeErr
+		}
+		d, err = b.Claim(req, earliest)
+	} else {
+		d, err = capturebudget.Admission(b, string(source), earliest)
+	}
 	if err != nil {
 		return w, err
 	}

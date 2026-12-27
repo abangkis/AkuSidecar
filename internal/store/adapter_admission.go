@@ -41,21 +41,18 @@ func admitAdapter(ctx context.Context, tx *sql.Tx, cmd *domain.BridgeCommand, so
 		return "", err
 	}
 	req := capturebudget.ClaimRequest{Source: string(source)}
-	var grant capturebudget.Grant
-	var limits, transport map[string]any
+	limits, _ := cmd.Payload["adapterGrant"].(map[string]any)
+	transport, _ := cmd.Payload["adapterDelivery"].(map[string]any)
 	if source == domain.SourceX && cmd.Payload["adapterGrant"] == nil {
 		req.TimeoutMS = int64(integerValue(cmd.Payload["captureTimeoutMs"]))
 		req.MinimumMS = minimumFollowUpMS(source, cmd.Payload)
 	} else {
-		limits, _ = cmd.Payload["adapterGrant"].(map[string]any)
-		transport, _ = cmd.Payload["adapterDelivery"].(map[string]any)
-		if limits == nil || transport == nil || !domain.SupportsAdapterDelivery(source) || !capturebudget.Decode(limits, &grant) ||
-			!capturebudget.Decode(transport, &req.Delivery) {
+		if limits == nil || transport == nil {
 			return "", errors.New("invalid queued adapter envelope")
 		}
-		req.Grant = &grant
-		if req.Delivery.Seq > 1 {
-			req.MinimumMS = minimumFollowUpMS(source, cmd.Payload)
+		req, err = adapterRequest(source, cmd.Payload)
+		if err != nil {
+			return "", err
 		}
 	}
 	decision, err := b.Claim(req, now)
@@ -75,6 +72,20 @@ func admitAdapter(ctx context.Context, tx *sql.Tx, cmd *domain.BridgeCommand, so
 		transport["remainingKeys"] = decision.GrantKeys
 	}
 	return "", persistAdmission(ctx, tx, cmd)
+}
+
+// Planning carries a typed grant. At dispatch the same grant has been decoded
+// from the durable JSON envelope. Apply the same limits in both places.
+func adapterRequest(source domain.Source, payload map[string]any) (capturebudget.ClaimRequest, error) {
+	req := capturebudget.ClaimRequest{Source: string(source), Grant: &capturebudget.Grant{}}
+	if !domain.SupportsAdapterDelivery(source) || !capturebudget.Decode(payload["adapterGrant"], req.Grant) ||
+		!capturebudget.Decode(payload["adapterDelivery"], &req.Delivery) {
+		return req, errors.New("invalid queued adapter envelope")
+	}
+	if req.Delivery.Seq > 1 {
+		req.MinimumMS = minimumFollowUpMS(source, payload)
+	}
+	return req, nil
 }
 
 func persistAdmission(ctx context.Context, tx *sql.Tx, cmd *domain.BridgeCommand) error {

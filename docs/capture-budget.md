@@ -235,7 +235,24 @@ distinct. A depleted allowance stops scrolling. The host can still decline a
 request at queue or claim time. The sequence is independent of the legacy
 round cap once a stream starts.
 
-For prepared New X streams, Sidecar marks the checkpoint pending in the
+For prepared New and Personal Value X streams, Sidecar stops before a third
+capture if every identity in the first two frames was classified as unchanged
+and skipped, and the second frame explicitly reports `unseenAhead=false`.
+The receipt records `x_unchanged_no_unseen_ahead`. Missing evidence, a pending
+evaluation, or an unclassified identity prevents this stop. A negative probe
+alone never rules out a second capture.
+
+Before queuing an X stream continuation, Sidecar checks the remaining
+cumulative grant and the shared budget at the earliest allowed claim. An
+active capture contributes only its elapsed cost. If an older queued peer
+can start first, Sidecar estimates its cost using the shortest of at least
+two successful captures by that source in this batch. The peer must have
+enough grant for that estimate. If this leaves less than the X minimum,
+the receipt records `x_peer_window_estimate` and `peerEstimateMs`. This
+forecast can be wrong if the peer finishes faster or never runs. It neither
+reserves time nor replaces admission at dispatch.
+
+For prepared New and Personal Value X streams, Sidecar marks the checkpoint pending in the
 same transaction that queues each continuation with eligible evidence.
 The run worker evaluates only outstanding keys while the browser can claim
 the next command. Each nonempty delta can add one AI call. Current retains

@@ -128,23 +128,7 @@ func TestXProgressiveUnchangedPrefix(t *testing.T) {
 	ctx := context.Background()
 	e, p, previous, seed := sourceDeliveryFixture(t, domain.SourceX, true, false, config.CaptureBehaviorConfig{}, &deliveryClock{})
 	close(p.release)
-	frame := func(cmd *domain.BridgeCommand, seq int, stop string) domain.Observation {
-		var grant capturebudget.Grant
-		capturebudget.Decode(cmd.Payload["adapterGrant"], &grant)
-		var blocks []domain.Block
-		for i := 1; i <= seq; i++ {
-			id := fmt.Sprintf("212700000000000000%d", i)
-			key := "x:status:" + id
-			blocks = append(blocks, domain.Block{PlatformID: key, EvidenceKey: key, Author: "Author " + id,
-				Text: "Material update " + id, Permalink: "https://x.com/fixture_author/status/" + id})
-		}
-		return domain.Observation{Source: domain.SourceX, CapturedAt: domain.Now(),
-			Snapshots: []domain.Snapshot{{Blocks: blocks}}, Coverage: map[string]any{
-				"frontier":     map[string]any{"scrollY": 120, "anchorKeys": []string{blocks[0].PlatformID}},
-				"adapterFrame": map[string]any{"version": 2, "grantId": grant.ID, "seq": seq, "browserMs": seq * 1000, "stop": stop, "stream": true},
-			}}
-	}
-	if _, err := e.AcceptObservation(ctx, seed.ID, seed.RunID, frame(seed, 1, "no_gain")); err != nil {
+	if _, err := e.AcceptObservation(ctx, seed.ID, seed.RunID, xContinuityFrame(seed, 1, "no_gain")); err != nil {
 		t.Fatal(err)
 	}
 	waitSession(t, e, previous.ID, func(s domain.Session) bool { return s.Status == "completed" })
@@ -162,7 +146,7 @@ func TestXProgressiveUnchangedPrefix(t *testing.T) {
 		if err != nil || cmd == nil {
 			t.Fatal("expected capture", i+1, err)
 		}
-		if _, err := e.AcceptObservation(ctx, cmd.ID, run, frame(cmd, i+1, stop)); err != nil {
+		if _, err := e.AcceptObservation(ctx, cmd.ID, run, xContinuityFrame(cmd, i+1, stop)); err != nil {
 			t.Fatal(err)
 		}
 		if !e.WaitForIdle(3*time.Second) || (i == 0 && len(p.calls) != 0) {
@@ -178,8 +162,110 @@ func TestXProgressiveUnchangedPrefix(t *testing.T) {
 	}
 }
 
+func xContinuityFrame(cmd *domain.BridgeCommand, seq int, stop string) domain.Observation {
+	var grant capturebudget.Grant
+	capturebudget.Decode(cmd.Payload["adapterGrant"], &grant)
+	var blocks []domain.Block
+	for i := 1; i <= seq; i++ {
+		id := fmt.Sprintf("212700000000000000%d", i)
+		key := "x:status:" + id
+		blocks = append(blocks, domain.Block{PlatformID: key, EvidenceKey: key, Author: "Author " + id,
+			Text: "Material update " + id, Permalink: "https://x.com/fixture_author/status/" + id})
+	}
+	return domain.Observation{Source: domain.SourceX, CapturedAt: domain.Now(),
+		Snapshots: []domain.Snapshot{{Blocks: blocks}}, Coverage: map[string]any{
+			"frontier":     map[string]any{"scrollY": 120, "anchorKeys": []string{blocks[0].PlatformID}},
+			"adapterFrame": map[string]any{"version": 2, "grantId": grant.ID, "seq": seq, "browserMs": seq * 1000, "stop": stop, "stream": true},
+		}}
+}
+
+func TestXUnchangedPrefixRequiresCompleteEvidence(t *testing.T) {
+	latest := domain.Observation{Source: domain.SourceX, Coverage: map[string]any{"frontier": map[string]any{"unseenAhead": false}}}
+	decisions := map[string]domain.ContentContinuityDecision{"one": {Status: "resurfaced_unchanged", Action: "fail_fast"}}
+	if unchangedXPrefix(latest, 2, decisions) || unchangedXPrefix(latest, 0, nil) {
+		t.Fatal("missing classification treated as stale")
+	}
+	for _, d := range []domain.ContentContinuityDecision{
+		{Status: "resurfaced_changed", Action: "evaluate"},
+		{Status: "resurfaced_unchanged", Action: "evaluate", EvaluationPending: true},
+		{Status: "resurfaced_unchanged", Action: "fail_fast", EvaluationPending: true},
+	} {
+		decisions["two"] = d
+		if unchangedXPrefix(latest, 2, decisions) {
+			t.Fatal(d)
+		}
+	}
+}
+
+func TestXUnchangedSecondFrame(t *testing.T) {
+	for _, probe := range []any{false, true, nil, "false"} {
+		t.Run(fmt.Sprintf("%T_%v", probe, probe), func(t *testing.T) {
+			ctx := context.Background()
+			e, p, previous, seed := sourceDeliveryFixture(t, domain.SourceX, true, false, config.CaptureBehaviorConfig{}, &deliveryClock{})
+			close(p.release)
+			// Seed two evaluated posts, then rediscover one per round.
+			o := xContinuityFrame(seed, 1, "no_gain")
+			o.Snapshots = xContinuityFrame(seed, 2, "no_gain").Snapshots
+			if _, err := e.AcceptObservation(ctx, seed.ID, seed.RunID, o); err != nil {
+				t.Fatal(err)
+			}
+			waitSession(t, e, previous.ID, func(s domain.Session) bool { return s.Status == "completed" })
+			if !e.WaitForIdle(3*time.Second) || len(p.calls) != 1 {
+				t.Fatal("missing seed evaluation")
+			}
+			<-p.calls
+			session, err := e.StartPreparedUpdateNow(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run := session.Runs[0].ID
+			for seq := 1; seq <= 2; seq++ {
+				cmd, err := e.ClaimCommand(ctx, run, "bridge-test")
+				if err != nil || cmd == nil {
+					t.Fatal(seq, err)
+				}
+				o = xContinuityFrame(cmd, seq, "progress")
+				frontier := o.Coverage["frontier"].(map[string]any)
+				if seq == 1 {
+					frontier["unseenAhead"] = false
+				} else if probe != nil {
+					frontier["unseenAhead"] = probe
+				}
+				if _, err := e.AcceptObservation(ctx, cmd.ID, run, o); err != nil {
+					t.Fatal(err)
+				}
+				if !e.WaitForIdle(3*time.Second) || len(p.calls) != 0 {
+					t.Fatal("unexpected evaluation")
+				}
+			}
+			next, err := e.ClaimCommand(ctx, run, "bridge-test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if probe != false {
+				if next == nil {
+					t.Fatal("missing third command")
+				}
+				if _, err := e.AcceptObservation(ctx, next.ID, run, xContinuityFrame(next, 3, "no_gain")); err != nil {
+					t.Fatal(err)
+				}
+				waitSession(t, e, session.ID, func(s domain.Session) bool { return s.Status == "completed" })
+				return
+			}
+			if next != nil {
+				t.Fatal("queued a third capture")
+			}
+			done := waitSession(t, e, session.ID, func(s domain.Session) bool { return s.Status == "completed" })
+			receipt, _ := done.Runs[0].Coverage["acquisitionPlanning"].(map[string]any)
+			if receipt["reason"] != "x_unchanged_no_unseen_ahead" || receipt["followUpQueued"] != false || receipt["spacingWaitMs"] != nil {
+				t.Fatal(receipt)
+			}
+		})
+	}
+}
+
 func TestXProgressiveStream(t *testing.T) {
-	for _, mode := range []string{"productive", "duplicate", "late", "partial", "ad", "middle_ad", "overlap", "delta_failure", "deadline", "current"} {
+	for _, mode := range []string{"productive", "duplicate", "late", "partial", "ad", "middle_ad", "overlap", "delta_failure", "deadline", "current", "grant_low"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := context.Background()
 			clock := &deliveryClock{}
@@ -293,6 +379,14 @@ func TestXProgressiveStream(t *testing.T) {
 						"frontier":     map[string]any{"scrollY": 120, "anchorKeys": []string{blocks[0].PlatformID}},
 						"adapterFrame": map[string]any{"version": 2, "grantId": g.ID, "seq": seq, "browserMs": seq * 1000, "stop": stop, "stream": true},
 					}}
+				if seq == 2 {
+					o.Coverage["frontier"].(map[string]any)["unseenAhead"] = false
+					if mode == "grant_low" {
+						// The batch has time, but this grant has less than the X minimum.
+						o.Coverage["adapterFrame"].(map[string]any)["browserMs"] = g.Browser - 4999
+						want = 2
+					}
+				}
 				if seq == 3 && mode == "deadline" {
 					clock.offset.Store(int64(91 * time.Second))
 					want = 2
@@ -303,11 +397,17 @@ func TestXProgressiveStream(t *testing.T) {
 				if seq == 3 && mode == "overlap" {
 					close(p.release)
 				}
-				if want == 1 {
+				if want == 1 || (mode == "grant_low" && seq == 2) {
 					break
 				}
 			}
 			done := waitSession(t, e, session.ID, func(s domain.Session) bool { return s.Status != "running" })
+			if mode == "grant_low" {
+				receipt, _ := done.Runs[0].Coverage["acquisitionPlanning"].(map[string]any)
+				if receipt["reason"] != "insufficient_capture_window" || receipt["followUpQueued"] != false {
+					t.Fatal(receipt)
+				}
+			}
 			if mode == "delta_failure" {
 				if done.Runs[0].Status != "failed" || len(p.calls) != 2 || len(done.Items) != 0 {
 					t.Fatal("failed checkpoint retried or published", done.Runs[0].Status, len(p.calls))
