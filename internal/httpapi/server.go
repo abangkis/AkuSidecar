@@ -405,8 +405,6 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 		return s.prepareAutoUpdate(w, r)
 	case s.config.Dev && p == "/api/diagnostics/personal-value-trial":
 		return s.personalValueTrial(w, r)
-	case s.config.Dev && p == "/api/diagnostics/personal-value-preview":
-		return s.personalValuePreview(w,r)
 	case s.config.Dev && p == "/api/diagnostics/recommendation-comparison":
 		return s.recommendationComparison(w, r)
 	case r.Method == http.MethodPost && p == "/api/collection/native-reader/close-and-resume":

@@ -15,9 +15,7 @@ import (
 	pv "github.com/abangkis/AkuSidecar/internal/recommendation/personalvalue"
 )
 
-// Dev cards and the manual Settings preview share one private profile.
-// New and the passive, empty-profile comparison never read it. The gated
-// Personal Value selector can read a snapshot when explicitly enabled.
+// Timeline and Settings share the dev profile. New never reads it.
 type valueTrial struct {
 	titles map[string]string
 	db     *sql.DB

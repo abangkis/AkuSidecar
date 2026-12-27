@@ -1,45 +1,39 @@
 package httpapi
 
 import (
-	"github.com/abangkis/AkuSidecar/internal/engine"
-	"github.com/abangkis/AkuSidecar/internal/reasoning"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/abangkis/AkuSidecar/internal/domain"
+	"github.com/abangkis/AkuSidecar/internal/store"
 )
 
-func TestValuePreviewEndpoint(t *testing.T) {
-	s, _ := openLibraryHTTPFixture(t)
-	const path = "/api/diagnostics/personal-value-preview"
-	call := func(method, body string, code int, want string) {
-		t.Helper()
-		r := httptest.NewRequest(method, path, strings.NewReader(body))
-		r.Header.Set("Content-Type", "application/json")
-		w := httptest.NewRecorder()
-		s.api().ServeHTTP(w, r)
-		if w.Code != code || !strings.Contains(w.Body.String(), want) {
-			t.Fatalf("%s %d %s", method, w.Code, w.Body)
-		}
-		if code == 200 && !strings.Contains(w.Header().Get("Cache-Control"), "no-store") {
-			t.Fatal("cache")
-		}
-	}
-	const opt = `{"consent":"compare-one-new-evaluation"}`
-	call("POST", opt, 404, "")
+func TestValuePreviewRetiredEvenWithPilot(t *testing.T) {
+	s, db := openHTTPFixtureWithStore(t, store.OpenWithPersonalValuePilot)
 	s.config.Dev = true
-	s.engine = engine.New(s.store, reasoning.Deterministic{}, s.config, s.logger)
-	defer s.engine.Shutdown()
-	call("GET", "", 200, `"Status":"off"`)
-	call("POST", "{}", 400, "")
-	call("POST", opt, 200, `"Status":"waiting"`)
-	call("POST", opt, 409, "")
-	call("GET", "", 200, `"Status":"waiting"`)
-	call("DELETE", "", 200, `"Status":"off"`)
-	call("POST", `{"consent":"compare-30-new-evaluations-24h"}`, 200, `"Target":30`)
-	call("GET", "", 200, `"Pairs":0`)
-	call("POST", opt, 409, "")
-	call("DELETE", "", 200, `"Status":"off"`)
-	if session, err := s.engine.ActiveSession(t.Context()); err != nil || session != nil {
-		t.Fatal("started collection", err)
+	for _, choice := range []string{domain.RecommendationPersonalValue, domain.RecommendationNew} {
+		if err := s.engine.SetNextRecommendation(t.Context(), choice); err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct{ method, body string }{
+			{"GET", ""}, {"POST", `{"consent":"compare-one-new-evaluation"}`},
+			{"POST", `{"consent":"compare-30-new-evaluations-24h"}`}, {"DELETE", ""},
+		} {
+			r := httptest.NewRequest(tc.method, "/api/diagnostics/personal-value-preview", strings.NewReader(tc.body))
+			r.Header.Set("Content-Type", "application/json")
+			w := httptest.NewRecorder()
+			s.api().ServeHTTP(w, r)
+			if w.Code != http.StatusNotFound {
+				t.Fatal(tc.method, w.Code)
+			}
+		}
+		if next, err := db.NextRecommendation(t.Context()); err != nil || next != choice {
+			t.Fatal(next, err)
+		}
+		if session, err := s.engine.ActiveSession(t.Context()); err != nil || session != nil {
+			t.Fatal("started collection", err)
+		}
 	}
 }

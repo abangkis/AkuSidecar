@@ -16,9 +16,9 @@ import (
 	pv "github.com/abangkis/AkuSidecar/internal/recommendation/personalvalue"
 )
 
-// Take a read-only snapshot at selection time, after provider work. Neither
-// New nor the empty-profile shadow invokes this reader. Missing is a cold
-// start, but corrupt/locked data must not silently discard reader feedback.
+// Take a read-only snapshot at selection time, after provider work. New
+// never invokes this reader. A missing file starts a fresh profile. Corrupt
+// or locked data must not silently discard reader feedback.
 func (e *Engine) personalValueProfile(ctx context.Context) (pv.Profile, error) {
 	unavailable := errors.New("Personal Value profile unavailable")
 	if !e.store.PersonalValueAvailable() {

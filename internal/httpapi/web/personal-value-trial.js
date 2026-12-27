@@ -1,7 +1,7 @@
 import { personalFeedback } from "./personal-value-feedback.js";
 import { reasons } from "./personal-value-reasons.js";
 
-// Both preview surfaces write to the isolated profile. Never fall back to More/Less.
+// Timeline and Settings share the local Personal Value profile. Never fall back to More/Less.
 export function trialFeedback({ document, item, topics = [], api, manage, render, uuid, initial, timelineId }) {
   const endpoint = trialPath(timelineId);
   const refine = reasons(document);

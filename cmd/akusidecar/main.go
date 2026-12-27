@@ -45,6 +45,15 @@ func requiresDatabaseDecision(deployment config.DeploymentConfig) bool {
 	return deployment.Mode == "production-installed-app"
 }
 
+// Grant the switch only in the ordinary development deployment. The stored
+// next-batch choice remains authoritative, including an explicit rollback.
+func openRecommendationStore(cfg config.Config, settings domain.Settings) (*store.Store, error) {
+	if cfg.Dev && cfg.Deployment.Mode == "development" {
+		return store.OpenWithPersonalValuePilot(cfg.Database.Path, settings)
+	}
+	return store.Open(cfg.Database.Path, settings)
+}
+
 // Recover only the global preference before resuming work. A manual development
 // database deliberately uses its own driver. Never rewrite frozen session plans.
 func loadStartupSettings(ctx context.Context, state *store.Store, manual bool) (domain.Settings, bool, error) {
@@ -146,7 +155,7 @@ func main() {
 	if manual != nil {
 		state, err = manual.OpenDatabase(settings)
 	} else {
-		state, err = store.Open(cfg.Database.Path, settings)
+		state, err = openRecommendationStore(cfg, settings)
 	}
 	fatal(logger, "open_database", err)
 	state.SetDiagnosticLogger(logger)

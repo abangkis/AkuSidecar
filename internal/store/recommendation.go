@@ -8,8 +8,8 @@ import (
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
 
-// OpenWithPersonalValuePilot is an explicit host capability. The application
-// continues to use Open. Neither a settings row nor a client can grant access.
+// OpenWithPersonalValuePilot grants the dev host a next-batch switch.
+// Neither a saved choice nor a client request grants this capability.
 func OpenWithPersonalValuePilot(path string, defaults domain.Settings) (*Store, error) {
 	s, err := Open(path, defaults)
 	if err != nil {

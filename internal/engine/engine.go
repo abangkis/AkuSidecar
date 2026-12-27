@@ -48,7 +48,6 @@ var expectedBridgeActions = []string{
 
 type Engine struct {
 	comparison                               passiveComparison
-	valueShadow                              valueShadow
 	policy                                   recommendation.Policy
 	ads                                      adIndex
 	bridgeWake                               chan struct{}
@@ -350,14 +349,12 @@ func (e *Engine) ResetLearning(ctx context.Context) error {
 	e.operation.lockFor("ResetLearning")
 	defer e.operation.Unlock()
 	e.comparison.clear("")
-	e.ClearValuePreview()
 	return e.store.ResetLearning(ctx)
 }
 func (e *Engine) CleanDatabase(ctx context.Context, request store.DatabaseCleanupRequest) (store.DatabaseCleanupResult, error) {
 	e.operation.lockFor("CleanDatabase")
 	defer e.operation.Unlock()
 	e.comparison.clear("")
-	e.ClearValuePreview()
 	if active, err := e.store.ActiveMediaRecapture(ctx); err != nil {
 		return store.DatabaseCleanupResult{}, err
 	} else if active {

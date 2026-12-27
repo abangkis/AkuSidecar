@@ -38,32 +38,38 @@ serializes the change with session creation. A running session, prepared
 items and their reveal order keep their original versions. Unsupported or
 unavailable choices fail closed. Select New explicitly to recover.
 
-## Personal Value switch preparation (J2)
+## Personal Value development pilot (G3)
 
-Only isolated fixtures open the store with `OpenWithPersonalValuePilot`.
-The normal host uses `Open`. A development deployment alone cannot authorize
-the pilot. No user setting, environment flag or shadow report grants access.
-The development UI and API require the separate host capability before
-offering `personal-value-v1`. No live pilot is enabled by this change.
+The ordinary development host requires both the dev flag and deployment
+mode `development` to expose `personal-value-v1`. Other deployments and the
+isolated manual database retain their own startup paths. Opening the store
+does not switch a reader's choice. Use Settings → Recommendations → Timeline
+recommendations to select Personal Value or return to New for future batches.
+The saved selection survives restart. New remains the default for a clean
+installation. Rolling back changes no profile or prepared batch.
+
+The one-shot and passive Personal Value shadow workers, endpoint and UI
+have been retired. Each source runs a single selector. The on-demand
+preview of recent posts uses the local feedback profile and existing items.
+It never subscribes to upcoming captures.
 
 Personal Value scores original source assessments before New's filtering.
 It reads a local snapshot of the C3 sidecar after provider work. A missing
 profile starts empty. Unreadable data fails selection without a fallback.
-Private notes are discarded. More/Less stays with New. The passive shadow
-continues to use an empty profile. Source selection enforces exclusions,
+Private notes are discarded. More/Less stays with New. Source selection enforces exclusions,
 protection, explicit reader rules and capacity. Global composition keeps
 protected Personal Value picks ahead of ordinary ones at the same budget,
 with the existing separate duplicate limits. Only the host publishes.
 
-Before enabling a pilot, verify mixed queues, restart and restoration on an
-isolated copy. The C3 sidecar is independent of the main database. Do not
-assume a main database backup or learning reset covers both. Confirm the
-profile to use and its reset behavior before authorizing live selection.
+The C3 profile remains in the existing `.value-preview.db` file beside the
+main database. The pilot keeps that profile in place. A main database
+backup or reset does not include this file. Restoring or migrating feedback
+between installations is outside this pilot.
 
 There are two slots per engine and no waiting queue. Results arriving after
 100 ms are discarded. Only returning workers release slots. A worker that
 ignores cancellation can retain its private copy until it exits. This limit
-is appropriate for the trusted, pure comparison experiment. Use process
+is appropriate for the bounded local selectors. Use process
 isolation before running code that requires forced termination, guaranteed
 memory reclamation or independent crash containment.
 

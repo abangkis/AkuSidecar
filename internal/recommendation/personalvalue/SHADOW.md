@@ -1,4 +1,8 @@
-# Personal Value shadow review
+# Personal Value shadow review (historical)
+
+G3 retired the live worker, endpoint and controls. The comparison protocol
+below records the former experiment. The development pilot now runs only
+the selected policy. See [the pilot guide](../README.md#personal-value-development-pilot-g3).
 
 Proposed acceptance thresholds for owner review before G3. These are engineering
 defaults for evaluation, not results, permissions or an automatic rollout.
