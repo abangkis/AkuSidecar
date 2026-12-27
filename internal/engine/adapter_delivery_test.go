@@ -134,6 +134,80 @@ func frameFixture(command *domain.BridgeCommand, seq int, stop string, ids ...st
 		"adapterFrame": map[string]any{"version": 2, "grantId": grant.ID, "seq": seq, "browserMs": seq * 1000, "stop": stop},
 	}}
 }
+
+func TestExpiredPreparedGrantDoesNotWaitForAnotherBridgePoll(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		age              time.Duration
+		enabled, expired bool
+	}{
+		{"suspend", 130 * time.Minute, true, true},
+		{"deadline", time.Duration(capturebudget.DeadlineMS) * time.Millisecond, true, true},
+		{"still_open", time.Duration(capturebudget.DeadlineMS-1) * time.Millisecond, true, false},
+		{"legacy", 130 * time.Minute, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			clock := &mutableEngineClock{now: time.Now().UTC().Truncate(time.Millisecond)}
+			e, state := testEngineWithClock(t, clock)
+			t.Cleanup(e.Shutdown)
+			settings, err := state.GetSettings(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			settings.ActiveSources = []domain.Source{domain.SourceInstagram, domain.SourceLinkedIn, domain.SourceX}
+			if err = state.SaveSettings(ctx, settings); err != nil {
+				t.Fatal(err)
+			}
+			e.config.Capture.LinkedInProgressiveV2 = tc.enabled
+			e.config.Capture.XProgressiveV2 = tc.enabled
+			e.config.Capture.InstagramProgressiveV2 = tc.enabled
+			e.RecordHeartbeat(ExpectedHeartbeat())
+			session, err := e.startSession(ctx, "simulated resume", domain.UpdatePolicy{
+				Trigger: domain.UpdateTriggerScheduler, Delivery: domain.UpdateDeliveryPrepared,
+				BudgetAuthority:    domain.BudgetAuthorityAutomatic,
+				CaptureBudgetStart: &domain.CaptureBudgetStart{DailyLeft: 100000, AutomaticLeft: 100000},
+			})
+			if err != nil || len(session.Runs) != 3 {
+				t.Fatalf("start: %v, runs=%d", err, len(session.Runs))
+			}
+			cmd, err := e.ClaimCommand(ctx, session.Runs[0].ID, "fixture")
+			if err != nil || cmd == nil {
+				t.Fatalf("first claim: %v", err)
+			}
+			clock.now = clock.now.Add(tc.age)
+			if _, err = e.FailCommand(ctx, cmd.ID, cmd.RunID, domain.Failure{Code: "capture_lease_expired", Stage: "capture", Retryable: true}); err != nil {
+				t.Fatal(err)
+			}
+			done, err := state.GetSessionSummary(ctx, session.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			pending, err := state.PendingBridgeRunID(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !tc.expired {
+				if pending != done.Runs[1].ID || done.Runs[1].Status != "waiting_for_bridge" {
+					t.Fatalf("live or legacy grant skipped: %s %s", done.Status, done.Runs[1].Status)
+				}
+				return
+			}
+			if done.Status != "failed" || pending != "" || done.ActiveSource != nil {
+				t.Fatalf("expired batch waits for a poll: status=%s pending=%t", done.Status, pending != "")
+			}
+			for _, run := range done.Runs[1:] {
+				if run.Status != "failed" || run.BridgeCommandStatus != "failed" ||
+					run.Error == nil || run.Error.Code != "capture_budget_exhausted" ||
+					run.Coverage["adapterAdmissionStop"] != "deadline" || run.StartedAt == nil || run.CompletedAt == nil ||
+					*run.StartedAt != *run.CompletedAt {
+					t.Fatalf("missing immediate deadline receipt for %s: %s %+v", run.Source, run.Status, run.Error)
+				}
+			}
+		})
+	}
+}
+
 func TestProgressiveDelivery(t *testing.T) {
 	const first = "7000000000000000001"
 	const second = "7000000000000000002"

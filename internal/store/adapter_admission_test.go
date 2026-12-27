@@ -5,8 +5,39 @@ import (
 	"testing"
 	"time"
 
+	"github.com/abangkis/AkuSidecar/internal/capturebudget"
 	"github.com/abangkis/AkuSidecar/internal/domain"
 )
+
+func TestExpiredInitialOfferOnlyRetiresBoundFirstBridgeCommands(t *testing.T) {
+	start := time.Date(2026, time.December, 27, 9, 46, 16, 831203900, time.UTC)
+	run := domain.Run{Source: domain.SourceLinkedIn, Status: "queued", CreatedAt: start.Format(time.RFC3339Nano)}
+	grant := capturebudget.Offer("test", string(run.Source), start)
+	at := time.UnixMilli(grant.Deadline)
+	delivery := capturebudget.Delivery{Seq: 1}
+	check := func(want bool, r domain.Run, g any, d capturebudget.Delivery, collector string, now time.Time) {
+		t.Helper()
+		payload := map[string]any{
+			"adapterGrant": g, "adapterDelivery": d,
+			"captureCollector": map[string]any{"version": 1, "backend": collector},
+		}
+		if got := expiredInitialOffer(r, payload, now); got != want {
+			t.Fatalf("retired=%t, want=%t, source=%s, seq=%d, collector=%s", got, want, r.Source, d.Seq, collector)
+		}
+	}
+	check(true, run, grant, delivery, "bridge", at)
+	check(false, run, grant, delivery, "bridge", at.Add(-time.Millisecond))
+	check(false, run, grant, delivery, "headless", at)
+	check(false, run, grant, delivery, "browser_quiet_hidden", at)
+	check(false, run, grant, capturebudget.Delivery{Seq: 2}, "bridge", at)
+	check(false, run, grant, capturebudget.Delivery{Seq: 1, UsedKeys: 1}, "bridge", at)
+	check(false, run, nil, delivery, "bridge", at)
+	check(false, run, capturebudget.Offer("test", "x", start), delivery, "bridge", at)
+	check(false, run, capturebudget.Offer("test", "linkedin", start.Add(-time.Second)), delivery, "bridge", at)
+	check(false, run, capturebudget.Offer("", "linkedin", start), delivery, "bridge", at)
+	run.Status = "cancelled"
+	check(false, run, grant, delivery, "bridge", at)
+}
 
 func TestAdapterGrantAtClaim(t *testing.T) {
 	for _, expired := range []bool{false, true} {

@@ -33,7 +33,8 @@ func (s *Store) StartRun(ctx context.Context, runID string, payload map[string]a
 	if err != nil {
 		return domain.BridgeCommand{}, err
 	}
-	now := s.Now().UTC().Format(time.RFC3339Nano)
+	started := s.Now()
+	now := started.UTC().Format(time.RFC3339Nano)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return domain.BridgeCommand{}, err
@@ -52,6 +53,13 @@ func (s *Store) StartRun(ctx context.Context, runID string, payload map[string]a
 	raw, _ := json.Marshal(payload)
 	if _, err = tx.ExecContext(ctx, `INSERT INTO bridge_commands(id,run_id,type,status,payload_json,created_at) VALUES(?,?,?,'queued',?,?)`, command.ID, runID, command.Type, string(raw), now); err != nil {
 		return domain.BridgeCommand{}, err
+	}
+	if expiredInitialOffer(run, payload, started) {
+		if _, err = s.stopAdapter(ctx, tx, command, "deadline", now); err != nil {
+			return domain.BridgeCommand{}, err
+		}
+		command.Status = "failed"
+		return command, nil
 	}
 	if err = tx.Commit(); err != nil {
 		return domain.BridgeCommand{}, err
@@ -247,11 +255,7 @@ func (s *Store) ClaimCommandWithDecision(ctx context.Context, runID, bridgeID, c
 			return nil, batchbehavior.Decision{}, err
 		}
 		if reason != "" {
-			if _, err = tx.ExecContext(ctx, `UPDATE runs SET coverage_json=json_set(coverage_json,'$.adapterAdmissionStop',?) WHERE id=?`, reason, runID); err != nil {
-				return nil, batchbehavior.Decision{}, err
-			}
-			failure := domain.Failure{Code: "capture_budget_exhausted", Stage: "capture", Message: "Adapter admission declined: " + reason}
-			fallback, err := s.finishCaptureFailure(ctx, tx, command.ID, runID, failure, "queued", domain.Now())
+			fallback, err := s.stopAdapter(ctx, tx, command, reason, domain.Now())
 			if err != nil {
 				return nil, batchbehavior.Decision{}, err
 			}

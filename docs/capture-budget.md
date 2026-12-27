@@ -74,6 +74,13 @@ snapshot after the pacing and single-claim checks. A planning estimate reserves
 nothing. The live calculation uses the protected profile only. The
 [shadow observer](capture-budget-shadow.md) compares both profiles after completion.
 
+After a long system suspend, a later source may receive its first offer
+after the 95-second batch deadline. The store records that expired Bridge
+offer as an unclaimed failure in the transaction that creates it. The engine
+then advances or finalizes without waiting for the next browser poll.
+This check can only reject a new, bound initial offer. Live offers still
+require claim-time admission. Follow-ups retain their accepted observations.
+
 1. Charge completed browser intervals including failures. Count distinct keys
    once per source. An open claim blocks dispatch. Queue time reduces elapsed
    time only. A peer awaiting its first grant keeps its minimum.

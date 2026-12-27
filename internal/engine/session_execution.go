@@ -139,8 +139,14 @@ func (e *Engine) startNextLocked(ctx context.Context, sessionID string) (*domain
 	if err != nil {
 		return nil, err
 	}
-	if _, err = e.store.StartRun(ctx, run.ID, payload); err != nil {
+	command, err := e.store.StartRun(ctx, run.ID, payload)
+	if err != nil {
 		return nil, err
+	}
+	if command.Status == "failed" {
+		// An expired initial offer was retired atomically without entering
+		// the browser queue. Advance or finalize while still serialized.
+		return e.startNextLocked(ctx, sessionID)
 	}
 	e.notifyPreparedBridge(session, *run, payload)
 	started, err := e.store.GetRun(ctx, run.ID)

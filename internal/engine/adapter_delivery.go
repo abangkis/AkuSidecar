@@ -18,7 +18,7 @@ func offerDelivery(payload map[string]any, session domain.Session, source domain
 	if err != nil {
 		return
 	}
-	// Even an expired offer must pass the claim fence.
+	// Preserve the original absolute deadline, including after a system resume.
 	payload["adapterGrant"] = capturebudget.Offer(domain.NewID("grant"), string(source), start)
 	payload["adapterDelivery"] = capturebudget.Delivery{Seq: 1}
 	// Strip the legacy builder's cap before the adapter negotiates a stream.

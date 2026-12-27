@@ -33,6 +33,37 @@ func adapterBudget(ctx context.Context, tx *sql.Tx, runID string) (capturebudget
 	return b, nil
 }
 
+// Only a fresh, host-issued first delivery can be retired before publication.
+// A clock jump cannot make a spent deadline usable. All other offers still
+// go through normal claim-time checks, including restored JSON envelopes.
+func expiredInitialOffer(run domain.Run, payload map[string]any, now time.Time) bool {
+	grant, ok := payload["adapterGrant"].(capturebudget.Grant)
+	if !ok || grant.ID == "" || grant.Deadline > now.UnixMilli() || !domain.SupportsAdapterDelivery(run.Source) {
+		return false
+	}
+	delivery, ok := payload["adapterDelivery"].(capturebudget.Delivery)
+	if !ok || delivery != (capturebudget.Delivery{Seq: 1}) {
+		return false
+	}
+	collector, err := CaptureCollector(payload)
+	if err != nil || collector != "bridge" || run.Status != "queued" {
+		return false
+	}
+	// All source rows carry the batch creation timestamp.
+	start, err := time.Parse(time.RFC3339Nano, run.CreatedAt)
+	return err == nil && grant == capturebudget.Offer(grant.ID, string(run.Source), start)
+}
+
+// The unclaimed command and the reason stay visible in the same audit trail
+// whether the offer expired before queue publication or while waiting.
+func (s *Store) stopAdapter(ctx context.Context, tx *sql.Tx, command domain.BridgeCommand, reason, now string) (bool, error) {
+	if _, err := tx.ExecContext(ctx, `UPDATE runs SET coverage_json=json_set(coverage_json,'$.adapterAdmissionStop',?) WHERE id=?`, reason, command.RunID); err != nil {
+		return false, err
+	}
+	failure := domain.Failure{Code: "capture_budget_exhausted", Stage: "capture", Message: "Adapter admission declined: " + reason}
+	return s.finishCaptureFailure(ctx, tx, command.ID, command.RunID, failure, "queued", now)
+}
+
 // Recompute at actual claim, after pacing and the single-claim fence. The
 // queued envelope is an upper bound, never authority to spend stale capacity.
 func admitAdapter(ctx context.Context, tx *sql.Tx, cmd *domain.BridgeCommand, source domain.Source, now time.Time) (string, error) {
