@@ -71,6 +71,7 @@ func (s *Store) CreateTargetedMediaRecapture(ctx context.Context, timelineID str
 	if targetURL == "" {
 		targetURL = strings.TrimSpace(item.SourceURL)
 	}
+	explicitVideoTarget := target != nil
 	// A legacy request names the card only. Pin an observed LinkedIn cover
 	// to the same slot as the current UI before admitting the recovery job.
 	if target == nil && source == domain.SourceLinkedIn && reason == domain.MediaRecaptureUnresolvedVideo && videoCount(block) == 0 {
@@ -207,6 +208,12 @@ func (s *Store) CreateTargetedMediaRecapture(ctx context.Context, timelineID str
 		job.Payload["captureCollector"] = map[string]any{"backend": collector[0], "version": 1}
 		if _, err := CaptureCollector(job.Payload); err != nil {
 			return domain.MediaRecapture{}, err
+		}
+	}
+	if explicitVideoTarget && source == domain.SourceLinkedIn && mode == domain.MediaRecaptureBackground &&
+		reason == domain.MediaRecaptureUnresolvedVideo && len(collector) == 1 && collector[0] == "bridge" {
+		if fingerprint := linkedInCoverFingerprint(block, *target); fingerprint != "" {
+			job.Payload["linkedInCoverFingerprint"] = fingerprint
 		}
 	}
 	if admission != nil {
@@ -648,7 +655,11 @@ func (s *Store) completeMediaRecapture(ctx context.Context, id string, observati
 			delete(b.MediaRecovery, "photoParentResolution")
 		}
 	}
-	if _, targeted := job.Payload["videoTarget"]; targeted {
+	_, targeted := job.Payload["videoTarget"]
+	if (!targeted || internalHeadless || job.Source != domain.SourceLinkedIn) && hasLinkedInEmbedEvidence(observation) {
+		return domain.MediaRecapture{}, errors.New("LinkedIn Embed evidence requires a targeted bridge recapture")
+	}
+	if targeted {
 		return completeVideoTarget(ctx, tx, job, observation)
 	}
 	block, ok := recapturedBlock(observation, job)

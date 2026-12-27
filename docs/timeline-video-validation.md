@@ -110,3 +110,33 @@ Existing Timeline records supplied a separate reproduction shape, excluded from 
 Projection now recognizes an explicitly expected video with a trusted LinkedIn thumbnail or video cover, without writing to the original capture. An older card-level request is pinned to the same target. The normal player recovery path then verifies the key and only updates that media slot. A plain image, a cover URL without evidence of video, duplicate covers, a different owner and a different asset cannot create a playable target. The recovered test clip reached 24 frames in Chrome with native controls, pause, resume and decoded audio. This additional test is independent of the three live Updates.
 
 The separate Go bootstrap check TestHealthAndBootstrapExposeGoBoundary also failed on both the clean baseline and the candidate because its side-pane source marker was absent. The video-specific checks, domain and store suites passed. Neither unrelated failure was suppressed or fixed by this change.
+
+### Local v210 candidate for a single LinkedIn cover
+
+This follow-up keeps the v209 observations above separate. It affects the
+Browser collector and one explicit background **Recapture video** job. A
+primary UGC video post must have an `embed_urn` permalink, a single recognized
+cover, no stream, a generation-one target and complete text with
+`no_collapse_observed`. Reposts, quoted posts, ambiguous media, legacy
+card-only requests and playback-error retries receive no public Embed scope.
+
+AkuSidecar computes a comparison value for the slot from the policy version, asset
+reference, generation, original post ID, case-sensitive cover key, author and
+full text. The adapter gets the digest without any additional post text or
+media URL. It may compare one credential-free, unredirected Embed document if
+ordinary detail capture is blocked by an existing menu. The public activity
+ID stays in the observation. No permanent UGC-to-activity mapping is created.
+
+Before writing, the store reads the current evidence inside the completion
+transaction. It checks the collector, target, page, original fingerprint,
+activity identifiers, author, message, poster and progressive MP4 again.
+Only the original slot can advance one generation. A failed cross-check leaves
+the saved card intact. The receipt is evidence from the trusted adapter. The
+store does not independently fetch the document.
+
+Run `go test ./internal/store -run '^TestLinkedIn(Embed|CoverOnlyRecovery|Video)'`
+with the synthetic adapter tests. The shared example exercises Unicode and
+whitespace normalization across the two implementations. Local Chrome tests
+also exercised a synthetic response through the registered Bridge content
+scripts, SQLite override and Timeline player. A local build or fixture pass
+does not qualify the candidate for live desktop playback.

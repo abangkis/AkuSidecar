@@ -214,6 +214,11 @@ func completeVideoTarget(ctx context.Context, tx *sql.Tx, job domain.MediaRecapt
 		}
 		if rejection != "" {
 			reason = rejection
+		} else if job.Source == domain.SourceLinkedIn && hasLinkedInEmbedEvidence(observation) {
+			stream, reason = verifiedLinkedInEmbed(job, target, slot, observation), "target_mismatch"
+			if stream != "" {
+				reason = "replacement"
+			}
 		} else {
 			stream, master, reason = replacementStream(job, target, slot, observation)
 		}
