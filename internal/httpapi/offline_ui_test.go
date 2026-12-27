@@ -67,6 +67,15 @@ func TestRetainedUIOfflineChrome(t *testing.T) {
 			}
 		}
 	})
+	t.Run("read-later-playback", func(t *testing.T) {
+		f := briefUIFixture(t, "source", false)
+		site := httptest.NewServer(f.s.http.Handler)
+		defer site.Close()
+		runOfflineUIFixture(t, chrome, "read-later-playback-ui-fixture.mjs", t.TempDir(), site.URL)
+		if f.count(t, "SELECT COUNT(*) FROM memory_items") != 2 || f.count(t, "SELECT COUNT(*) FROM reasoning_invocations") != 0 {
+			t.Fatal("expected only one additional Saved item and no AI calls")
+		}
+	})
 	t.Run("embedded-frontend", func(t *testing.T) {
 		server, state := openLibraryHTTPFixture(t)
 		// Start on Timeline after the synthetic update, without first-run calibration.

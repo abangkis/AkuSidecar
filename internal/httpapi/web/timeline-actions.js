@@ -17,7 +17,7 @@ export function createTimelineActions({
     const primary = document.createElement("div");
     primary.className = "timeline-primary-actions";
     if (link) primary.append(link);
-    primary.append(buildTimelineReadLaterAction(entry));
+    primary.append(buildTimelineReadLaterAction(entry, actions));
     const options = document.createElement("details");
     options.className = "post-options";
     const label = document.createElement("summary");
@@ -66,70 +66,135 @@ export function createTimelineActions({
     return actions;
   }
 
-  function buildTimelineReadLaterAction(entry) {
+  function buildTimelineReadLaterAction(entry, actions) {
     const container = document.createElement("div");
     container.className = "timeline-memory-actions";
+    container.tabIndex = -1;
     const save = document.createElement("button");
     save.type = "button";
     save.className = "feedback-button memory-read-later-button";
-    save.setAttribute("aria-label", "Read later");
     const status = document.createElement("small");
     status.className = "timeline-memory-action-status";
     status.setAttribute("role", "status");
     status.setAttribute("aria-live", "polite");
     let statusTimer = null;
-    const hasText = Boolean(String(entry?.evidence?.text ?? "").trim());
+    let confirmation = null;
+    const dismiss = () => {
+      confirmation?.remove();
+      confirmation = null;
+      actions.classList.remove("hidden");
+    };
     const render = () => {
       const saved = entry?.personalMemory?.saved === true;
       const busy = state.timelineReadLaterInFlight.has(entry.id);
       save.textContent = saved ? "Saved" : busy ? "Adding…" : "Read later";
-      save.disabled = saved || busy;
+      save.disabled = saved || busy || !entry.id?.trim();
       save.classList.toggle("selected", saved);
       save.classList.toggle("is-saved", saved);
       save.setAttribute("aria-pressed", String(saved));
-      save.setAttribute("aria-label", saved ? "Saved" : "Read later");
+      save.setAttribute("aria-label", save.textContent);
       save.title = saved
         ? "This Timeline item is already Saved for later."
-        : hasText
-          ? "Keep the best locally available text in Saved."
-          : "Keep a source reference in Saved; the source text is unavailable locally.";
+        : timelineReadLaterConfirmation(entry);
+      if (save.disabled && confirmation) dismiss();
     };
-    render();
-    save.addEventListener("click", async () => {
-      if (!entry?.id || state.timelineReadLaterInFlight.has(entry.id) || entry?.personalMemory?.saved === true) return;
-      if (!window.confirm(timelineReadLaterConfirmation(entry))) return;
-      state.timelineReadLaterInFlight.add(entry.id);
+    const complete = (memory, alreadySaved) => {
+      window.clearTimeout(statusTimer);
+      if (memory) {
+        entry.personalMemory = memory;
+        status.textContent = alreadySaved ? "Already Saved for later." : "Saved for later.";
+        statusTimer = window.setTimeout(() => {
+          status.textContent = "";
+        }, 3500);
+      } else {
+        status.textContent = "Could not add this item to Saved. Try again.";
+      }
+      render();
+      if (!save.disabled && document.activeElement === container) save.focus({ preventScroll: true });
+    };
+    const decide = async (bar, confirmed) => {
+      if (bar !== confirmation || !bar.isConnected) return;
+      dismiss();
+      render();
+      if (save.disabled) return;
+      if (!confirmed) {
+        save.focus({ preventScroll: true });
+        return;
+      }
+      // A Timeline refresh can rebuild this card while the same save is pending.
+      const listeners = new Set([complete]);
+      state.timelineReadLaterInFlight.set(entry.id, listeners);
       status.textContent = "";
       render();
+      // Keep keyboard navigation at this action while the button is disabled.
+      container.focus({ preventScroll: true });
+      let response;
       try {
-        const response = await api(buildTimelineReadLaterPath(entry.id), { method: "POST" });
-        if (response?.saved !== true) {
-          throw new Error("AkuSidecar did not confirm the Saved action.");
-        }
+        response = await api(buildTimelineReadLaterPath(entry.id), { method: "POST" });
+        if (response?.saved !== true) throw new Error("AkuSidecar did not confirm the Saved action.");
         entry.personalMemory = {
           retentionTier: response.retentionTier,
           saved: true,
           permanentKeep: response.permanentKeep === true,
         };
         invalidateLibraryStorage();
-        status.textContent = response.alreadySaved === true ? "Already Saved for later." : "Saved for later.";
-        window.clearTimeout(statusTimer);
-        statusTimer = window.setTimeout(() => {
-          status.textContent = "";
-        }, 3500);
       } catch (error) {
-        window.clearTimeout(statusTimer);
-        status.textContent = "Could not add this item to Saved. Try again.";
         showError(error);
       } finally {
         state.timelineReadLaterInFlight.delete(entry.id);
-        render();
+        const memory = response?.saved === true ? entry.personalMemory : null;
+        for (const notify of listeners) notify(memory, response?.alreadySaved === true);
       }
+    };
+    render();
+    state.timelineReadLaterInFlight.get(entry.id)?.add(complete);
+    save.addEventListener("click", () => {
+      if (confirmation || save.disabled) return;
+      confirmation = buildReadLaterConfirmation(timelineReadLaterConfirmation(entry), decide);
+      actions.after(confirmation);
+      actions.classList.add("hidden");
+      confirmation.querySelector("button").focus({ preventScroll: true });
+      confirmation.scrollIntoView({ block: "nearest", behavior: "instant" });
     });
     state.memoryActionRenderers ??= new WeakMap();
     state.memoryActionRenderers.set(entry, render);
     container.append(save, status);
     return container;
+  }
+
+  function buildReadLaterConfirmation(description, decide) {
+    const bar = document.createElement("div");
+    bar.className = "read-later-confirmation";
+    bar.setAttribute("role", "group");
+    const message = document.createElement("div");
+    message.className = "read-later-message";
+    const title = document.createElement("strong");
+    title.textContent = "Save for later?";
+    const detail = document.createElement("span");
+    detail.textContent = description;
+    message.append(title, detail);
+    bar.setAttribute("aria-label", title.textContent);
+    bar.setAttribute("aria-description", description);
+    const controls = document.createElement("div");
+    controls.className = "read-later-controls";
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "text-button";
+    cancel.textContent = "Cancel";
+    cancel.addEventListener("click", () => decide(bar, false));
+    const confirm = document.createElement("button");
+    confirm.type = "button";
+    confirm.className = "primary-button";
+    confirm.textContent = "Save";
+    confirm.addEventListener("click", () => decide(bar, true));
+    controls.append(cancel, confirm);
+    bar.append(message, controls);
+    bar.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      decide(bar, false);
+    });
+    return bar;
   }
 
   function buildSemanticCorrectionActions(entry) {

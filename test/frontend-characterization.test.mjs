@@ -14,29 +14,160 @@ class Element {
   addEventListener(k,v){this.listeners.set(k,v);} click(){return this.listeners.get("click")?.();}
 }
 function deferred(){let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return{promise,resolve,reject};}
-test("Read later preserves admission, confirmation, response projection and local status",async t=>{
-  for(const mode of ['save','already-saved','reject-confirm','in-flight','saved','no-id','bad-response','error','no-text'])await t.test(mode,async()=>{
-    const calls=[],events=[],errors=[],timers=[];const pending=deferred();const entry={id:mode==='no-id'?'':'timeline/one',evidence:{text:mode==='no-text'?'':'Text'},personalMemory:{saved:mode==='saved'}};
-    const state={timelineReadLaterInFlight:new Set(mode==='in-flight'?['timeline/one']:[])};
-    const context=vm.createContext({state,document:{createElement:()=>new Element()},window:{confirm:()=>{events.push('confirm');return mode!=='reject-confirm';},clearTimeout:()=>events.push('clear'),setTimeout:(callback,delay)=>{timers.push({callback,delay});return 1;}},buildTimelineReadLaterPath,timelineReadLaterConfirmation,api:async(path,options)=>{calls.push({path,options});return pending.promise;},invalidateLibraryStorage:()=>events.push('invalidate'),showError:e=>errors.push(e)});
-    vm.runInContext(fn('buildTimelineReadLaterAction','function buildTimelineContentContextAnchor('),context);
-    const root=context.buildTimelineReadLaterAction(entry),button=root.children[0],status=root.children[1];
-    assert.equal(button.disabled,['saved','in-flight'].includes(mode));assert.equal(status.getAttribute('aria-live'),'polite');
-    if(mode==='no-text')assert.match(button.title,/source reference/);
-    const click=button.click();
-    if(['reject-confirm','in-flight','saved','no-id'].includes(mode)){await click;assert.equal(calls.length,0);return;}
-    assert.equal(calls[0].path,'/api/timeline/timeline%2Fone/read-later');assert.equal(calls[0].options.method,'POST');assert.equal(button.textContent,'Adding…');assert.equal(button.disabled,true);
-    if(mode==='error')pending.reject(new Error('offline'));else pending.resolve(mode==='bad-response'?{}:{saved:true,alreadySaved:mode==='already-saved',retentionTier:'reference',permanentKeep:false});
-    await click;assert.equal(state.timelineReadLaterInFlight.size,0);
-    if(mode==='error'||mode==='bad-response'){assert.equal(button.disabled,false);assert.equal(button.textContent,'Read later');assert.equal(errors.length,1);assert.equal(events.includes('invalidate'),false);assert.match(status.textContent,/Could not add/);}
-    else {assert.equal(entry.personalMemory.saved,true);assert.equal(button.textContent,'Saved');assert.equal(button.getAttribute('aria-pressed'),'true');assert.equal(events.includes('invalidate'),true);assert.equal(timers[0].delay,3500);assert.match(status.textContent,mode==='already-saved'?/Already Saved/:/Saved for later/);timers[0].callback();assert.equal(status.textContent,'');}
+function readLaterFixture() {
+  const state = { timelineReadLaterInFlight: new Map() };
+  const calls = [], errors = [], timers = [];
+  const document = { createElement: () => new Control() };
+  class Control extends Element {
+    constructor() {
+      super();
+      this.classList.add = name => this.classList.toggle(name, true);
+      this.classList.remove = name => this.classList.toggle(name, false);
+    }
+    focus() { document.activeElement = this; }
+    after(bar) { this.bar = bar; bar.isConnected = true; }
+    remove() { this.isConnected = false; }
+    querySelector(selector) { assert.equal(selector, "button"); return this.children[1].children[0]; }
+    scrollIntoView(options) { assert.equal(options.block, "nearest"); }
+  }
+  let invalidations = 0;
+  const context = vm.createContext({
+    state, document, buildTimelineReadLaterPath, timelineReadLaterConfirmation,
+    window: {
+      clearTimeout() {},
+      setTimeout(callback, delay) { timers.push({ callback, delay }); return timers.length; },
+    },
+    api(path, options) {
+      const pending = deferred();
+      calls.push({ path, options, ...pending });
+      return pending.promise;
+    },
+    invalidateLibraryStorage() { invalidations++; },
+    showError(error) { errors.push(error); },
+  });
+  vm.runInContext(fn("buildTimelineReadLaterAction", "function buildTimelineContentContextAnchor("), context);
+  function card(overrides) {
+    const entry = { id: "timeline/one", evidence: { text: "Text" }, ...overrides };
+    const actions = new Control();
+    const [button, status] = context.buildTimelineReadLaterAction(entry, actions).children;
+    function open() {
+      button.click();
+      const bar = actions.bar;
+      assert.ok(actions.classList.contains("hidden"));
+      assert.equal(bar.getAttribute("role"), "group");
+      assert.equal(bar.getAttribute("aria-label"), "Save for later?");
+      const [cancel, save] = bar.children[1].children;
+      assert.equal(document.activeElement, cancel);
+      return { bar, cancel, save };
+    }
+    return { entry, button, status, actions, open };
+  }
+  return { state, calls, document, timers, errors, invalidations: () => invalidations, card };
+}
+
+test("Read later only saves on explicit confirmation, with local cancellation and focus return", () => {
+  const f = readLaterFixture();
+  const { button, actions, open } = f.card({ evidence: null });
+  const first = open();
+  assert.match(first.bar.getAttribute("aria-description"), /only a source reference/);
+  button.click();
+  assert.equal(actions.bar, first.bar);
+  first.cancel.click();
+  assert.equal(f.document.activeElement, button);
+  assert.ok(!actions.classList.contains("hidden"));
+  const second = open();
+  first.save.click(); // A late event from the removed confirmation must be ignored.
+  assert.ok(second.bar.isConnected);
+  let prevented = false;
+  second.bar.listeners.get("keydown")({ key: "Escape", preventDefault() { prevented = true; } });
+  assert.ok(prevented);
+  assert.ok(!second.bar.isConnected);
+  assert.ok(!actions.classList.contains("hidden"));
+  assert.equal(f.document.activeElement, button);
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.invalidations(), 0);
+});
+
+test("Read later rejects missing IDs, saved items and confirmations invalidated by a refresh", () => {
+  const f = readLaterFixture();
+  for (const overrides of [{ id: "" }, { id: " " }, { personalMemory: { saved: true } }]) {
+    const { button, actions } = f.card(overrides);
+    assert.ok(button.disabled);
+    button.click();
+    assert.equal(actions.bar, undefined);
+  }
+  const { entry, open, button } = f.card();
+  const { bar, save } = open();
+  entry.personalMemory = { saved: true };
+  f.state.memoryActionRenderers.get(entry)();
+  assert.equal(button.textContent, "Saved");
+  assert.ok(!bar.isConnected);
+  save.click();
+  const detached = f.card().open();
+  detached.bar.isConnected = false;
+  detached.save.click();
+  assert.equal(f.calls.length, 0);
+});
+
+test("Read later shares one POST and renders completion on a rebuilt card", async t => {
+  for (const alreadySaved of [false, true]) await t.test(alreadySaved ? "already saved" : "new save", async () => {
+    const f = readLaterFixture();
+    const original = f.card();
+    const { save, bar } = original.open();
+    assert.equal(f.calls.length, 0);
+    const result = save.click();
+    save.click();
+    assert.ok(!bar.isConnected);
+    assert.ok(!original.actions.classList.contains("hidden"));
+    const replacement = f.card();
+    replacement.button.click();
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.calls[0].path, "/api/timeline/timeline%2Fone/read-later");
+    assert.equal(f.calls[0].options.method, "POST");
+    for (const { button } of [original, replacement]) {
+      assert.ok(button.disabled);
+      assert.equal(button.textContent, "Adding…");
+    }
+    f.calls[0].resolve({ saved: true, alreadySaved, retentionTier: "reference", permanentKeep: false });
+    await result;
+    assert.equal(f.state.timelineReadLaterInFlight.size, 0);
+    assert.equal(f.invalidations(), 1);
+    for (const { button, status, entry } of [original, replacement]) {
+      assert.equal(entry.personalMemory.saved, true);
+      assert.equal(entry.personalMemory.permanentKeep, false);
+      assert.equal(button.textContent, "Saved");
+      assert.equal(button.getAttribute("aria-pressed"), "true");
+      assert.equal(status.getAttribute("aria-live"), "polite");
+      assert.equal(status.textContent, alreadySaved ? "Already Saved for later." : "Saved for later.");
+    }
+    for (const timer of f.timers) { assert.equal(timer.delay, 3500); timer.callback(); }
+    assert.equal(replacement.status.textContent, "");
   });
 });
-test("Read later shares admission across a rebuilt card and keeps the completed node local",async()=>{
-  const pending=deferred(),state={timelineReadLaterInFlight:new Set()},entry={id:'one'},calls=[];
-  const context=vm.createContext({state,document:{createElement:()=>new Element()},window:{confirm:()=>true,clearTimeout(){},setTimeout(){return 1;}},buildTimelineReadLaterPath,timelineReadLaterConfirmation,api:async()=>{calls.push(true);return pending.promise;},invalidateLibraryStorage(){},showError:e=>assert.fail(e)});
-  vm.runInContext(fn('buildTimelineReadLaterAction','function buildTimelineContentContextAnchor('),context);
-  const old=context.buildTimelineReadLaterAction(entry),click=old.children[0].click();const replacement=context.buildTimelineReadLaterAction({id:'one'});await replacement.children[0].click();assert.equal(calls.length,1);pending.resolve({saved:true});await click;assert.equal(old.children[0].textContent,'Saved');assert.equal(replacement.children[0].textContent,'Adding…');
+
+test("Read later reports failures, permits retry and preserves focus when the reader moves on", async () => {
+  const f = readLaterFixture();
+  const { button, status, open } = f.card();
+  const first = open().save.click();
+  f.calls[0].reject(new Error("offline"));
+  await first;
+  assert.equal(f.document.activeElement, button);
+  assert.equal(button.disabled, false);
+  assert.match(status.textContent, /Could not add/);
+  const retry = open().save.click();
+  const another = f.card({ id: "other" });
+  another.button.focus();
+  f.calls[1].resolve({});
+  await retry;
+  assert.equal(f.document.activeElement, another.button);
+  assert.equal(f.errors.length, 2);
+  assert.equal(f.invalidations(), 0);
+  assert.equal(button.textContent, "Read later");
+  const last = open().save.click();
+  f.calls[2].resolve({ saved: true, permanentKeep: true });
+  await last;
+  assert.equal(f.invalidations(), 1);
+  assert.equal(button.textContent, "Saved");
 });
 test("Settings admission retains empty-source rejection and explicit AI Hide confirmation",async t=>{
   for(const mode of ['empty','hide','ordinary'])await t.test(mode,async()=>{

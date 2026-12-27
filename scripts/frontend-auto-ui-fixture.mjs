@@ -10,7 +10,13 @@ const results=[];
 try {
  browser=await launchChrome({chromePath,profilePath:join(root,'profile')});const page=await browser.createTemporaryPage();const errors=[];
  process.stderr.write("Chrome PID " + browser.pid + " profile " + browser.profilePath + "\n");
- page.on(event=>{if(event.method==='Runtime.exceptionThrown')errors.push(event.params.exceptionDetails?.exception?.description||event.params.exceptionDetails?.text||'exception');});
+ page.on(event=>{
+  if(event.method==='Runtime.exceptionThrown')errors.push(event.params.exceptionDetails?.exception?.description||event.params.exceptionDetails?.text||'exception');
+  if(event.method==='Page.javascriptDialogOpening'){
+   errors.push("Unexpected browser dialog");
+   void page.send('Page.handleJavaScriptDialog',{accept:false});
+  }
+ });
  async function until(expression){for(let i=0;i<180;i++){if(await page.evaluate(expression))return;await new Promise(r=>setTimeout(r,50));}const diagnostic=await page.evaluate(`({notice:document.querySelector('#provider-notice')?.textContent,dialogs:[...document.querySelectorAll('dialog[open]')].map(x=>x.id),buttons:[...document.querySelectorAll('.feedback-actions button')].map(x=>({text:x.textContent,disabled:x.disabled,pressed:x.getAttribute('aria-pressed')}))})`);await shot('failure');throw Error('UI state timeout: '+expression+' exceptions='+JSON.stringify(errors)+' diagnostic='+JSON.stringify(diagnostic));}
  async function settleLayout(){await page.evaluate(`new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))`);}
  async function click(selector){await settleLayout();await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center',behavior:'instant'})`);await settleLayout();const p=await page.evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);await page.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...p});await page.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...p});}
@@ -40,11 +46,17 @@ try {
   assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   await click(undoHide);
   await until(`document.activeElement.matches('${menu}') && document.querySelector('${more}')?.getAttribute('aria-pressed') === 'true'`);
-  await page.send('Page.handleJavaScriptDialog',{accept:true}).catch(()=>{});
-  let dialogSeen=false;const unsubscribe=page.on(event=>{if(event.method==='Page.javascriptDialogOpening'){dialogSeen=true;void page.send('Page.handleJavaScriptDialog',{accept:true});}});
-  const alreadySaved=await page.evaluate(`document.querySelector('.memory-read-later-button').disabled && document.querySelector('.memory-read-later-button').textContent==='Saved'`);
-  if(!alreadySaved){await click('.memory-read-later-button');await until(`document.querySelector('.memory-read-later-button')?.textContent==='Saved'`);assert.equal(dialogSeen,true);}else assert.equal(dialogSeen,false);
-  if(typeof unsubscribe==='function')unsubscribe();
+  const read='.memory-read-later-button', confirm='.read-later-confirmation';
+  if(label==='desktop'){
+   await click(read);
+   await until(`document.activeElement.matches('${confirm} .text-button')`);
+   await click(confirm+' .text-button');
+   assert.ok(await page.evaluate(`document.activeElement.matches('${read}') && !document.querySelector('${confirm}')`));
+   await click(read);
+   await click(confirm+' .primary-button');
+   await until(`document.querySelector('${read}')?.textContent==='Saved'`);
+  }
+  assert.ok(await page.evaluate(`document.querySelector('${read}').disabled && document.querySelector('${read}').textContent==='Saved'`));
   await click('#settings-view-button');await until(`!document.querySelector('#settings-panel').classList.contains('hidden')`);
   await click('[data-settings-nav="recommendations"]');
   await click('#reader-rules summary');

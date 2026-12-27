@@ -201,7 +201,7 @@ const state = {
   sidePaneMode: "signals",
   sidePanePending: false,
   timelineItems: [],
-  timelineReadLaterInFlight: new Set(),
+  timelineReadLaterInFlight: new Map(),
   timelineContentContext: new Map(),
   timelineContentContextFeedbackInFlight: new Set(),
   timelineContentContextActiveID: "",
@@ -1915,6 +1915,8 @@ const playbackRecovery = createPlaybackRecoveryQueue({
 // Frontend feature: timeline-context.js#handleTimelineContentContextScroll
 
 // Frontend feature: timeline-actions.js#buildTimelineReadLaterAction
+
+// Frontend feature: timeline-actions.js#buildReadLaterConfirmation
 
 // Frontend feature: timeline-context.js#buildTimelineContentContextAnchor
 

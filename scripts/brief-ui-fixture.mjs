@@ -39,7 +39,6 @@ function instrument() {
 try {
   let page;
   const errors = [], requests = [], projections = [];
-  let acceptSave = false, prompts = 0;
   function monitor({ method, params }) {
     if (method === "Runtime.exceptionThrown") errors.push(params.exceptionDetails.exception?.description || params.exceptionDetails.text);
     if (method === "Network.responseReceived" && params.response.url.includes("/brief-") && params.type === "Fetch") {
@@ -51,10 +50,8 @@ try {
       if (url.pathname.startsWith("/api/")) requests.push(params.request.method + " " + url.pathname);
     }
     if (method === "Page.javascriptDialogOpening") {
-      const accept = acceptSave && params.type === "confirm" && params.message.startsWith("Read later");
-      if (accept) prompts++;
-      else errors.push("Unexpected browser dialog");
-      void page.send("Page.handleJavaScriptDialog", { accept });
+      errors.push("Unexpected browser dialog");
+      void page.send("Page.handleJavaScriptDialog", { accept: false });
     }
   }
   const cards = 'document.querySelectorAll("#result-items .reading-post")';
@@ -161,6 +158,52 @@ try {
     const {data}=await page.send("Page.captureScreenshot",{format:"png",clip,captureBeyondViewport:true});
     await writeFile(join(output,name+".png"),Buffer.from(data,"base64"));
   };
+  async function checkReadLater(i, width, referenceOnly = false) {
+    const read = select(i, ".memory-read-later-button");
+    const bar = select(i, ".read-later-confirmation");
+    await page.evaluate(read + ".scrollIntoView({block:'center',behavior:'instant'})");
+    await frames();
+    const before = await page.evaluate("scrollY");
+    const point = await page.evaluate(`(() => {
+      const r = ${read}.getBoundingClientRect();
+      return { x:r.x + r.width / 2, y:r.y + r.height / 2 };
+    })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await page.send("Input.dispatchMouseEvent", { type, clickCount: 1, button: "left", ...point });
+    }
+    await wait(bar + "?.getClientRects().length");
+    assert.equal(await page.evaluate(bar + ".getAttribute('aria-description')"), referenceOnly
+      ? "Saves only a source reference. Library stays unchanged."
+      : "Saves the text on this device. Library stays unchanged.");
+    assert.ok(await page.evaluate(select(i, ".result-actions") + ".getClientRects().length === 0"));
+    assert.ok(await page.evaluate("document.activeElement === " + select(i, ".read-later-controls .text-button")));
+    assert.ok(await page.evaluate(bar + ".scrollWidth <= " + bar + ".clientWidth && document.documentElement.scrollWidth <= innerWidth"));
+    assert.ok(Math.abs(await page.evaluate("scrollY") - before) < 2, "opening a visible confirmation moved the reading position");
+    if (!referenceOnly || width === 390) await shot(i, "read-later-" + (referenceOnly ? "reference" : layout) + "-" + width);
+    for (const [key, code] of [["Tab", 9], ["Escape", 27]]) {
+      for (const type of ["keyDown", "keyUp"]) {
+        await page.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code });
+      }
+      if (key === "Tab") assert.ok(await page.evaluate("document.activeElement === " + select(i, ".read-later-controls .primary-button")));
+    }
+    assert.ok(await page.evaluate("document.activeElement === " + read + " && !" + bar));
+    if (width < 500 && !referenceOnly) {
+      // The next action may start near the lower viewport edge with Back to top visible.
+      await page.evaluate(select(5, ".memory-read-later-button") + ".scrollIntoView({block:'end',behavior:'instant'})");
+      await frames();
+      await click(5, ".memory-read-later-button");
+      await frames();
+      const controls = select(5, ".read-later-controls");
+      assert.ok(await page.evaluate(`Array.from(${controls}.children).every(button => {
+        const r = button.getBoundingClientRect();
+        return r.height >= 44 && r.bottom <= innerHeight && r.right <= innerWidth - 56 &&
+          document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button;
+      })`), "unobscured mobile controls " + width);
+      await click(5, ".read-later-controls .text-button");
+      assert.ok(await page.evaluate("document.activeElement === " + select(5, ".memory-read-later-button")));
+    }
+    assert.ok(!requests.some(x => x.endsWith("/read-later")));
+  }
   if (matched) {
     for (const width of current && !source ? [1366,390] : [1366]) {
       await open(width);
@@ -231,12 +274,20 @@ try {
       await page.evaluate(cards+"[11].scrollIntoView({block:'center',behavior:'instant'})");
       await wait(select(11,"aku-brief") + "?.dataset.mode==='archive'");
       assert.ok(await page.evaluate(select(11,".presentation-toggle") + ".disabled"));
+      await checkReadLater(1, width);
+      await checkReadLater(11, width, true);
       console.log(width,"visible-only Brief, eight formats, no horizontal overflow, archived fallback passed");
     }
   }
   if (!matched && current && source) {
     await open();
     await shot(0,"new-source");
+    await checkReadLater(1, 1366);
+    for (const width of [390, 320]) {
+      await open(width);
+      await checkReadLater(1, width);
+    }
+    await open();
     const topics = ".brief-topic-toggle";
     const host=select(0,"aku-brief");
     await flip(0);
@@ -302,11 +353,13 @@ try {
     assert.ok(await page.evaluate(host+".textContent.includes('Separate offer')"));
     await flip(1);
     const read=".memory-read-later-button";
-    acceptSave=true;
     await click(1,read);
+    assert.ok(!requests.some(x=>x.endsWith("/read-later")));
+    await click(1,".read-later-confirmation .primary-button");
     await wait(select(1,read)+".textContent==='Saved'");
-    acceptSave=false;
-    assert.equal(prompts,1);
+    const announcement = select(1, ".timeline-memory-action-status");
+    assert.ok(await page.evaluate(announcement + ".textContent === 'Saved for later.' && " + announcement + ".offsetWidth === 1"));
+    await shot(1, "read-later-saved");
     assert.equal(requests.filter(x=>x.endsWith("/read-later")).length,1);
     await click(1,".timeline-value-button");
     await wait(selector(".timeline-value-dialog[open]"));
