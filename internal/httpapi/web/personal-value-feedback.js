@@ -1,6 +1,6 @@
-// Only mount for a pilot card. The adapter must acknowledge a durable write
+// The local preview adapter must acknowledge a durable write
 // before this control shows success. Retry reuses the action identity.
-export function personalFeedback({ document, item, write, manage, refine, initial, uuid = () => crypto.randomUUID() }) {
+export function personalFeedback({ document, item, write, manage, refine, initial, expanded = false, uuid = () => crypto.randomUUID() }) {
   const make = (tag, text = "") => {
     const el = document.createElement(tag);
     el.textContent = text;
@@ -15,12 +15,16 @@ export function personalFeedback({ document, item, write, manage, refine, initia
   const root = make("div");
   root.className = "feedback-actions";
   const panel = make("div"), status = make("span"), details = make("div");
+  panel.className = "value-choices";
+  details.className = "value-refine";
   status.setAttribute("role", "status");
   const toggle = button("Feedback", () => show(panel.hidden));
   const undo = button("Undo", () => submit({ ...current, action: "undo" }));
   const retry = button("Retry", () => submit(failed));
   let busy = false, current = initial, failed;
-  undo.hidden = retry.hidden = panel.hidden = true;
+  undo.hidden = retry.hidden = true;
+  panel.hidden = !expanded || !!initial;
+  toggle.hidden = expanded;
   toggle.setAttribute("aria-expanded", "false");
   const labels = { valuable: "Valuable", discovery: "Interesting discovery", "not-useful": "Not useful" };
   if (initial) {
@@ -34,7 +38,7 @@ export function personalFeedback({ document, item, write, manage, refine, initia
     (open ? panel.children[0] : toggle).focus({ preventScroll: true });
   }
   root.onkeydown = e => {
-    if (e.key === "Escape" && !panel.hidden) {
+    if (!expanded && e.key === "Escape" && !panel.hidden) {
       e.preventDefault();
       show(false);
     }
@@ -42,7 +46,10 @@ export function personalFeedback({ document, item, write, manage, refine, initia
   async function submit(event) {
     if (!event || busy) return;
     busy = true;
-    show(false);
+    if (expanded) panel.hidden = true;
+    else show(false);
+    if (expanded) status.textContent = "Saving…";
+    details.inert = true;
     toggle.disabled = undo.disabled = retry.disabled = true;
     try {
       await write(event);
@@ -51,7 +58,8 @@ export function personalFeedback({ document, item, write, manage, refine, initia
       retry.hidden = true;
       undo.hidden = !current;
       status.textContent = current ? (manage ? "Feedback" : labels[current.value]) + " recorded." : "Feedback undone.";
-      toggle.hidden = !manage && !!current;
+      toggle.hidden = expanded || (!manage && !!current);
+      if (expanded) panel.hidden = !!current;
     } catch {
       failed = event;
       retry.hidden = false;
@@ -60,7 +68,9 @@ export function personalFeedback({ document, item, write, manage, refine, initia
       busy = false;
       toggle.disabled = undo.disabled = !!failed;
       retry.disabled = false;
-      (failed ? retry : toggle.hidden ? undo : toggle).focus({ preventScroll: true });
+      details.inert = !!failed;
+      const next = expanded && !current ? panel.children[0] : toggle.hidden ? undo : toggle;
+      (failed ? retry : next).focus({ preventScroll: true });
     }
     if (!failed) {
       details.replaceChildren();

@@ -3,6 +3,8 @@ export function reasons(document) {
     const note = document.createElement("textarea");
     note.maxLength = 500;
     note.setAttribute("aria-label", "Optional reason");
+    note.placeholder = "Add a private note";
+    note.maxLength = 2048;
     note.value = event.note || "";
     const choices = event.value === "not-useful"
       ? ["Already knew this", "Too promotional", "Too superficial", "Wrong timing", "Not relevant"]

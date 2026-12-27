@@ -47,6 +47,23 @@ func (s *Store) ListTimeline(ctx context.Context, limit, offset int) ([]domain.T
 	return s.listTimeline(ctx, limit, offset, "")
 }
 
+// OrganicTimelineItem uses the same visibility and ad checks as Timeline
+// pagination. A card can stay on screen long after the first page changes.
+func (s *Store) OrganicTimelineItem(ctx context.Context, id string) (domain.TimelineItem, error) {
+	ads, err := s.timelineAdIDs(ctx)
+	if err != nil {
+		return domain.TimelineItem{}, err
+	}
+	items, err := s.listItems(ctx, "WHERE id=? AND "+organicTimelineSQL, id, ads)
+	if err != nil {
+		return domain.TimelineItem{}, err
+	}
+	if len(items) != 1 {
+		return domain.TimelineItem{}, sql.ErrNoRows
+	}
+	return items[0], nil
+}
+
 // Select the revealed batch inside the bounded page even when append would
 // otherwise sort it behind the entire history. The UI restores reading order.
 func (s *Store) RevealedTimeline(ctx context.Context, capacity int, batch domain.PreparedBatch) ([]domain.TimelineItem, error) {

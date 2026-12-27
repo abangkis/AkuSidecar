@@ -15,8 +15,8 @@ import (
 	pv "github.com/abangkis/AkuSidecar/internal/recommendation/personalvalue"
 )
 
-// Only a manual dev preview reads this profile. It never feeds the live
-// Timeline or the passive, empty-profile comparison.
+// Dev cards and the manual Settings preview share one private profile.
+// Live ranking and the passive, empty-profile comparison never read it.
 type valueTrial struct {
 	titles map[string]string
 	db     *sql.DB
@@ -72,21 +72,45 @@ func trialMaterialChange(row domain.TimelineItem) bool {
 }
 
 func (s *Server) personalValueTrial(w http.ResponseWriter, r *http.Request) error {
+	w.Header().Set("Cache-Control", "no-store")
 	s.trialMu.Lock()
 	defer s.trialMu.Unlock()
 	if s.valueTrial != nil {
+		if r.URL.Query().Has("timelineId") {
+			return notFound("timeline item")
+		}
 		return s.valueTrial.preview(w, r)
 	}
 	if !filepath.IsAbs(s.config.Database.Path) || (r.Method != http.MethodGet && r.Method != http.MethodPost) {
 		return notFound("trial")
 	}
-	rows, err := s.store.ListTimeline(r.Context(), 12, 0)
-	if err != nil {
-		return err
-	}
-	rules, err := s.store.ReaderRules(r.Context())
-	if err != nil {
-		return err
+	var rows []domain.TimelineItem
+	var rules domain.ReaderRules
+	query := r.URL.Query()
+	card := query.Has("timelineId")
+	if card {
+		id := query.Get("timelineId")
+		if len(query["timelineId"]) != 1 || id == "" || strings.HasPrefix(id, "ad:") {
+			return notFound("timeline item")
+		}
+		row, err := s.store.OrganicTimelineItem(r.Context(), id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return notFound("timeline item")
+		}
+		if err != nil {
+			return err
+		}
+		rows = []domain.TimelineItem{row}
+	} else {
+		var err error
+		rows, err = s.store.ListTimeline(r.Context(), 12, 0)
+		if err != nil {
+			return err
+		}
+		rules, err = s.store.ReaderRules(r.Context())
+		if err != nil {
+			return err
+		}
 	}
 	v := valueTrial{rules: rules, now: time.Now, titles: map[string]string{}, limit: 3}
 	for _, row := range rows {
@@ -95,11 +119,14 @@ func (s *Server) personalValueTrial(w http.ResponseWriter, r *http.Request) erro
 			continue
 		}
 		title := strings.TrimSpace(row.Item.WhatChanged)
-		if title == "" {
+		if title == "" && !card {
 			continue
 		}
 		v.titles[key] = title
 		v.pool = append(v.pool, pv.Candidate{Source: row.Source, CandidateAssessment: row.Assessment, MaterialChange: trialMaterialChange(row)})
+	}
+	if card && len(v.pool) != 1 {
+		return notFound("timeline item")
 	}
 	// An initial read has no disk side effect. Only explicit feedback creates
 	// the separate database, next to this dev instance's own database.
@@ -186,6 +213,21 @@ func (v *valueTrial) preview(w http.ResponseWriter, r *http.Request) error {
 	}
 	if err = tx.Commit(); err != nil {
 		return err
+	}
+	// A single card has no comparison pool. Return only the scoped controls
+	// and the current response, never a synthetic selection or private notes.
+	if r.URL.Query().Has("timelineId") {
+		c := v.pool[0]
+		response := struct {
+			Item, LastID, Value string
+			Topics              []string
+		}{Item: c.EvidenceKey, Topics: c.TopicTags}
+		for _, e := range p.Events {
+			if e.Kind == "feedback" && e.Item == c.EvidenceKey && e.Source == c.Source {
+				response.LastID, response.Value = e.ID, e.Value
+			}
+		}
+		return writeJSON(w, http.StatusOK, response)
 	}
 	page := pv.Policy{Profile: p, Rules: v.rules}.Compose(v.pool, nil, nil, v.limit, v.limit, at)
 	before := pv.Policy{Profile: pv.Fresh(at), Rules: v.rules}.Compose(v.pool, nil, nil, v.limit, v.limit, at)

@@ -532,6 +532,30 @@ h3 { letter-spacing: -0.02em; }
 [data-rule-preview] { overflow-wrap: anywhere; }
 .local-feedback[open] > :is(small, select) { display: block; max-width: 100%; margin-block: 6px; }
 .feedback-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.timeline-value-dialog {
+  width:min(420px, calc(100vw - 28px)); max-height:85dvh; overflow:auto; padding:20px;
+  margin:auto; background:var(--panel-raised); color:var(--text); border:1px solid var(--line-strong);
+  border-radius:16px; box-shadow:0 24px 80px #0007; overflow-wrap:anywhere;
+  &::backdrop { background:rgb(4 7 5 / 66%); }
+  & header { display:flex; align-items:center; justify-content:space-between; gap:12px; font-size:1.1rem; }
+  & p { font-size:.9rem; color:var(--muted); line-height:1.5; margin:12px 0 18px; }
+  & .feedback-actions { align-items:center; justify-content:space-between; gap:10px; }
+  & [role=status] { font-weight:600; color:var(--accent); }
+  & [role=status]:empty, & [hidden] { display:none; }
+  & .value-choices, & .value-refine:not(:empty) { display:flex; flex-wrap:wrap; width:100%; min-width:0; gap:8px; }
+  & .value-refine:not(:empty)::before { content:"Optional details"; color:var(--muted); font-size:.9rem; width:100%; }
+  & .feedback-actions button, & .value-manage {
+    background:var(--panel-strong); color:var(--text); border:1px solid var(--line-strong);
+    border-radius:9px; padding:8px 12px; min-height:40px; max-width:100%; white-space:normal; overflow-wrap:anywhere;
+  }
+  & .value-choices button { width:100%; text-align:left; padding:12px 14px; font-weight:600; }
+  & .feedback-actions :is(button:hover, button:focus-visible, [aria-pressed=true]) { color:var(--accent); border-color:var(--accent); }
+  & .value-refine textarea { width:100%; min-width:0; min-height:65px; font:inherit; resize:vertical; }
+  & .value-manage { padding:0; margin-top:12px; color:var(--accent); border:none; background:none; font-size:.9rem; }
+}
+#timeline-panel .reading-post .result-actions .timeline-value-button::after {
+  content:""; width:7px; height:7px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg);
+}
 .feedback-actions:has(.feedback-memory-help) { max-width: min(400px, 100%); min-width: 0; }
 .feedback-memory-help { order: 1; flex-basis: 100%; min-width: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .feedback-memory-help summary { cursor: pointer; text-align: end; }

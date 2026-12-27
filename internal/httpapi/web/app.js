@@ -610,6 +610,13 @@ const {
 const {
   buildActions, buildTimelineReadLaterAction, buildSemanticCorrectionActions, showEventSuggestions, applySemanticCorrection, showCorrectionNotice, buildSourceLink, mediaRecaptureReasonForEntry, buildMediaRecaptureButton, buildForegroundRecaptureOffer, recaptureMedia, dispatchMediaRecapture
 } = createTimelineActions({
+  manageValueFeedback() {
+    setView("settings");
+    state.settingsSections.select("recommendations");
+    const trial = $("#personal-value-trial");
+    trial.open = true;
+    trial.querySelector("[data-trial-open]").focus();
+  },
   openDiscovery: (entry, trigger) => discovery.open(entry, trigger),
   openInvestigation: entry => investigation.open(entry),
   $: (...args) => $(...args),

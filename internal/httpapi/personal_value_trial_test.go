@@ -179,6 +179,82 @@ func TestValueTrialReopen(t *testing.T) {
 	}
 }
 
+func TestTimelineValueCard(t *testing.T) {
+	f := newHTTPTimelineFixture(t)
+	f.s.config.Database.Path = f.s.store.Path()
+	f.visible(t, 16)
+	f.exec(t, `UPDATE timeline_items SET assessment_json=json_object('evidenceKey',evidence_key,'topicTags',json_array('tools'),'materiality',0.65,'evidenceStrength',0.8,'novelty',0.6)`)
+	f.exec(t, `UPDATE timeline_items SET batch_state='prepared' WHERE id='item-14'`)
+	f.exec(t, `UPDATE timeline_items SET evidence_snapshot_json='{"presentation":{"adEvidence":{"kind":"platform_ad_label","source":"linkedin","label":"Sponsored"}}}' WHERE id='item-13'`)
+	call := func(id string, code int, event *pv.Feedback) string {
+		t.Helper()
+		path := "http://127.0.0.1/api/diagnostics/personal-value-trial"
+		if id != "" {
+			path += "?timelineId=" + id
+		}
+		method, body := "GET", ""
+		if event != nil {
+			raw, _ := json.Marshal(event)
+			method, body = "POST", string(raw)
+		}
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := f.serve(req)
+		if w.Code != code || strings.Contains(w.Body.String(), "private note") {
+			t.Fatalf("card %s: expected %d, got %d or leaked note", id, code, w.Code)
+		}
+		return w.Body.String()
+	}
+	call("item-15", 404, nil)
+	f.s.config.Dev = true
+	for _, id := range []string{"ad:123", "item-13", "item-14", "missing"} {
+		call(id, 404, nil)
+		call(id, 404, &pv.Feedback{ID: "blocked", Item: "linkedin:http-timeline-15", Action: "record", Value: "valuable"})
+	}
+	check := func(id, last string) string {
+		t.Helper()
+		var result trialResult
+		raw := call(id, 200, nil)
+		if json.Unmarshal([]byte(raw), &result) != nil || result.Item == "" || result.LastID != last || len(result.Topics) != 1 || strings.Contains(raw, "Score") {
+			t.Fatal("incorrect scoped response", raw)
+		}
+		return result.Item
+	}
+	event := pv.Feedback{ID: "card-rating", Item: check("item-15", ""), Action: "record", Value: "valuable"}
+	if strings.Contains(call("", 200, nil), event.Item) {
+		t.Fatal("fixture must be outside the recent preview")
+	}
+	if _, err := os.Stat(f.s.store.Path() + ".value-preview.db"); !os.IsNotExist(err) {
+		t.Fatal("read or rejected target created a profile")
+	}
+	call("item-00", 400, &event)
+	call("item-15", 200, &event)
+	call("item-15", 200, &event)
+	check("item-15", event.ID)
+	event.Action, event.Topic, event.Note = "refine", "tools", "private note"
+	call("item-15", 200, &event)
+	if !strings.Contains(call("", 200, nil), `"RelatedFeedback":true`) {
+		t.Fatal("Settings did not see card refinement")
+	}
+	event.Action = "undo"
+	call("item-15", 200, &event)
+	check("item-15", "")
+	if strings.Contains(call("", 200, nil), `"RelatedFeedback":true`) {
+		t.Fatal("duplicate vote survived undo")
+	}
+	event = pv.Feedback{ID: "settings-rating", Item: check("item-00", ""), Action: "record", Value: "discovery"}
+	call("", 200, &event)
+	check("item-00", event.ID)
+	event.Action = "undo"
+	call("item-00", 200, &event)
+	for _, id := range []string{"item-00", "item-15"} {
+		row, err := f.s.store.TimelineItem(t.Context(), id)
+		if err != nil || row.Feedback != nil {
+			t.Fatal("live feedback changed", err)
+		}
+	}
+}
+
 func TestValueTrialControls(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {

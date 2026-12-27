@@ -23,6 +23,24 @@ func TestRetainedUIOfflineChrome(t *testing.T) {
 	t.Run("timeline-feedback", func(t *testing.T) {
 		runOfflineUIFixture(t, chrome, "timeline-feedback-ui-fixture.mjs", t.TempDir())
 	})
+	t.Run("timeline-value", func(t *testing.T) {
+		f := newHTTPTimelineFixture(t)
+		f.s.config.Dev = true
+		f.s.config.Deployment.Mode = "development"
+		f.s.config.Database.Path = f.s.store.Path()
+		f.visible(t, 3)
+		f.exec(t, `UPDATE timeline_items SET assessment_json=json_object('evidenceKey',evidence_key,'topicTags',json_array('tools'),'materiality',0.65,'evidenceStrength',0.8,'novelty',0.6)`)
+		if _, err := f.s.store.CompleteOnboarding(t.Context(), []domain.Source{domain.SourceLinkedIn}); err != nil {
+			t.Fatal(err)
+		}
+		site := httptest.NewServer(f.s.http.Handler)
+		defer site.Close()
+		runOfflineUIFixture(t, chrome, "timeline-value-ui-fixture.mjs", t.TempDir(), site.URL)
+		items, err := f.s.store.ListTimeline(t.Context(), 3, 0)
+		if err != nil || len(items) != 3 || items[0].Feedback != nil {
+			t.Fatal("Timeline changed", err)
+		}
+	})
 	t.Run("embedded-frontend", func(t *testing.T) {
 		server, state := openLibraryHTTPFixture(t)
 		// Start on Timeline after the synthetic update, without first-run calibration.

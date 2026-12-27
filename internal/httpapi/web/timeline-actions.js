@@ -2,10 +2,12 @@ import { buildTimelineReadLaterPath, timelineReadLaterConfirmation } from "./tim
 import { collectionModeState } from "./collection-mode.js";
 import { mediaRecaptureTransport, waitForMediaRecapture } from "./media-recapture-transport.js";
 import { videoPlaybackMissing } from "./video-recapture-policy.js";
+import { timelineValueButton } from "./timeline-value-feedback.js";
 
 export function createTimelineActions({
   openDiscovery,
   openInvestigation,
+  manageValueFeedback,
   $, api, clearNotice, configureNativePostLink, createNoticeDismissButton, endpoint, humanize, invalidateLibraryStorage, originalPostUrl, refreshTimeline, safePlaybackUrl, safeSourceUrl, setNoticeText, showError, sourceDescriptor, state, syncRunButtons, getTimelineFeedbackUI
 }) {
   function buildActions(entry) {
@@ -21,7 +23,8 @@ export function createTimelineActions({
     const label = document.createElement("summary");
     label.textContent = "Post options";
     options.append(label);
-    if (openInvestigation && state.timelineItems?.some(item => item.id === entry.id)) {
+    const onTimeline = state.timelineItems?.some(item => item.id === entry.id);
+    if (openInvestigation && onTimeline) {
       const investigate = document.createElement("button");
       investigate.type = "button";
       investigate.className = "feedback-button";
@@ -39,7 +42,21 @@ export function createTimelineActions({
       }
     }
     const feedback = getTimelineFeedbackUI().build(entry, options);
-    actions.append(primary, feedback);
+    const preview = state.bootstrap?.deployment?.mode === "development" &&
+      state.bootstrap.nextRecommendation === "new-repeated-v1" &&
+      entry.id && !entry.id.startsWith("ad:") && onTimeline;
+    if (preview) {
+      const live = document.createElement("details");
+      live.className = "new-feedback-options";
+      const summary = document.createElement("summary");
+      summary.textContent = "More / Less · Adjust New";
+      live.append(summary, feedback);
+      options.append(live);
+      primary.append(timelineValueButton({ document, api, timelineId: entry.id, manage: manageValueFeedback }));
+      actions.append(primary);
+    } else {
+      actions.append(primary, feedback);
+    }
     if (entry.semanticEvent) {
       const target = entry.semanticEvent.unresolved || entry.semanticEvent.corrected ? actions : options;
       target.append(buildSemanticCorrectionActions(entry));

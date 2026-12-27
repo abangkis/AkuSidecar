@@ -1,12 +1,12 @@
 import { personalFeedback } from "./personal-value-feedback.js";
 import { reasons } from "./personal-value-reasons.js";
 
-// Mount only on the separate trial surface. Never fall back to More/Less.
-export function trialFeedback({ document, item, topics = [], api, manage, render, uuid, initial }) {
-  const endpoint = "/api/diagnostics/personal-value-trial";
+// Both preview surfaces write to the isolated profile. Never fall back to More/Less.
+export function trialFeedback({ document, item, topics = [], api, manage, render, uuid, initial, timelineId }) {
+  const endpoint = trialPath(timelineId);
   const refine = reasons(document);
   return personalFeedback({
-    document, item, manage, uuid, initial,
+    document, item, manage, uuid, initial, expanded: !!timelineId,
     async write(event) {
       const results = await api(endpoint, { method: "POST", body: event });
       render(results);
@@ -24,6 +24,10 @@ export function trialFeedback({ document, item, topics = [], api, manage, render
       }
     }
   });
+}
+
+export function trialPath(timelineId) {
+  return "/api/diagnostics/personal-value-trial" + (timelineId ? "?timelineId=" + encodeURIComponent(timelineId) : "");
 }
 
 // The host supplies one output element per trial card. Refresh scores in place.
