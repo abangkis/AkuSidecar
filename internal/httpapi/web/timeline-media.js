@@ -2,7 +2,7 @@ import { boundedTimelineMedia, mediaViewerCanPan, mediaViewerPanPosition, moveTi
 import { collectionModeState } from "./collection-mode.js";
 import { reserveMediaDimensions } from "./timeline-media-layout.js";
 import { attachTimelineHls } from "./timeline-hls-player.js";
-import { resolveVideo, currentVideoCandidate } from "./video-playback-resolver.js";
+import { resolveVideo, currentVideoCandidate, instagramRangeUrl } from "./video-playback-resolver.js";
 import { createTimelineVideoQuality } from "./timeline-video-quality.js";
 import { createInstagramRecoveryStatus, instagramResumeMs } from "./instagram-recovery-status.js";
 import { instagramExpiryHint, observeInstagramPlayback } from "./instagram-playback-diagnostics.js";
@@ -335,16 +335,21 @@ export function createTimelineMedia({
     return control;
   }
 
-  function activateInlineVideo(shell, { playbackUrl, hlsPlaylist, posterUrl, alt, source, nativePostUrl, width, height, entry = null, index = 0, target, videoRecovery, allowRecovery = true, alternative, fallbackAttempt = false, deadline = performance.now() + instagramResumeMs, previousCodecError = false }, automatic = false, retry = false) {
+  function activateInlineVideo(shell, { playbackUrl, hlsPlaylist, posterUrl, alt, source, nativePostUrl, width, height, entry = null, index = 0, target, videoRecovery, allowRecovery = true, alternative, fallbackAttempt = false, rangeAttempt = false, deadline = performance.now() + instagramResumeMs, previousCodecError = false }, automatic = false, retry = false) {
     if (!shell || shell.querySelector("video.source-layout-inline-video")) return;
+    if (rangeAttempt && (!target || !state?.timelineItems)) return;
+    let rangeUrl;
     if (target && state?.timelineItems) {
       const current = state.timelineItems.find(item => item.id === entry?.id)
         ?? state.timelineAds?.find(item => item.id === entry?.id);
       const media = [...(current?.evidence?.media ?? []), ...(current?.evidence?.quotedPost?.media ?? [])];
       const matches = currentVideoCandidate(media, target);
       const choice = matches && resolveVideo(matches, fallbackAttempt ? [] : media, source, safePlaybackUrl);
-      if (!choice || !(choice.inlinePlaybackUrl || choice.hlsPlaylist) ||
-          (fallbackAttempt && choice.target?.candidateRef !== target.candidateRef)) {
+      if (source === "instagram" && matches && matches.playbackUrl === choice?.inlinePlaybackUrl) {
+        rangeUrl = instagramRangeUrl(current, matches);
+      }
+      if (!choice || !(choice.inlinePlaybackUrl || choice.hlsPlaylist) || (rangeAttempt && !rangeUrl) ||
+          ((fallbackAttempt || rangeAttempt) && choice.target?.candidateRef !== target.candidateRef)) {
         playSequence++;
         showNotice("Video changed. Select the current video to try again.");
         if (!automatic) void refreshTimeline?.({ preserveScroll: true });
@@ -399,6 +404,8 @@ export function createTimelineMedia({
       if (!video.paused) recordUIActivity(false);
     });
 
+    let receivedMetadata = false;
+    if (rangeUrl) video.addEventListener("loadedmetadata", () => { receivedMetadata = true; }, { once: true });
     let fallbackUsed = false;
     let cancelled = false;
     video.addEventListener("pause", () => { if (!video.error && !fallbackUsed) cancelled = true; });
@@ -406,6 +413,11 @@ export function createTimelineMedia({
     const useNativeFallback = (failure) => {
       if (fallbackUsed || cancelled || retiredPlayers.has(video) || sequence !== playSequence || video.error?.code === 1) return;
       const codecError = video.error?.code === 4 || video.error?.code === 3 || failure?.name === "NotSupportedError";
+      // A failed initial load can precede metadata. Never replace a player
+      // that already progressed, was paused, or belongs to a different card.
+      const tryRange = rangeUrl && !rangeAttempt && !fallbackAttempt && !expired && !hlsPlaylist && !receivedMetadata &&
+        !document.hidden && performance.now() < deadline && video.readyState === 0 && video.currentTime === 0 &&
+        (video.error?.code === 4 || (!video.error && failure?.name === "NotSupportedError"));
       fallbackUsed = true;
       if (!hlsPlaybackSessions.has(video)) qualityControl?.dispose();
       retireInlineVideo(video);
@@ -424,6 +436,11 @@ export function createTimelineMedia({
           (alternative.playbackUrl || alternative.hlsPlaylist?.url) !== (playbackUrl || hlsPlaylist?.url)) {
         activateInlineVideo(shell, { ...alternative, posterUrl, alt, source, nativePostUrl, width, height,
           entry, index, deadline, previousCodecError: codecError, allowRecovery, fallbackAttempt: true });
+        return;
+      }
+      if (tryRange) {
+        activateInlineVideo(shell, { playbackUrl, posterUrl, alt, source, nativePostUrl, width, height,
+          entry, index, target, videoRecovery, deadline, allowRecovery, rangeAttempt: true }, automatic, retry);
         return;
       }
       if (automatic) {
@@ -471,7 +488,7 @@ export function createTimelineMedia({
         return;
       }
     } else {
-      video.src = playbackUrl;
+      video.src = rangeAttempt ? rangeUrl : playbackUrl;
     }
     const playback = video.play();
     if (playback?.catch) {

@@ -33,7 +33,7 @@ func screenshotMediaURL(raw string) bool {
 
 // No proxy, cookie jar, Authorization, Referer or user profile is involved.
 // Pin every dial to a public address after resolving, including redirects.
-func screenshotMediaClient() *http.Client {
+func publicMediaTransport() *http.Transport {
 	transport := &http.Transport{Proxy: nil, MaxIdleConns: 2, ResponseHeaderTimeout: 5 * time.Second}
 	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
@@ -57,7 +57,11 @@ func screenshotMediaClient() *http.Client {
 		}
 		return nil, errors.New("media connection unavailable")
 	}
-	return &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+	return transport
+}
+
+func screenshotMediaClient() *http.Client {
+	return &http.Client{Transport: publicMediaTransport(), Timeout: 8 * time.Second, CheckRedirect: func(req *http.Request, via []*http.Request) error {
 		if len(via) > 3 || !screenshotMediaURL(req.URL.String()) {
 			return errors.New("media redirect rejected")
 		}

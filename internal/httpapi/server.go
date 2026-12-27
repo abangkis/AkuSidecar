@@ -72,6 +72,7 @@ type Server struct {
 	uiPerformanceReports          timeline.Store
 	diagnostics                   diagnosticsObserver
 	postScreenshotGate            chan struct{}
+	instagramVideoGate            chan struct{}
 	postScreenshotRenderer        func(context.Context, domain.TimelineItem, string) (postScreenshotResult, error)
 }
 
@@ -86,6 +87,7 @@ func New(cfg config.Config, state *store.Store, runtime *engine.Engine, logger *
 		started:     time.Now(), shutdownRequested: make(chan struct{}),
 		nativeReaderGate:   make(chan struct{}, 1),
 		postScreenshotGate: make(chan struct{}, 1),
+		instagramVideoGate: make(chan struct{}, 3),
 	}
 	if (cfg.WindowsCaptureSplit || cfg.Dev && runtime.XConcurrentConfigured()) && goruntime.GOOS == "windows" {
 		server.splitCapture = newSplitCaptureTransport()
@@ -427,6 +429,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) error {
 		return s.undoAIFeedback(w, r, p)
 	case r.Method == http.MethodGet && strings.HasPrefix(p, "/api/media-recaptures/"):
 		return s.mediaRecaptureStatus(w, r, p)
+	case r.Method == http.MethodGet && strings.HasPrefix(p, "/api/timeline/") && strings.HasSuffix(p, "/instagram-video"):
+		return s.instagramVideo(w, r)
 	case r.Method == http.MethodPost && strings.HasPrefix(p, "/api/timeline/") && strings.HasSuffix(p, "/recapture"):
 		return s.queueMediaRecapture(w, r, p)
 	case r.Method == http.MethodGet && strings.HasPrefix(p, "/api/timeline/") && strings.HasSuffix(p, "/event-suggestions"):

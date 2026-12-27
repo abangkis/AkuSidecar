@@ -8,7 +8,7 @@ function fixture(t,{supported=true}={}) {
   t.after(()=>Object.assign(globalThis,old));
   const shells=[],requests=[],events=[],notices=[];
   class Element extends EventTarget {
-    constructor(tag){super();this.tagName=tag.toUpperCase();this.isConnected=true;this.paused=true;}
+    constructor(tag){super();this.tagName=tag.toUpperCase();this.isConnected=true;this.paused=true;this.readyState=0;this.currentTime=0;}
     setAttribute(){} removeAttribute(){} append(){} replaceChildren(){} remove(){}
     replaceWith(next){this.isConnected=false;this.shell.current=next;next.shell=this.shell;}
     play(){this.paused=false;this.dispatchEvent(new Event("play"));return Promise.resolve();}
@@ -21,7 +21,7 @@ function fixture(t,{supported=true}={}) {
   globalThis.document={createElement:tag=>new Element(tag),querySelectorAll:sel=>sel.startsWith("video")?
     shells.map(s=>s.current).filter(v=>v.tagName==="VIDEO"):[]};
   const state={timelineItems:[]};
-  const safePlaybackUrl=url=>url.endsWith(".mp4")?url:null;
+  const safePlaybackUrl=url=>new URL(url).pathname.endsWith(".mp4")?url:null;
   const ui=createTimelineMedia({
     state,sourceLabel:s=>s,sourceDescriptor:()=>({playbackRecoveryCapability:"native_post_recapture"}),
     getPlaybackRecovery:()=>({enqueue:r=>{requests.push(r);return true;},drain:async()=>{}}),
@@ -33,11 +33,15 @@ function fixture(t,{supported=true}={}) {
       return {ready:Promise.resolve(),dispose(){events.push("dispose");}};
     },
   });
-  function start(id,mode="mp4") {
+  function makeShell() {
     const shell={current:new Element("button"),append(){},querySelector(s){
       return s.startsWith("video")&&this.current.tagName!=="VIDEO"?null:this.current;
     }};
     shell.current.shell=shell;shells.push(shell);
+    return shell;
+  }
+  function start(id,mode="mp4") {
+    const shell = makeShell();
     const base="https://video.twimg.com/ext_tw_video/"+id+"/pu/";
     const posterUrl="https://pbs.twimg.com/ext_tw_video_thumb/"+id+"/pu/img/p.jpg";
     const slot={kind:"video",posterUrl,playbackMode:"inline",playbackUrl:base+(mode==="hls"?"pl/master.m3u8":"vid/a.mp4"),
@@ -49,7 +53,24 @@ function fixture(t,{supported=true}={}) {
     ui.activateInlineVideo(shell,{...choice,source:"x",entry,nativePostUrl:entry.evidence.permalink,playbackUrl:choice.inlinePlaybackUrl,posterUrl});
     return shell;
   }
-  return {ui,requests,events,notices,start};
+  function instagram(edit) {
+    const shell = makeShell();
+    const slot = {
+      kind: "video", playbackMode: "inline",
+      playbackUrl: "https://instagram.edge-1.fna.fbcdn.net/v/t1/video.mp4?_nc_ht=instagram.edge-1.fna.fbcdn.net&oh=signed_token_00001111222233334444555566667777&oe=ffffffff",
+      videoIdentity: { version: 1, recoveryVersion: 1, role: "primary", strength: "native",
+        assetRef: "va1_" + "a".repeat(32), generation: 2, candidateRef: "va1_" + "b".repeat(32) },
+    };
+    const entry = { id: "timeline_" + "a".repeat(32), source: "instagram",
+      evidence: { permalink: "https://www.instagram.com/p/Ab_C/", media: [slot] } };
+    edit?.(slot, entry);
+    state.timelineItems.push(entry);
+    const choice = resolveVideo(slot, [slot], entry.source, safePlaybackUrl);
+    ui.activateInlineVideo(shell, { ...choice, source: entry.source, entry,
+      nativePostUrl: entry.evidence.permalink, playbackUrl: choice.inlinePlaybackUrl });
+    return { shell, entry, slot };
+  }
+  return {ui,requests,events,notices,start,instagram};
 }
 
 for(const code of [2,3,4]) test("MP4 error "+code+" tries one HLS alternative after releasing MP4",t=>{
@@ -116,4 +137,69 @@ test("detached, paused and retired carousel players cannot recover",async t=>{
   f.ui.stopObservingInlineVideoVisibilityWithin({querySelectorAll:()=>[retired.current]});
   await retired.current.play();retired.current.fail();
   assert.equal(f.requests.length,0);
+});
+
+test("Instagram retries a rejected initial load once with only the bound slot and preserves recovery", t => {
+  const f = fixture(t);
+  const { shell, entry, slot } = f.instagram();
+  const original = shell.current;
+  assert.equal(original.src, slot.playbackUrl);
+  original.fail(4);
+  const current = shell.current;
+  assert.equal(current.tagName, "VIDEO");
+  assert.notEqual(current, original);
+  assert.equal(current.src, "/api/timeline/" + entry.id + "/instagram-video?assetRef=" +
+    slot.videoIdentity.assetRef + "&generation=2&candidateRef=" + slot.videoIdentity.candidateRef);
+  assert.equal(current.controls, true);
+  assert.equal(current.paused, false);
+  original.fail(4);
+  assert.equal(f.requests.length, 0);
+  current.fail(4);
+  current.fail(4);
+  assert.equal(shell.current.tagName, "A");
+  assert.deepEqual(f.events, ["release", "release"]);
+  assert.equal(f.requests.length, 1);
+  assert.equal(f.requests[0].playbackUrl, slot.playbackUrl);
+  assert.equal(f.requests[0].target.candidateRef, slot.videoIdentity.candidateRef);
+});
+
+for (const reason of ["decode", "network", "aborted", "paused", "hidden", "retired", "other",
+  "metadata", "advanced", "removed", "generation", "legacy", "unsigned", "quote", "ad", "unknown host"]) {
+  test("Instagram skips local range for " + reason, t => {
+    const f = fixture(t);
+    const { shell, slot, entry } = f.instagram((slot, entry) => {
+      if (reason === "legacy") slot.videoIdentity.strength = "single";
+      if (reason === "quote") slot.videoIdentity.role = "quote";
+      if (reason === "unsigned") slot.playbackUrl = slot.playbackUrl.split("?")[0];
+      if (reason === "ad") entry.id = "ad:example";
+      if (reason === "unknown host") slot.playbackUrl = slot.playbackUrl.replace("edge-1", "other");
+    });
+    const original = shell.current;
+    if (reason === "generation") slot.videoIdentity.generation++;
+    if (reason === "removed") entry.evidence.media = [];
+    if (reason === "paused") original.pause();
+    if (reason === "hidden") document.hidden = true;
+    if (reason === "retired") f.ui.stopObservingInlineVideoVisibility(original);
+    if (reason === "other") f.start("101");
+    if (reason === "metadata") original.dispatchEvent(new Event("loadedmetadata"));
+    if (reason === "advanced") original.currentTime = 1;
+    original.fail({ network: 2, decode: 3, aborted: 1 }[reason] ?? 4);
+    assert.ok(shell.current === original || shell.current.tagName === "A");
+    if (["aborted", "paused", "retired", "other", "generation", "removed"].includes(reason)) {
+      assert.equal(f.requests.length, 0);
+    }
+  });
+}
+
+test("a new card cancels an active Instagram range without recapturing either card", t => {
+  const f = fixture(t);
+  const { shell } = f.instagram();
+  shell.current.fail(4);
+  const range = shell.current;
+  assert.match(range.src, /instagram-video\?/);
+  const other = f.start("201").current;
+  assert.equal(range.paused, true);
+  range.fail(2);
+  assert.equal(other.paused, false);
+  assert.equal(f.requests.length, 0);
 });

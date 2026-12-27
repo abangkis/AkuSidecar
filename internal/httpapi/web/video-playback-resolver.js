@@ -9,6 +9,25 @@ export function videoTarget(identity) {
   return { assetRef, generation, ...(candidateRef ? { candidateRef } : {}) };
 }
 
+// The app may retry a rejected initial media load through a bounded local
+// range. Pass only the current opaque slot references, never a CDN locator.
+export function instagramRangeUrl(entry, media) {
+  const id = media?.videoIdentity;
+  const target = videoTarget(id);
+  if (entry?.source !== "instagram" || !/^timeline_[a-f0-9]{32}$/.test(entry.id) ||
+      !entry.evidence?.media?.includes(media) || media?.videoConflict || id?.rejection ||
+      id?.role !== "primary" || id.strength !== "native" || media.playbackMode !== "inline" ||
+      !/^va1_[a-f0-9]{32}$/.test(target?.assetRef) || !/^va1_[a-f0-9]{32}$/.test(target?.candidateRef)) return null;
+  try {
+    const u = new URL(media.playbackUrl);
+    if (u.protocol !== "https:" || u.username || u.password || u.port || u.hash ||
+        !/^instagram\.[a-z0-9][a-z0-9-]{0,62}\.fna\.fbcdn\.net$/.test(u.host) || !u.pathname.endsWith(".mp4") ||
+        u.searchParams.get("_nc_ht") !== u.host || !u.searchParams.has("oh") ||
+        !/^[0-9a-f]{8}$/i.test(u.searchParams.get("oe")) || instagramExpiryHint(u.href)) return null;
+  } catch { return null; }
+  return `/api/timeline/${entry.id}/instagram-video?${new URLSearchParams(target)}`;
+}
+
 // The server binds the optional master to this slot, role and generation.
 // Never expand a raw capture field into another display tile.
 export function videoCandidates(media) {
