@@ -97,3 +97,31 @@ test("manual lookup renders both matches, with cancellation and local-only fallb
   source.ready = false;
   assert.doesNotMatch(render().text, /First comment/);
 });
+
+test("lookup offers cause-specific recovery, retains local rows and warns on uncertain cleanup", async t => {
+  const original = globalThis.document;
+  globalThis.document = { createElement: tag => new Element(tag) };
+  t.after(() => { if (original) globalThis.document = original; else delete globalThis.document; });
+  for (const [reason, cleanup, expected] of [
+    ["host_changed", "closed", /AkuBridge connection/],
+    ["tab_moved", "preserved", /left open/],
+    ["window_focused", "preserved", /came into view/],
+    ["reader_left", "closed", /previous request ended/],
+    ["unknown secret", "pending", /may still be open/],
+    ["matched", "failed", /may still be open/],
+  ]) {
+    const { lookup, calls } = fixture();
+    lookup.open("post", current);
+    const promise = lookup.start();
+    calls[0].resolve({ ok: true, result: { ...(reason === "matched" ? found.result : { status: "cancelled" }),
+      diagnostics: { reason, cleanup } } });
+    await promise;
+    const list = new Element("div");
+    list.append({ text: "Local label" });
+    lookup.render(list, current, () => new Element("article"));
+    assert.match(list.text, expected);
+    assert.doesNotMatch(list.text, /secret/);
+    if (reason !== "matched") assert.match(list.text, /Local label.*Retry on LinkedIn/);
+    else assert.match(list.text, /2 profile matches/);
+  }
+});

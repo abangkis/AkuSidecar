@@ -1170,8 +1170,8 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 		}
 		runtimeStatus := s.engine.CollectionRuntime()
 		if a.Type == "linkedin_comment" {
-			if runtimeStatus.NativeReaderOnly || runtimeStatus.Pending || runtimeStatus.State != captureruntime.Ready || runtimeStatus.Effective != "browser" || runtimeStatus.ActiveLeases != 0 || runtimeStatus.CollectionBorrowSource != "" {
-				return commentBusy()
+			if runtimeStatus.NativeReaderOnly || runtimeStatus.Pending || runtimeStatus.State != captureruntime.Ready || runtimeStatus.Effective != "browser" || runtimeStatus.CollectionBorrowSource != "" {
+				return s.commentBusy()
 			}
 			if err := s.prepareLinkedInComment(r.Context(), &a); err != nil {
 				return err
@@ -1328,9 +1328,9 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 				entry.foregroundReady = make(chan struct{})
 			}
 		}
-		if a.Type == "linkedin_comment" && len(t.actions) > 0 {
+		if a.Type == "linkedin_comment" && (t.commentContended(nil) || (t.runtime == nil && runtimeStatus.ActiveLeases != 0)) {
 			t.mu.Unlock()
-			return commentBusy()
+			return s.commentBusy()
 		}
 		if t.closed || len(t.actions) >= splitActionLimit {
 			t.mu.Unlock()
@@ -1382,6 +1382,9 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 			timeout = 12 * time.Second
 		}
 		endWait := func(outcome captureactivity.WaitOutcome) {
+			if a.Type == "linkedin_comment" && s.logger != nil {
+				s.logger.Printf("linkedin_comment phase=wait reason=%s elapsed_ms=%d", outcome, time.Since(entry.queuedAt).Milliseconds())
+			}
 			t.mu.Lock()
 			event := entry.activity.WaitEnded(outcome)
 			t.mu.Unlock()
@@ -1477,9 +1480,13 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 		result := envelope.splitActionResult
 		var navigationEvent, resultEvent captureactivity.Event
 		var reuseEvents []captureactivity.Event
+		var commentResult bool
 		t.mu.Lock()
 		defer func() {
 			t.mu.Unlock()
+			if commentResult {
+				s.logCommentResult(result)
+			}
 			for _, e := range reuseEvents {
 				e.Write()
 			}
@@ -1499,6 +1506,7 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 				}
 				if entry.action.Type == "linkedin_comment" {
 					result = validatedCommentResult(entry.action, result)
+					commentResult = true
 				}
 				if entry.action.Type == "open_source" && result.OK && !entry.sourcePrepared {
 					t.untrackedSourceOutcome = true

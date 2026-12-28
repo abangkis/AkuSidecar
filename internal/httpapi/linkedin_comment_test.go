@@ -1,12 +1,14 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"github.com/abangkis/AkuSidecar/internal/captureruntime"
 	"github.com/abangkis/AkuSidecar/internal/collection"
 	"github.com/abangkis/AkuSidecar/internal/engine"
+	"log"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -93,11 +95,61 @@ func TestLinkedInCommentActiveBoundToClaimAndOwner(t *testing.T) {
 	if get("wrong") == 204 || get(tr.key) != 204 {
 		t.Fatal("invalid capture owner check")
 	}
+	for _, typ := range []string{"ping", "probe_source_sessions"} {
+		probe := &pendingSplitAction{action: splitCaptureAction{Type: typ}}
+		tr.actions = []*pendingSplitAction{probe}
+		if tr.commentContended(nil) {
+			t.Fatal("probe blocked admission")
+		}
+		tr.actions = append(tr.actions, e)
+		if get(tr.key) != 204 {
+			t.Fatal("probe interrupted observation")
+		}
+	}
+	work := &pendingSplitAction{action: splitCaptureAction{Type: "dispatch"}}
+	tr.actions = append(tr.actions, work)
+	if get(tr.key) != 423 || !tr.commentContended(nil) {
+		t.Fatal("collection must win")
+	}
+	work.completed = true
+	if get(tr.key) != 204 || !tr.commentContended(nil) {
+		t.Fatal("completed work blocked owner or another lookup allowed")
+	}
 	e.detached = true
 	if get(tr.key) != 409 {
 		t.Fatal("continued after close")
 	}
 	tr.actions = nil
+}
+
+func TestLinkedInCommentDiagnosticsAreBoundedAndAnonymous(t *testing.T) {
+	var logData bytes.Buffer
+	srv := &Server{logger: log.New(&logData, "", 0)}
+	for _, tt := range []struct {
+		reason, phase, cleanup string
+		elapsed                int
+		valid                  bool
+	}{
+		{"reader_left", "read", "closed", 700, true},
+		{"document_changed", "document", "preserved", 125, true},
+		{"tab_moved", "window", "failed", 10, true},
+		{"matched", "read", "none", 10, false},
+		{"reader_left", testCommentURL, "closed", 1, false},
+		{testCommentProfile, "read", "closed", 1, false},
+		{"reader_left", "read", "secret", 1, false},
+		{"reader_left", "read", "closed", 60001, false},
+	} {
+		logData.Reset()
+		raw, _ := json.Marshal(map[string]any{"status": "cancelled", "postUrl": testCommentURL, "cached": true,
+			"diagnostics": map[string]any{"phase": tt.phase, "reason": tt.reason, "cleanup": tt.cleanup, "elapsedMs": tt.elapsed, "token": "secret"}})
+		got := validatedCommentResult(splitCaptureAction{}, splitActionResult{OK: true, Result: raw})
+		srv.logCommentResult(got)
+		data := string(got.Result) + logData.String()
+		if !got.OK || strings.Contains(data, "linkedin.com") || strings.Contains(data, "secret") || strings.Contains(data, "cached") ||
+			strings.Contains(string(got.Result), "diagnostics") != tt.valid || strings.Contains(logData.String(), "reason="+tt.reason) != tt.valid {
+			t.Fatal(data)
+		}
+	}
 }
 
 func TestLinkedInCommentSettingsDefaultAndChoices(t *testing.T) {
@@ -165,6 +217,16 @@ func TestLinkedInCommentSplitRoundTrip(t *testing.T) {
 	if w := splitRequest(s, token, "", "POST", path, strings.Replace(body, "manual", "on_open", 1)); w.Code != 409 || !strings.Contains(w.Body.String(), "comment_local") {
 		t.Fatalf("manual gate %d %s", w.Code, w.Body)
 	}
+	probeLease, err := owner.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe := &pendingSplitAction{action: splitCaptureAction{Type: "ping", ID: "ping"}, claimed: true, runtimeLease: probeLease}
+	tr := s.splitCapture
+	tr.mu.Lock()
+	tr.actions = append(tr.actions, probe)
+	tr.mu.Unlock()
+	defer func() { tr.mu.Lock(); tr.removeAction(probe); tr.mu.Unlock() }()
 	ch := make(chan *httptest.ResponseRecorder, 1)
 	go func() { ch <- splitRequest(s, token, "", "POST", path, body) }()
 	key := s.splitCapture.key
@@ -182,6 +244,15 @@ func TestLinkedInCommentSplitRoundTrip(t *testing.T) {
 	}
 	if w := splitRequest(s, token, key, "GET", commentActivePath+claim.Action.ID, ""); w.Code != 204 {
 		t.Fatalf("inactive: %s", w.Body)
+	}
+	collectionLease, err := owner.Acquire()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocked := splitRequest(s, token, key, "GET", commentActivePath+claim.Action.ID, "")
+	collectionLease.Release()
+	if blocked.Code != 423 {
+		t.Fatalf("other work not prioritized: %d", blocked.Code)
 	}
 	res := `{"ok":true,"result":{"status":"found","postUrl":"https://www.linkedin.com/feed/update/urn:li:activity:1234567890000000000/","directContext":[{"kind":"feed_comment","actorUrl":"https://www.linkedin.com/in/alice","provenance":"observed_dom","matchBasis":"actor_profile","capturedAt":"2026-01-01T00:00:00Z","target":{"kind":"comment","availability":"captured","text":"Verified comment"}}]}}`
 	if w := splitRequest(s, token, key, "POST", "/api/bridge/split-capture/results/"+claim.Action.ID, res); w.Code != 204 {

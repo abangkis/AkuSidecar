@@ -1,6 +1,6 @@
 // Ephemeral drawer state. Remote evidence never enters the Timeline model.
 const messages = {
-  manual: "Check visible comments in a background LinkedIn tab using your source session.",
+  manual: "Check visible comments in a minimized LinkedIn window using your source session.",
   loading: "Looking for this account’s comments on LinkedIn…",
   busy: "The browser is busy. Try again after collection finishes.",
   verification: "LinkedIn needs sign-in or verification. Check the source before retrying.",
@@ -11,6 +11,24 @@ const messages = {
   cancelled: "Comment lookup stopped.",
   identity: "No verified profile for this activity. Check the original post.",
 };
+
+function commentNotice(status, diagnostics) {
+  const { reason, cleanup } = diagnostics || {};
+  let text = messages[status] || messages.local;
+  if (["window_focused", "window_restored"].includes(reason)) {
+    text = "The LinkedIn window came into view. Continue there or retry here.";
+  } else if (["tab_moved", "tab_changed", "navigation_changed", "document_changed"].includes(reason)) {
+    text = "The tab or post changed. Check the open tab or retry here.";
+  } else if (reason === "tab_closed") {
+    text = "The LinkedIn tab closed. Retry to check again.";
+  } else if (["host_changed", "owner_changed", "host_unreachable"].includes(reason)) {
+    text = "Check the AkuBridge connection before retrying.";
+  } else if (reason === "reader_left") {
+    text = "The previous request ended. Retry to check again.";
+  }
+  if (cleanup === "preserved") text += " The tab was left open.";
+  return text;
+}
 
 export function commentMode(state, current) {
   if (current?.source !== "linkedin") return "";
@@ -61,6 +79,7 @@ export function createCommentLookup({ state, bridgeApi, onChange }) {
     }
     const controller = new AbortController();
     job.controller = controller;
+    job.diagnostics = null;
     job.status = "loading";
     onChange();
     let result;
@@ -77,6 +96,7 @@ export function createCommentLookup({ state, bridgeApi, onChange }) {
     if (active !== job || controller.signal.aborted || !state.timelineContentContextDrawerOpen ||
         state.timelineContentContextActiveID !== job.id) return;
     job.controller = null;
+    job.diagnostics = result?.diagnostics;
     const allowed = commentMode(state, job.current);
     if (!["manual", "on_open"].includes(allowed) || (intent === "on_open" && allowed !== intent)) {
       job.status = "local";
@@ -96,6 +116,12 @@ export function createCommentLookup({ state, bridgeApi, onChange }) {
     message.setAttribute("role", "status");
     message.tabIndex = -1;
     section.append(message);
+    if (["failed", "pending"].includes(active.diagnostics?.cleanup)) {
+      const warning = document.createElement("p");
+      warning.setAttribute("role", "status");
+      warning.textContent = "Check your windows. The temporary LinkedIn tab may still be open.";
+      section.append(warning);
+    }
     const mode = commentMode(state, current);
     if (status === "found" && mode === active.openedMode && ["manual", "on_open"].includes(mode)) {
       message.textContent = (cached ? "Recently checked" : "Found on LinkedIn") + " · " + rows.length +
@@ -104,7 +130,7 @@ export function createCommentLookup({ state, bridgeApi, onChange }) {
         ...current.directContext.filter(v => v.target?.kind !== "comment").map(v => renderRelation(v, "linkedin")));
       return;
     }
-    message.textContent = messages[status] || messages.local;
+    message.textContent = commentNotice(status, active.diagnostics);
     if (!["local", "identity", "verification", "found"].includes(status)) {
       const button = document.createElement("button");
       button.type = "button";

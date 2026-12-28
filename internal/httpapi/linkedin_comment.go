@@ -13,8 +13,27 @@ import (
 
 const commentActivePath = "/api/bridge/split-capture/comment-active/"
 
-func commentBusy() error {
+func (s *Server) commentBusy() error {
+	if s.logger != nil {
+		s.logger.Print("linkedin_comment status=busy phase=admission reason=other_work cleanup=none")
+	}
 	return apiError{Status: 409, Code: "comment_busy", Message: "Wait for the Browser capture owner to be idle."}
+}
+
+// Caller holds t.mu. Heartbeats and passive readiness probes never need the
+// comment window. All other unfinished work takes priority over observation.
+func (t *splitCaptureTransport) commentContended(self *pendingSplitAction) bool {
+	var accounted int
+	for _, e := range t.actions {
+		if e != self && !e.completed && !passiveCollectorProbe(e.action.Type) {
+			return true
+		}
+		if e.runtimeLease != nil {
+			accounted++
+		}
+	}
+	// Collection also borrows the runtime outside the split action queue.
+	return t.runtime != nil && t.runtime.Snapshot().ActiveLeases > accounted
 }
 
 // Stop observation if the reader left or a collection action needs the host.
@@ -24,14 +43,19 @@ func (t *splitCaptureTransport) commentActive(w http.ResponseWriter, r *http.Req
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if !t.closed && len(t.actions) == 1 && t.key == r.Header.Get("X-Aku-Capture-Instance") {
-		e := t.actions[0]
+	if t.closed || t.key != r.Header.Get("X-Aku-Capture-Instance") {
+		return notFound("Comment request")
+	}
+	for _, e := range t.actions {
 		if e.action.ID == id && e.action.Type == "linkedin_comment" && e.claimed && !e.completed && !e.detached {
+			if t.commentContended(e) {
+				return apiError{Status: http.StatusLocked, Code: "comment_busy", Message: "Capture work takes priority."}
+			}
 			w.WriteHeader(http.StatusNoContent)
 			return nil
 		}
 	}
-	return commentBusy()
+	return apiError{Status: http.StatusConflict, Code: "comment_detached", Message: "The reader stopped waiting."}
 }
 
 var commentPostURL = regexp.MustCompile(`(?i)^https://www\.linkedin\.com/(?:feed/update/urn:li:(activity|share|ugcpost):(\d{5,30})|posts/[a-z0-9_.%-]+[-_](activity|share|ugcpost)-(\d{5,30})(?:-[a-z0-9_-]+)?)/?(?:[?#].*)?$`)
@@ -109,7 +133,7 @@ func (s *Server) prepareLinkedInComment(ctx context.Context, a *splitCaptureActi
 		return denied
 	}
 	if active, err := s.store.HasActiveSession(ctx); err != nil || active {
-		return commentBusy()
+		return s.commentBusy()
 	}
 	item, err := s.store.LinkedInCommentEvidence(ctx, a.TimelineID)
 	if err != nil {
@@ -122,7 +146,53 @@ func (s *Server) prepareLinkedInComment(ctx context.Context, a *splitCaptureActi
 	return nil
 }
 
+// Never forward free-form Bridge messages or tab, post and actor identifiers
+// into operational diagnostics. A previous Bridge may omit this field.
+type commentDiagnostics struct {
+	Phase     string `json:"phase"`
+	Reason    string `json:"reason"`
+	Cleanup   string `json:"cleanup"`
+	ElapsedMs int    `json:"elapsedMs"`
+}
+
+func (d *commentDiagnostics) valid(status string) bool {
+	if d == nil || d.ElapsedMs < 0 || d.ElapsedMs > 60000 ||
+		!slices.Contains([]string{"access", "host", "window", "navigation", "document", "read", "cache"}, d.Phase) ||
+		!slices.Contains([]string{"none", "closed", "gone", "preserved", "failed", "pending"}, d.Cleanup) {
+		return false
+	}
+	switch status {
+	case "found":
+		return d.Reason == "matched" || d.Reason == "cached"
+	case "cancelled":
+		return slices.Contains([]string{"reader_left", "host_changed", "owner_changed", "window_focused", "window_restored", "tab_moved", "tab_changed", "tab_closed", "navigation_changed", "document_changed"}, d.Reason)
+	case "busy":
+		return d.Reason == "other_work"
+	case "local":
+		return d.Reason == "access_denied"
+	case "unavailable":
+		return slices.Contains([]string{"host_unreachable", "window_unavailable", "read_failed"}, d.Reason)
+	case "verification", "not_found", "timeout":
+		return d.Reason == status
+	}
+	return false
+}
+
+func (s *Server) logCommentResult(result splitActionResult) {
+	if s.logger == nil {
+		return
+	}
+	var out commentResponse
+	if result.OK && json.Unmarshal(result.Result, &out) == nil && out.Diagnostics.valid(out.Status) {
+		d := out.Diagnostics
+		s.logger.Printf("linkedin_comment status=%s phase=%s reason=%s elapsed_ms=%d cleanup=%s", out.Status, d.Phase, d.Reason, d.ElapsedMs, d.Cleanup)
+	} else {
+		s.logger.Printf("linkedin_comment diagnostics=unavailable verified=%t", result.OK)
+	}
+}
+
 type commentResponse struct {
+	Diagnostics   *commentDiagnostics    `json:"diagnostics,omitempty"`
 	PostURL       string                 `json:"postUrl,omitempty"`
 	Status        string                 `json:"status"`
 	DirectContext []domain.DirectContext `json:"directContext,omitempty"`
@@ -146,9 +216,12 @@ func validatedCommentResult(a splitCaptureAction, r splitActionResult) splitActi
 			}
 		}
 	case "busy", "local", "verification", "unavailable", "not_found", "timeout", "cancelled":
-		out = commentResponse{Status: out.Status}
+		out = commentResponse{Status: out.Status, Diagnostics: out.Diagnostics}
 	default:
 		return invalid
+	}
+	if !out.Diagnostics.valid(out.Status) {
+		out.Diagnostics = nil
 	}
 	out.PostURL = ""
 	raw, _ := json.Marshal(out)
