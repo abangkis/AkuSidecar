@@ -1,6 +1,6 @@
 import { setAttributeValue } from "./ui-frame.js";
 import {
-  contentContextKnownTypes, contentContextKnownTypesDescription,
+  contentContextCue,
   contentContextRelationLabel, contentContextObjectCaptureLabel, contentContextObjectCaptureReason,
 } from "./timeline-content-context-state.js";
 
@@ -23,9 +23,10 @@ export function buildTimelineContentContextTab(entry, onToggle, documentRef = do
   tab.className = "timeline-content-context-tab";
   tab.dataset.timelineContentContextId = entry.id;
   tab.setAttribute("aria-controls", "timeline-content-context-drawer");
-  const types = contentContextKnownTypes({ source: entry.source || entry.item?.source, directContext: entry.evidence?.directContext });
-  const cue = contentContextKnownTypesDescription(types);
+  const evidence = contentContextCue(entry.source || entry.item?.source, entry.evidence?.directContext);
+  const cue = evidence?.label;
   if (cue) {
+    tab.dataset.contextAvailability = evidence.level;
     tab.classList.add("has-direct-context-cue");
     tab.dataset.contextCueDescription = cue;
     const icon = documentRef.createElementNS(SVG_NS, "svg");
@@ -34,12 +35,16 @@ export function buildTimelineContentContextTab(entry, onToggle, documentRef = do
     icon.setAttribute("aria-hidden", "true");
     icon.setAttribute("focusable", "false");
     const path = documentRef.createElementNS(SVG_NS, "path");
-    path.setAttribute("d", "M5 3v4a5 5 0 0 0 5 5h5m-3-3 3 3-3 3");
+    const outline = evidence.reply ? "M8 4 2 10l6 6v-4c4 0 7 0 10 4C18 10 14 8 8 8Z" :
+      "M3 3h14v11H9l-5 4v-4H3Z";
+    path.setAttribute("d", outline);
+    if (evidence.level === "reference") path.setAttribute("stroke-dasharray", "3 3");
     icon.append(path);
-    for (const [cx, cy] of [[5, 3], [5, 7], [15, 12]]) {
-      const node = documentRef.createElementNS(SVG_NS, "circle");
-      node.setAttribute("cx", String(cx)); node.setAttribute("cy", String(cy)); node.setAttribute("r", "1.6");
-      icon.append(node);
+    if (evidence.level !== "reference") {
+      const mark = documentRef.createElementNS(SVG_NS, "path");
+      mark.setAttribute("d", evidence.reply ? (evidence.level === "full" ? "M12 4h6" : "M12 4h2") :
+        (evidence.level === "full" ? "M6 7h8M6 10h6" : "M6 7h4"));
+      icon.append(mark);
     }
     tab.append(icon);
   }
@@ -53,12 +58,13 @@ export function buildTimelineContentContextTab(entry, onToggle, documentRef = do
   return { anchor, tab };
 }
 
-export function renderTimelineDirectContext(relation, source, { documentRef = document, safeSourceUrl = () => "", configureNativePostLink = () => {}, formatDate = () => "" } = {}) {
+export function renderTimelineDirectContext(relation, source, { documentRef = document, safeSourceUrl = () => "", configureNativePostLink = () => {}, formatDate = () => "", lookup = false } = {}) {
   const article = documentRef.createElement("article");
   article.className = "timeline-content-context-match timeline-direct-context";
   const title = documentRef.createElement("strong");
   title.className = "timeline-direct-context-relation";
-  title.textContent = contentContextRelationLabel(source, relation);
+  title.textContent = source === "linkedin" && relation?.target?.kind === "comment" && relation.target.availability === "reference_only"
+    ? "Platform activity only" : contentContextRelationLabel(source, relation);
   article.append(title);
   if (relation?.observedText) {
     const observed = documentRef.createElement("p"); observed.textContent = "Platform label: " + relation.observedText; article.append(observed);
@@ -92,7 +98,7 @@ export function renderTimelineDirectContext(relation, source, { documentRef = do
     const url = safeSourceUrl(object.permalink, source);
     if (url) { const link = documentRef.createElement("a"); link.className = "source-link"; link.href = url; configureNativePostLink(link, url, source); link.textContent = "Open source"; box.append(link); }
     const meta = documentRef.createElement("small");
-    meta.textContent = [object.evidenceOrigin === "local_timeline" ? "Retained Timeline" : object.evidenceOrigin === "local_memory" ? "Local full copy" : "Source capture", object.capturedAt ? "captured " + formatDate(object.capturedAt) : null].filter(Boolean).join(" · ");
+    meta.textContent = [object.evidenceOrigin === "local_timeline" ? "Retained Timeline" : object.evidenceOrigin === "local_memory" ? "Local full copy" : lookup ? "LinkedIn lookup" : relation?.provenance === "legacy_capture" ? "Earlier capture" : "Source capture", object.id || null, object.capturedAt ? "captured " + formatDate(object.capturedAt) : null].filter(Boolean).join(" · ");
     if (meta.textContent) box.append(meta); article.append(box);
   };
   appendObject(relation?.parent, "Parent comment");

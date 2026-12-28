@@ -82,6 +82,7 @@ type Settings struct {
 	StreamWidth                 string                     `json:"streamWidth"`
 	SingleImageFit              string                     `json:"singleImageFit"`
 	PostFreshnessStyle          string                     `json:"postFreshnessStyle"`
+	LinkedInCommentMode         string                     `json:"linkedInCommentMode"`
 	ContentContextUpScrollMode  ContentContextUpScrollMode `json:"contentContextUpScrollMode"`
 	TimelineBatchGapPX          int                        `json:"timelineBatchGapPx"`
 	TimelineBoundaryCueMode     string                     `json:"timelineBoundaryCueMode"`
@@ -177,6 +178,7 @@ func DefaultSettings(profile, visibility, preferenceMode string, openMissing boo
 		StreamWidth:                 "social",
 		SingleImageFit:              "cover",
 		PostFreshnessStyle:          "header_shade",
+		LinkedInCommentMode:         "manual",
 		ContentContextUpScrollMode:  DefaultContentContextUpScrollMode,
 		TimelineBatchGapPX:          DefaultTimelineBatchGapPX,
 		TimelineBoundaryCueMode:     DefaultTimelineBoundaryCueMode,
@@ -262,6 +264,9 @@ func (s *Settings) Normalize() {
 		case "card_tint":
 			s.PostFreshnessStyle = "border_shade"
 		}
+	}
+	if s.LinkedInCommentMode == "" {
+		s.LinkedInCommentMode = "manual"
 	}
 	if s.ContentContextUpScrollMode == "" {
 		s.ContentContextUpScrollMode = DefaultContentContextUpScrollMode
@@ -364,6 +369,9 @@ func (s Settings) Validate() error {
 	}
 	if s.PostFreshnessStyle != "header_shade" && s.PostFreshnessStyle != "border_shade" && s.PostFreshnessStyle != "off" {
 		return fmt.Errorf("unsupported post freshness style %q", s.PostFreshnessStyle)
+	}
+	if s.LinkedInCommentMode != "manual" && s.LinkedInCommentMode != "on_open" && s.LinkedInCommentMode != "local" {
+		return fmt.Errorf("unsupported LinkedIn comment mode")
 	}
 	if !s.ContentContextUpScrollMode.Valid() {
 		return fmt.Errorf("unsupported content context upward scroll mode %q", s.ContentContextUpScrollMode)

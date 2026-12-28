@@ -1,8 +1,9 @@
+import { createCommentLookup } from "./linkedin-comment-context.js";
 import { CONTENT_CONTEXT_MAX_LIMIT, CONTENT_CONTEXT_TAB_DEFAULT_WIDTH, CONTENT_CONTEXT_UP_SCROLL_MODE_DEFAULT, beginTimelineContentContextLookup, buildContentContextFeedbackUndoPath, buildTimelineContentContextFeedbackPath, buildTimelineContentContextPath, contentContextCanExpand, contentContextDrawerHeightLimits, contentContextDrawerMode, contentContextPostPassedReadingExitLine, contentContextRailPlacement, contentContextShouldCloseOnScroll, contentContextTabFits, selectContentContextViewportID, settleTimelineContentContextLookup } from "./timeline-content-context-state.js";
 import { buildTimelineContentContextTab, renderTimelineDirectContext, syncTimelineContentContextTab } from "./timeline-content-context-ui.js";
 
 export function createTimelineContext({
-  $, api, configureNativePostLink, formatDate, safeSourceUrl, scheduleBackToTop, showError, sourceLabel, state, syncBackToTopNow, getTimelineContentContextAnchorResizeObserver
+  $, api, bridgeApi, configureNativePostLink, formatDate, safeSourceUrl, scheduleBackToTop, showError, sourceLabel, state, syncBackToTopNow, getTimelineContentContextAnchorResizeObserver
 }) {
   function timelineContentContextAnchor(id) {
     const trigger = timelineContentContextTrigger(id);
@@ -198,9 +199,31 @@ export function createTimelineContext({
     return article;
   }
 
-  function renderDirectContext(relation, source) {
+  const comments = createCommentLookup({ state, bridgeApi, onChange() {
+    const current = state.timelineContentContext.get(state.timelineContentContextActiveID);
+    const list = $("#timeline-content-context-body .direct-evidence");
+    if (!list || !current?.directContext || !state.timelineContentContextDrawerOpen) return;
+    const focused = list.querySelector(".linkedin-comment-lookup")?.contains(document.activeElement);
+    renderConversation(list, current);
+    if (focused) list.querySelector(".linkedin-comment-lookup button, .linkedin-comment-lookup a, .linkedin-comment-lookup [role=status]")?.focus({ preventScroll: true });
+    scheduleTimelineContentContextPosition();
+  } });
+
+  function renderConversation(list, current) {
+    list.replaceChildren(...current.directContext.slice(0, 8).map(v => renderDirectContext(v, current.source)));
+    const url = current.source === "linkedin" && safeSourceUrl(current.postUrl, current.source);
+    let link;
+    if (url) {
+      link = document.createElement("a");
+      link.textContent = "Open native post";
+      configureNativePostLink(link, url, current.source);
+    }
+    comments.render(list, current, renderDirectContext, link);
+  }
+
+  function renderDirectContext(relation, source, lookup = false) {
     return renderTimelineDirectContext(relation, source, {
-      documentRef: document, safeSourceUrl, configureNativePostLink, formatDate,
+      documentRef: document, safeSourceUrl, configureNativePostLink, formatDate, lookup,
     });
   }
 
@@ -229,8 +252,11 @@ export function createTimelineContext({
     if (directContext.length) {
       const heading = document.createElement("strong"); heading.textContent = "Conversation and interaction context";
       const list = document.createElement("div"); list.className = "timeline-content-context-list";
-      list.append(...directContext.map((relation) => renderDirectContext(relation, current.source)));
-      body.append(heading, list);
+      list.classList.add("direct-evidence");
+      const origin = document.createElement("small");
+      origin.textContent = [sourceLabel(current.source), current.postId || current.postUrl].filter(Boolean).join(" · ");
+      renderConversation(list, current);
+      body.append(heading, origin, list);
     }
     if (topicInsights.length) {
       const topicHeading = document.createElement("strong");
@@ -276,6 +302,7 @@ export function createTimelineContext({
   }
 
   function closeTimelineContentContextDrawer({ clearActive = true, focusTrigger = true } = {}) {
+    comments.close();
     const drawer = $("#timeline-content-context-drawer");
     const activeID = state.timelineContentContextActiveID;
     const activeContext = state.timelineContentContext.get(activeID);
@@ -322,6 +349,7 @@ export function createTimelineContext({
 
   function openTimelineContentContext(entry, { focus = true } = {}) {
     if (!entry?.id || state.currentView !== "timeline") return;
+    comments.close();
     const previousID = state.timelineContentContextActiveID;
     if (previousID !== entry.id) state.timelineContentContextExpanded = false;
     if (previousID && previousID !== entry.id && state.timelineContentContext.get(previousID)?.feedbackDirty) {
@@ -337,9 +365,12 @@ export function createTimelineContext({
         topicInsights: Array.isArray(payload?.topicInsights) ? payload.topicInsights : [],
         directContext: Array.isArray(payload?.directContext) ? payload.directContext : [],
         source: entry.source || entry.item?.source,
+        postId: entry.evidence?.platformId,
+        postUrl: entry.evidence?.permalink || entry.item?.sourceUrl,
         feedbackDirty: false,
       })) return;
-      if (state.timelineContentContextActiveID === entry.id) {
+      if (state.timelineContentContextActiveID === entry.id && state.timelineContentContextDrawerOpen) {
+        comments.open(entry.id, state.timelineContentContext.get(entry.id));
         renderTimelineContentContextDrawer();
         scheduleTimelineContentContextPosition();
       }

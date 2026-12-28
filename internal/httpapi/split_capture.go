@@ -75,6 +75,9 @@ func (s *Server) auditSplitAction(ctx context.Context, action splitCaptureAction
 var splitUIBridge []byte
 
 type splitCaptureAction struct {
+	TimelineID       string   `json:"timelineId,omitempty"`
+	ActorURL         string   `json:"actorUrl,omitempty"`
+	LookupIntent     string   `json:"lookupIntent,omitempty"`
 	ID               string   `json:"id"`
 	Type             string   `json:"type"`
 	Source           string   `json:"source,omitempty"`
@@ -767,6 +770,10 @@ func linkedInDetailProbe(kind string) bool {
 
 func validateSplitAction(a splitCaptureAction) error {
 	switch a.Type {
+	case "linkedin_comment":
+		if a.Source != "linkedin" || !splitID(a.TimelineID) || a.URL != "" || a.ActorURL != "" || (a.LookupIntent != "manual" && a.LookupIntent != "on_open") {
+			return errors.New("invalid comment request")
+		}
 	case "ping", "probe_source_sessions", "revoke_source_access", "configure_background":
 	case "capture_journal":
 		switch a.JournalOperation {
@@ -858,6 +865,9 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 		return notFound("Windows capture split")
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	if strings.HasPrefix(p, commentActivePath) && r.Method == http.MethodGet {
+		return t.commentActive(w, r, strings.TrimPrefix(p, commentActivePath))
+	}
 	if p == "/api/bridge/split-capture/startup-sample" && r.Method == http.MethodPost {
 		return s.captureStartupSample(w, r)
 	}
@@ -1159,6 +1169,14 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 			}
 		}
 		runtimeStatus := s.engine.CollectionRuntime()
+		if a.Type == "linkedin_comment" {
+			if runtimeStatus.NativeReaderOnly || runtimeStatus.Pending || runtimeStatus.State != captureruntime.Ready || runtimeStatus.Effective != "browser" || runtimeStatus.ActiveLeases != 0 || runtimeStatus.CollectionBorrowSource != "" {
+				return commentBusy()
+			}
+			if err := s.prepareLinkedInComment(r.Context(), &a); err != nil {
+				return err
+			}
+		}
 		if linkedInDetailProbe(a.Type) {
 			if s.config.Deployment.Mode != "development" || runtimeStatus.NativeReaderOnly || runtimeStatus.Pending ||
 				runtimeStatus.State != captureruntime.Ready || runtimeStatus.Effective != "browser" ||
@@ -1310,6 +1328,10 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 				entry.foregroundReady = make(chan struct{})
 			}
 		}
+		if a.Type == "linkedin_comment" && len(t.actions) > 0 {
+			t.mu.Unlock()
+			return commentBusy()
+		}
 		if t.closed || len(t.actions) >= splitActionLimit {
 			t.mu.Unlock()
 			return apiError{Status: 503, Code: "capture_unavailable", Message: "Capture transport is unavailable or busy."}
@@ -1355,6 +1377,9 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 		}
 		if entry.brokerReady != nil {
 			timeout = readerbroker.PreparationLifetime
+		}
+		if a.Type == "linkedin_comment" && timeout > 12*time.Second {
+			timeout = 12 * time.Second
 		}
 		endWait := func(outcome captureactivity.WaitOutcome) {
 			t.mu.Lock()
@@ -1471,6 +1496,9 @@ func (s *Server) routeSplitCapture(w http.ResponseWriter, r *http.Request, p str
 				}
 				if entry.completed {
 					return apiError{Status: 409, Code: "capture_result_duplicate", Message: "Capture result was already received."}
+				}
+				if entry.action.Type == "linkedin_comment" {
+					result = validatedCommentResult(entry.action, result)
 				}
 				if entry.action.Type == "open_source" && result.OK && !entry.sourcePrepared {
 					t.untrackedSourceOutcome = true

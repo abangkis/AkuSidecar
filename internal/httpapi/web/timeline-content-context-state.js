@@ -31,13 +31,31 @@ function isKnownContentContextRelation(source, relation) {
   if (!relation || typeof relation !== "object" || Array.isArray(relation)) return false;
   if (!CONTENT_CONTEXT_RELATION_PROVENANCE.has(relation.provenance)) return false;
   if (relation.kind === "replies_to") {
-    return isContentContextObject(relation.target, "post") && !relation.parent;
+    return ["linkedin", "instagram", "x", "facebook"].includes(source) && isContentContextObject(relation.target, "post") && !relation.parent;
   }
   if (source !== "linkedin" || !["feed_comment", "feed_reply"].includes(relation.kind)) return false;
   if (!isContentContextObject(relation.target, "comment")) return false;
   return relation.kind === "feed_reply"
     ? (!relation.parent || isContentContextObject(relation.parent, "comment"))
     : !relation.parent;
+}
+
+// Use only embedded evidence. Engagement counts and inline quotes are independent.
+export function contentContextCue(source, relations) {
+  const rows = (Array.isArray(relations) ? relations : []).filter(v => isKnownContentContextRelation(source, v));
+  if (!rows.length) return null;
+  const describe = v => {
+    const reply = v.kind !== "feed_comment";
+    const type = reply ? (v.kind === "feed_reply" ? "Reply to comment" : "Reply to post") : "Comment";
+    const full = v.target.availability === "captured";
+    const level = v.target.availability === "reference_only" ? "reference" : full ? "full" : "partial";
+    const detail = level === "reference" ? (v.target.kind === "post" ? "post reference only" : "activity label only") :
+      !v.target.text?.trim() ? "media only" : full ? "text captured" : "partial text";
+    return { level, reply, label: type + " · " + detail };
+  };
+  const cues = rows.map(describe);
+  const best = ["full", "partial", "reference"].map(key => cues.find(c => c.level === key)).find(Boolean);
+  return { ...best, label: [...new Set(cues.map(c => c.label))].join(". ") };
 }
 
 export function contentContextKnownTypes({ source = "", directContext = [] } = {}) {

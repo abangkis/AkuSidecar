@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  contentContextKnownTypes,
+  contentContextCue, contentContextKnownTypes,
   contentContextKnownTypesDescription,
   contentContextRelationLabel,
   contentContextObjectCaptureLabel,
@@ -23,7 +23,7 @@ test("known conversation cues exclude X quotes and require a valid source-compat
   assert.deepEqual(types, ["Reply to post"]);
   assert.equal(contentContextKnownTypesDescription(types), "Known conversation: reply to post.");
   assert.deepEqual(contentContextKnownTypes({ source: "x", directContext: [], quotedPost: { text: "Visible inline quote" } }), []);
-  assert.deepEqual(contentContextKnownTypes({ source: "facebook", directContext: [
+  assert.deepEqual(contentContextKnownTypes({ source: "unknown", directContext: [
     { kind: "replies_to", provenance: "observed_response", target: xPost },
   ] }), []);
 });
@@ -56,4 +56,14 @@ test("capture labels distinguish missing body, partial body, and media-only evid
   assert.equal(contentContextObjectCaptureLabel({ availability: "partial", text: "Part" }), "Partial capture");
   assert.equal(contentContextObjectCaptureLabel({ availability: "captured", hasMedia: true }), "Captured evidence");
   assert.equal(contentContextObjectCaptureLabel({ availability: "captured", text: "Body" }), "Captured evidence");
+});
+test("cues are local, source-bound and distinguish labels, partial text and replies", () => {
+  const row = { kind: "feed_comment", provenance: "observed_dom", target: liComment };
+  assert.equal(contentContextCue("linkedin", [row]).level, "reference");
+  assert.equal(contentContextCue("linkedin", [{ ...row, target: liCapture }]).level, "partial");
+  assert.equal(contentContextCue("linkedin", [{ ...row, target: { ...liCapture, availability: "captured" } }]).level, "full");
+  assert.equal(contentContextCue("x", [{ ...row, kind: "quotes", target: xPost }]), null);
+  for (const source of ["x", "facebook", "instagram", "linkedin"]) {
+    assert.equal(contentContextCue(source, [{...row, kind: "replies_to", target: xPost}]).reply, true);
+  }
 });

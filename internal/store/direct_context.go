@@ -26,6 +26,17 @@ func directPostIdentity(source domain.Source, raw string) string {
 	return domain.NormalizeNativeIdentity(source, canonical)
 }
 
+// LinkedInCommentEvidence binds a lookup to the same retained evidence the
+// drawer sees, including a comment acquired after the original feed snapshot.
+func (s *Store) LinkedInCommentEvidence(ctx context.Context, id string) (domain.TimelineItem, error) {
+	item, err := s.OrganicTimelineItem(ctx, id)
+	if err != nil || item.Source != domain.SourceLinkedIn || item.Evidence == nil {
+		return domain.TimelineItem{}, sql.ErrNoRows
+	}
+	item.Evidence.DirectContext, err = s.retainedDirectContext(ctx, item)
+	return item, err
+}
+
 // A local projection only: no new provider/Bridge work, persistence, or memory
 // enrollment. Relationships do not depend on lexical topic eligibility.
 func (s *Store) directContext(ctx context.Context, item domain.TimelineItem) ([]domain.DirectContext, error) {

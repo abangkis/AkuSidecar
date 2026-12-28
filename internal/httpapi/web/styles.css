@@ -1856,3 +1856,10 @@ body:is([data-stream-width="compact"],[data-stream-width="social"]) #timeline-pa
   & #discover-results > section > button:disabled { opacity:.6; }
 }
 #timeline-panel .reading-post .result-actions .investigate-post[aria-expanded="true"] { color:#101710; background:var(--accent); padding-inline:10px; }
+
+.timeline-content-context-tab[data-context-availability="reference"] .timeline-content-context-cue-icon { color: var(--muted); }
+.timeline-content-context-tab[data-context-availability="partial"] .timeline-content-context-cue-icon { color: #efc77b; }
+#timeline-content-context-body small { overflow-wrap: anywhere; }
+.linkedin-comment-lookup { padding: 12px; border-radius: 10px; background: rgba(178,230,125,.05); }
+.linkedin-comment-lookup p { margin: 0; font-size: .9rem; }
+.linkedin-comment-lookup :is(a, button) { display: inline-flex; align-items: center; margin: 8px 12px 0 0; min-height: 36px; font-size: .85rem; }

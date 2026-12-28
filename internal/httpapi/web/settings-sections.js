@@ -2,7 +2,7 @@
 // capture limits with their inputs so a partial save cannot mix two profiles.
 export const sectionFields = {
   reading: ["defaultPresentation", "streamWidth", "singleImageFit", "postFreshnessStyle",
-    "contentContextUpScrollMode", "timelineBatchGapPx", "timelineBoundaryCueMode", "timelineBoundaryReturnMs"],
+    "contentContextUpScrollMode", "linkedInCommentMode", "timelineBatchGapPx", "timelineBoundaryCueMode", "timelineBoundaryReturnMs"],
   recommendations: ["preferenceEligibilityMode", "calibrationEnabled", "calibrationBatchSize",
     "showLearningPanel", "resurfaceMode", "resurfaceCooldownDays"],
   sources: ["loadProfile", "captureVisibility", "collectionMode", "sourceWaitMode", "openMissingSource",

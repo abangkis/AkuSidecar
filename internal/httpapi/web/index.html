@@ -204,6 +204,14 @@
           <fieldset class="settings-group">
             <legend>Reading and navigation</legend>
             <div class="settings-card">
+              <label class="settings-row" for="linkedin-comment-mode">
+                <span class="settings-copy"><strong>LinkedIn comments in Context</strong><small>Use captured comments first. Looking up a missing comment visits the post in your signed-in LinkedIn session and may register a view. No AI is used.</small></span>
+                <select id="linkedin-comment-mode" name="linkedInCommentMode">
+                  <option value="manual">Only when I click Find comment</option>
+                  <option value="on_open">When I open Context</option>
+                  <option value="local">Local evidence only</option>
+                </select>
+              </label>
               <label class="settings-row" for="content-context-up-scroll-mode">
                 <span class="settings-copy"><strong>Related context on upward scroll</strong><small>Close the active context when its post leaves below the viewport, or preserve the open state so it returns with the post.</small></span>
                 <select id="content-context-up-scroll-mode" name="contentContextUpScrollMode">
@@ -1168,10 +1176,10 @@
 
     <aside id="timeline-content-context-drawer" class="timeline-content-context-drawer hidden" aria-labelledby="timeline-content-context-title" aria-describedby="timeline-content-context-detail" aria-hidden="true">
       <header>
-        <div><p class="step-label">LOCAL CONTEXT</p><h2 id="timeline-content-context-title">Related context</h2></div>
+        <div><p class="step-label">POST CONTEXT</p><h2 id="timeline-content-context-title">Related context</h2></div>
         <button id="timeline-content-context-close" class="text-button" type="button" aria-label="Close related context">Close</button>
       </header>
-      <p id="timeline-content-context-detail" class="review-guidance">Read-only matches from local Personal Memory for this Timeline item.</p>
+      <p id="timeline-content-context-detail" class="review-guidance">Local evidence first. LinkedIn lookup follows your Reading settings.</p>
       <div id="timeline-content-context-body" class="timeline-content-context-body" role="status" aria-live="polite"></div>
       <footer id="timeline-content-context-expand-actions" class="timeline-content-context-expand-actions hidden">
         <button id="timeline-content-context-expand" class="secondary-button" type="button" aria-expanded="false">Expand context</button>

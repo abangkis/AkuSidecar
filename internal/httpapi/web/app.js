@@ -643,6 +643,7 @@ const {
 } = createTimelineContext({
   $: (...args) => $(...args),
   api,
+  bridgeApi,
   configureNativePostLink: (...args) => configureNativePostLink(...args),
   formatDate,
   safeSourceUrl,
@@ -2246,6 +2247,8 @@ async function bridgeApi(path, options = {}) {
       "X-Aku-Bridge-Contract": state.bootstrap.bridgeContractVersion,
     },
   };
+  if (options.instanceEpoch) init.headers["X-Aku-Split-Epoch"] = options.instanceEpoch;
+  if (options.signal) init.signal = options.signal;
   if (options.body !== undefined) {
     init.headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(options.body);

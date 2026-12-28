@@ -9,7 +9,7 @@ import { sourceAccessReadinessState } from "./onboarding-source-readiness.js";
 
 const readingFields = new Set([
   "streamWidth", "singleImageFit", "postFreshnessStyle", "timelineBatchGapPx",
-  "timelineBoundaryReturnMs", "timelineBoundaryCueMode", "contentContextUpScrollMode",
+  "timelineBoundaryReturnMs", "timelineBoundaryCueMode", "contentContextUpScrollMode", "linkedInCommentMode",
 ]);
 const timelineFields = [
   "timelineCapacity", "defaultPresentation", "semanticEventMode", "aiDetectionEnabled",
@@ -39,6 +39,7 @@ export function createSettingsFeature({
       $("#stream-width").value = settings.streamWidth || "social";
       $("#single-image-fit").value = settings.singleImageFit || "cover";
       $("#post-freshness-style").value = settings.postFreshnessStyle || "header_shade";
+      $("#linkedin-comment-mode").value = settings.linkedInCommentMode || "manual";
       $("#content-context-up-scroll-mode").value = settings.contentContextUpScrollMode || "close_offscreen";
       $("#timeline-batch-gap").value = settings.timelineBatchGapPx || DEFAULT_TIMELINE_BATCH_GAP_PX;
       $("#timeline-boundary-follow").checked = settings.timelineBoundaryCueMode !== "static";
@@ -300,6 +301,7 @@ export function createSettingsFeature({
       streamWidth: $("#stream-width").value,
       singleImageFit: $("#single-image-fit").value,
       postFreshnessStyle: $("#post-freshness-style").value,
+      linkedInCommentMode: $("#linkedin-comment-mode").value || "manual",
       contentContextUpScrollMode: $("#content-context-up-scroll-mode").value || "close_offscreen",
       timelineBatchGapPx: Number.parseInt($("#timeline-batch-gap").value, 10),
       timelineBoundaryCueMode: $("#timeline-boundary-follow").checked ? "follow" : "static",
