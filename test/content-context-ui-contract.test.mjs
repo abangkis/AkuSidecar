@@ -110,7 +110,10 @@ test("Timeline Content Context is explicit, lazy, bounded, and accessible", () =
   assert.doesNotMatch(app, /function handleTimelineContentContextScroll\(\)[\s\S]*?revealTimelineContentContextDrawer\(/);
   assert.doesNotMatch(app, /api\([^)]*content-context[^)]*,\s*\{\s*method:\s*["']POST/i);
   assert.match(app, /body:\s*\{ memoryItemId: memoryItemID, verdict \}/);
-  assert.match(app, /activeContext\?\.feedbackDirty/);
+  // Closing always drops the revocable projection, including clean results.
+  assert.match(app, /state.timelineContentContext.delete\(activeID\)/);
+  assert.match(app, /localRequest\?\.abort\(\)/);
+  assert.match(app, /dismissed.map/);
   assert.match(app, /Collapse context/);
   assert.match(app, /hasOverflow/);
   assert.match(app, /timelineContentContextAnchorResizeObserver = new ResizeObserver/);

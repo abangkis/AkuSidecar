@@ -641,6 +641,8 @@ const {
 const {
   timelineContentContextAnchor, timelineContentContextTrigger, measureTimelineContentContextTabs, syncTimelineContentContextTabs, timelineContentContextFeedbackKey, submitTimelineContentContextFeedback, renderTimelineContentContextMatch, renderTimelineContentContextTopicInsight, renderDirectContext, renderTimelineContentContextDrawer, contentContextDrawerMotionDuration, revealTimelineContentContextDrawer, closeTimelineContentContextDrawer, timelineContentContextFocusIsInsideDrawer, openTimelineContentContext, toggleTimelineContentContext, observeTimelineContentContextAnchor, syncTimelineContentContextExpandAction, syncTimelineContentContextPosition, scheduleTimelineContentContextPosition, handleTimelineContentContextScroll, buildTimelineContentContextAnchor
 } = createTimelineContext({
+  openTopic: id => showInvestigatedTopic(id),
+  openDiscovery: (entry, trigger) => discovery.open(entry, trigger),
   $: (...args) => $(...args),
   api,
   bridgeApi,
@@ -2213,7 +2215,7 @@ async function api(path, options = {}) {
   const response = await fetchFromSidecar(path, init);
   enforceCurrentSidecarEpoch(response);
   if (response.ok && init.method !== "GET" && !path.startsWith("/api/living-topics/discover") &&
-      /\/(?:event-corrections?|living-topics|library|recapture|full-reset|reset-learning|settings)(?:[/?]|$)/.test(path)) {
+      /\/(?:event-corrections?|living-topics|library|read-later|keep-full-copy|recapture|full-reset|reset-learning|settings)(?:[/?]|$)/.test(path)) {
     window.dispatchEvent(new Event("brief-context-changed"));
   }
   if (options.responseType === "blob") {

@@ -39,7 +39,7 @@ func (s *Store) LinkedInCommentEvidence(ctx context.Context, id string) (domain.
 
 // A local projection only: no new provider/Bridge work, persistence, or memory
 // enrollment. Relationships do not depend on lexical topic eligibility.
-func (s *Store) directContext(ctx context.Context, item domain.TimelineItem) ([]domain.DirectContext, error) {
+func (s *Store) directContext(ctx context.Context, item domain.TimelineItem, sources domain.ContextSources) ([]domain.DirectContext, error) {
 	result := []domain.DirectContext{}
 	if item.Evidence == nil {
 		return result, nil
@@ -74,7 +74,7 @@ func (s *Store) directContext(ctx context.Context, item domain.TimelineItem) ([]
 			value.Parent = &copy
 		}
 		if item.Source == domain.SourceX && value.Target.Kind == "post" && value.Target.Text == "" && !value.Target.HasMedia && targetID != "" {
-			resolved, err := s.resolveDirectPost(ctx, item.Source, targetID, value.Target)
+			resolved, err := s.resolveDirectPost(ctx, item.Source, targetID, value.Target, sources)
 			if err != nil {
 				return nil, err
 			}
@@ -85,11 +85,16 @@ func (s *Store) directContext(ctx context.Context, item domain.TimelineItem) ([]
 	return result, nil
 }
 
-func (s *Store) resolveDirectPost(ctx context.Context, source domain.Source, identity string, target domain.ContextObject) (domain.ContextObject, error) {
+func (s *Store) resolveDirectPost(ctx context.Context, source domain.Source, identity string, target domain.ContextObject, sources domain.ContextSources) (domain.ContextObject, error) {
 	// Filter native identities before hydration; age and unrelated newer rows
 	// cannot hide a retained parent. Only a small exact-match set is hydrated.
 	pattern := "https://x.com/%/status/" + identity
-	rows, err := s.db.QueryContext(ctx, `SELECT t.id FROM timeline_items t JOIN sessions s ON s.id=t.session_id
+	if sources.History {
+		key, err := s.existingMemoryTombstoneKey(ctx)
+		if err != nil {
+			return target, err
+		}
+		rows, err := s.db.QueryContext(ctx, `SELECT t.id FROM timeline_items t JOIN sessions s ON s.id=t.session_id
  LEFT JOIN auto_update_batches b ON b.session_id=s.id
  LEFT JOIN timeline_evidence_overrides e ON e.timeline_id=t.id
  WHERE t.source=? AND s.status IN ('completed','partial') AND s.completed_at IS NOT NULL
@@ -98,56 +103,67 @@ func (s *Store) resolveDirectPost(ctx context.Context, source domain.Source, ide
  COALESCE(json_extract(e.evidence_json,'$.permalink'),json_extract(t.evidence_snapshot_json,'$.permalink'),json_extract(t.item_json,'$.sourceUrl')) LIKE ? OR
  COALESCE(json_extract(e.evidence_json,'$.permalink'),json_extract(t.evidence_snapshot_json,'$.permalink'),json_extract(t.item_json,'$.sourceUrl')) LIKE ?)
  ORDER BY t.created_at DESC LIMIT 8`, source, pattern, pattern+"/%", pattern+"?%")
-	if err != nil {
-		return target, err
-	}
-	ids := []string{}
-	for rows.Next() {
-		var id string
-		if err = rows.Scan(&id); err != nil {
-			rows.Close()
-			return target, err
-		}
-		ids = append(ids, id)
-	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return target, err
-	}
-	for _, id := range ids {
-		tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
 			return target, err
 		}
-		item, err := timelineItemForRetentionTx(ctx, tx, id, false)
-		tx.Rollback()
-		if err != nil {
-			if err == sql.ErrNoRows {
-				continue
+		ids := []string{}
+		for rows.Next() {
+			var id string
+			if err = rows.Scan(&id); err != nil {
+				rows.Close()
+				return target, err
 			}
+			ids = append(ids, id)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
 			return target, err
 		}
-		if item.Evidence != nil && directPostIdentity(source, item.Evidence.Permalink) == identity {
-			b := item.Evidence
-			if b.Text == "" && len(b.Media) == 0 {
-				continue
+		for _, id := range ids {
+			tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+			if err != nil {
+				return target, err
 			}
-			target.Text = boundedDirectText(b.Text)
-			target.Author = boundedDirectAuthor(b.Author)
-			target.HasMedia = len(b.Media) > 0
-			target.Availability = "captured"
-			target.EvidenceOrigin = "local_timeline"
-			// Timeline creation is not the evidence capture time.
-			target.CapturedAt = ""
-			return target, nil
+			item, err := timelineItemForRetentionTx(ctx, tx, id, false)
+			var allowed bool
+			if err == nil {
+				allowed, err = contextPostAllowed(ctx, tx, key, item)
+			}
+			tx.Rollback()
+			if err != nil {
+				if err == sql.ErrNoRows {
+					continue
+				}
+				return target, err
+			}
+			if allowed && item.Evidence != nil && directPostIdentity(source, item.Evidence.Permalink) == identity {
+				b := item.Evidence
+				if b.Text == "" && len(b.Media) == 0 {
+					continue
+				}
+				target.Text = boundedDirectText(b.Text)
+				target.Author = boundedDirectAuthor(b.Author)
+				target.HasMedia = len(b.Media) > 0
+				target.Availability = "captured"
+				target.EvidenceOrigin = "local_timeline"
+				// Timeline creation is not the evidence capture time.
+				target.CapturedAt = ""
+				return target, nil
+			}
 		}
 	}
-	rows, err = s.db.QueryContext(ctx, `SELECT m.canonical_permalink,m.author,v.content,v.captured_at FROM memory_items m
+	if !sources.Saved && !sources.Library && !sources.Topics {
+		return target, nil
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT m.canonical_permalink,m.author,v.content,v.captured_at FROM memory_items m
  JOIN memory_content_versions v ON v.id=m.full_content_version_id AND v.released_at IS NULL
  WHERE m.source=? AND m.lifecycle_state='active' AND m.retention_tier='full_copy'
+ AND (EXISTS(SELECT 1 FROM memory_retention_claims c WHERE c.memory_item_id=m.id AND c.resolved_at IS NULL
+     AND ((? AND c.claim_kind='saved') OR (? AND c.claim_kind='keep')))
+    OR (? AND EXISTS(SELECT 1 FROM living_topic_memberships l WHERE l.memory_item_id=m.id)))
  AND (m.canonical_permalink LIKE ? OR m.canonical_permalink LIKE ? OR m.canonical_permalink LIKE ?)
- ORDER BY m.updated_at DESC LIMIT 8`, source, pattern, pattern+"/%", pattern+"?%")
+ ORDER BY m.updated_at DESC LIMIT 8`, source, sources.Saved, sources.Library, sources.Topics, pattern, pattern+"/%", pattern+"?%")
 	if err != nil {
 		return target, err
 	}

@@ -45,6 +45,13 @@ test("local evidence, another platform, missing profile and permissions cannot t
   assert.equal(local.calls.length, 0);
 });
 
+test("refreshing local sources never dispatches an automatic LinkedIn request", () => {
+  const { lookup, calls } = fixture("on_open");
+  lookup.open("post", current, { localRefresh: true });
+  assert.equal(calls.length, 0);
+  lookup.close();
+});
+
 test("on-open sends only an item ID, coalesces clicks, aborts on switch and drops late results", async () => {
   const { lookup, state, calls, changes } = fixture("on_open");
   lookup.open("post", current);

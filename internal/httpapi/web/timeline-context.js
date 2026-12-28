@@ -1,10 +1,45 @@
 import { createCommentLookup } from "./linkedin-comment-context.js";
+import { contextCitation, contextGroups, contextPath, contextSection, contextSources, conversationRows } from "./context-sections.js";
 import { CONTENT_CONTEXT_MAX_LIMIT, CONTENT_CONTEXT_TAB_DEFAULT_WIDTH, CONTENT_CONTEXT_UP_SCROLL_MODE_DEFAULT, beginTimelineContentContextLookup, buildContentContextFeedbackUndoPath, buildTimelineContentContextFeedbackPath, buildTimelineContentContextPath, contentContextCanExpand, contentContextDrawerHeightLimits, contentContextDrawerMode, contentContextPostPassedReadingExitLine, contentContextRailPlacement, contentContextShouldCloseOnScroll, contentContextTabFits, selectContentContextViewportID, settleTimelineContentContextLookup } from "./timeline-content-context-state.js";
 import { buildTimelineContentContextTab, renderTimelineDirectContext, syncTimelineContentContextTab } from "./timeline-content-context-ui.js";
 
 export function createTimelineContext({
-  $, api, bridgeApi, configureNativePostLink, formatDate, safeSourceUrl, scheduleBackToTop, showError, sourceLabel, state, syncBackToTopNow, getTimelineContentContextAnchorResizeObserver
+  $, api, bridgeApi, openTopic, openDiscovery, configureNativePostLink, formatDate, safeSourceUrl, scheduleBackToTop, showError, sourceLabel, state, syncBackToTopNow, getTimelineContentContextAnchorResizeObserver
 }) {
+  let activeEntry, localRequest;
+  const sources = new Set(contextSources.map(([key]) => key));
+  const refreshLocal = () => {
+    if (activeEntry && state.timelineContentContextDrawerOpen) {
+      openTimelineContentContext(activeEntry, { focus: false, localRefresh: true });
+    }
+  };
+  let initialized = false;
+  const installContextControls = () => {
+    if (initialized) return;
+    initialized = true;
+    const options = $("#context-source-options fieldset");
+    for (const [key, name] of contextSources) {
+      const label = document.createElement("label");
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.checked = true;
+      input.addEventListener("change", () => {
+        if (input.checked) sources.add(key);
+        else sources.delete(key);
+        refreshLocal();
+      });
+      label.append(input, document.createTextNode(name));
+      options?.append(label);
+    }
+    window.addEventListener("brief-context-changed", refreshLocal);
+    window.addEventListener("pageshow", event => { if (event.persisted) refreshLocal(); });
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden && state.timelineContentContextDrawerOpen) {
+        closeTimelineContentContextDrawer({ focusTrigger: false });
+      }
+    });
+  };
+
   function timelineContentContextAnchor(id) {
     const trigger = timelineContentContextTrigger(id);
     if (trigger && !trigger.closest(".semantic-duplicate-report.hidden")) {
@@ -86,25 +121,25 @@ export function createTimelineContext({
     if (!timelineID || !memoryItemID || !current) return;
     const key = timelineContentContextFeedbackKey(timelineID, memoryItemID);
     if (state.timelineContentContextFeedbackInFlight.has(key)) return;
+    if ($("#timeline-content-context-body")?.contains(document.activeElement)) {
+      $("#timeline-content-context-close")?.focus({ preventScroll: true });
+    }
     state.timelineContentContextFeedbackInFlight.add(key);
-    current.feedbackDirty = true;
     renderTimelineContentContextDrawer();
     try {
-      const payload = verdict === "clear"
-        ? await api(buildContentContextFeedbackUndoPath(match?.feedback?.id), { method: "POST" })
-        : await api(buildTimelineContentContextFeedbackPath(timelineID), {
+      if (verdict === "clear") {
+        await api(buildContentContextFeedbackUndoPath(match?.feedback?.id), { method: "POST" });
+      } else {
+        await api(contextPath(buildTimelineContentContextFeedbackPath(timelineID), sources), {
           method: "POST",
           body: { memoryItemId: memoryItemID, verdict },
         });
-      const feedback = payload?.feedback;
-      match.feedback = feedback?.verdict === "clear"
-        ? null
-        : { id: String(feedback?.id || ""), verdict: String(feedback?.verdict || "") };
+      }
     } catch (error) {
       showError(error);
     } finally {
       state.timelineContentContextFeedbackInFlight.delete(key);
-      if (state.timelineContentContextActiveID === timelineID) renderTimelineContentContextDrawer();
+      if (state.timelineContentContextActiveID === timelineID) refreshLocal();
     }
   }
 
@@ -114,7 +149,7 @@ export function createTimelineContext({
     article.className = "timeline-content-context-match";
     const title = document.createElement("strong");
     const titleText = String(item.title || item.summary || item.canonicalPermalink || "Untitled local memory").trim();
-    const sourceURL = safeSourceUrl(item.canonicalPermalink, item.source);
+    const sourceURL = item.canonicalPermalink && safeSourceUrl(item.canonicalPermalink, item.source);
     if (sourceURL) {
       const link = document.createElement("a");
       link.href = sourceURL;
@@ -126,8 +161,8 @@ export function createTimelineContext({
       title.textContent = titleText;
     }
     const meta = document.createElement("small");
-    const date = item.publishedAt || item.updatedAt;
-    meta.textContent = [sourceLabel(item.source), date ? formatDate(date) : ""].filter(Boolean).join(" · ");
+    const date = item.publishedAt || item.createdAt || item.updatedAt;
+    meta.textContent = [sourceLabel(item.source), date ? (item.publishedAt ? "" : "Seen ") + formatDate(date) : ""].filter(Boolean).join(" · ");
     const reason = document.createElement("span");
     reason.className = "timeline-content-context-reason";
     reason.textContent = String(match?.matchReason || "Matches a local lexical memory field");
@@ -162,7 +197,8 @@ export function createTimelineContext({
         feedback.append(button);
       }
     }
-    article.append(title, meta, reason, feedback);
+    if (verdict === "not_relevant") article.append(feedback);
+    else article.append(title, meta, reason, feedback);
     return article;
   }
 
@@ -171,6 +207,17 @@ export function createTimelineContext({
     article.className = "timeline-content-context-topic-insight";
     const title = document.createElement("strong");
     title.textContent = insight?.topicName || "Living Topic";
+    if (openTopic && insight.topicId) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "text-button";
+      button.textContent = title.textContent;
+      button.addEventListener("click", () => {
+        closeTimelineContentContextDrawer({ focusTrigger: false });
+        openTopic(insight.topicId);
+      });
+      title.replaceChildren(button);
+    }
     const overview = document.createElement("p");
     overview.textContent = insight?.overview || "No current overview.";
     const claims = document.createElement("ul");
@@ -210,7 +257,7 @@ export function createTimelineContext({
   } });
 
   function renderConversation(list, current) {
-    list.replaceChildren(...current.directContext.slice(0, 8).map(v => renderDirectContext(v, current.source)));
+    list.replaceChildren(...conversationRows(current.directContext.slice(0, 8)).map(v => renderDirectContext(v, current.source)));
     const url = current.source === "linkedin" && safeSourceUrl(current.postUrl, current.source);
     let link;
     if (url) {
@@ -234,45 +281,64 @@ export function createTimelineContext({
       || { status: "idle", matches: [] };
     body.replaceChildren();
     body.setAttribute("role", current.status === "error" ? "alert" : "status");
-    if (current.status === "loading") {
-      body.textContent = "Loading captured and local context…";
-      return;
-    }
-    if (current.status === "error") {
-      body.textContent = current.message || "Related local context could not be loaded.";
-      return;
-    }
-    const matches = Array.isArray(current.matches) ? current.matches.slice(0, CONTENT_CONTEXT_MAX_LIMIT) : [];
-    const topicInsights = Array.isArray(current.topicInsights) ? current.topicInsights.slice(0, 2) : [];
-    const directContext = Array.isArray(current.directContext) ? current.directContext.slice(0, 8) : [];
-    if (!directContext.length && !matches.length && !topicInsights.length) {
-      body.textContent = "No related local context found.";
-      return;
-    }
-    if (directContext.length) {
-      const heading = document.createElement("strong"); heading.textContent = "Conversation and interaction context";
-      const list = document.createElement("div"); list.className = "timeline-content-context-list";
-      list.classList.add("direct-evidence");
+    const append = (title, nodes) => {
+      const section = contextSection(title, nodes);
+      if (section) body.append(section);
+    };
+    if (conversationRows(current.directContext).length) {
+      const list = document.createElement("div");
+      list.className = "timeline-content-context-list direct-evidence";
+      renderConversation(list, current);
       const origin = document.createElement("small");
       origin.textContent = [sourceLabel(current.source), current.postId || current.postUrl].filter(Boolean).join(" · ");
-      renderConversation(list, current);
-      body.append(heading, origin, list);
+      append("Conversation", [origin, list]);
     }
-    if (topicInsights.length) {
-      const topicHeading = document.createElement("strong");
+    if (current.status === "loading" || current.status === "error") {
+      const status = document.createElement("p");
+      status.textContent = current.status === "loading" ? "Loading captured and local context…" : "Related local context could not be loaded.";
+      body.append(status);
+      return;
+    }
+    const citation = row => contextCitation(row, { formatDate, sourceLabel, safeSourceUrl, configureNativePostLink });
+    const { history, knowledge } = contextGroups(current);
+    const renderMatch = ({ match, label }) => {
+      const article = renderTimelineContentContextMatch(match, state.timelineContentContextActiveID);
+      if (label) {
+        const source = document.createElement("small");
+        source.textContent = label;
+        source.className = "context-owner";
+        article.prepend(source);
+      }
+      return article;
+    };
+    append("Follow-up", current.followUp.map(citation));
+    append("Previously seen", [...current.earlier.map(citation), ...history.map(renderMatch)]);
+    const items = knowledge.map(renderMatch);
+    if (current.topicInsights.length) {
+      const topicHeading = document.createElement("small");
       topicHeading.textContent = "Current Living Topic understanding";
-      const topicList = document.createElement("div");
-      topicList.className = "timeline-content-context-topic-list";
-      topicList.append(...topicInsights.map(renderTimelineContentContextTopicInsight));
-      body.append(topicHeading, topicList);
+      topicHeading.className = "context-owner";
+      items.push(topicHeading, ...current.topicInsights.map(renderTimelineContentContextTopicInsight));
     }
-    if (matches.length) {
-      const heading = document.createElement("strong");
-      heading.textContent = "Related local context";
-      const list = document.createElement("div");
-      list.className = "timeline-content-context-list";
-      list.append(...matches.map((match) => renderTimelineContentContextMatch(match, state.timelineContentContextActiveID)));
-      body.append(heading, list);
+    append("Your knowledge", items);
+    if (current.dismissed.length) {
+      append("Hidden matches", current.dismissed.map(row => renderTimelineContentContextMatch({
+        item: { id: row.memoryItemId }, feedback: { id: row.id, verdict: "not_relevant" },
+      }, state.timelineContentContextActiveID)));
+    }
+    if (!body.childElementCount) body.textContent = "No related local context found.";
+    if (openDiscovery && activeEntry) {
+      const investigate = document.createElement("button");
+      investigate.type = "button";
+      investigate.className = "secondary context-investigate";
+      investigate.textContent = "Investigate this post";
+      investigate.addEventListener("click", () => {
+        const entry = activeEntry;
+        const trigger = timelineContentContextTrigger(entry.id);
+        closeTimelineContentContextDrawer({ focusTrigger: false });
+        openDiscovery(entry, trigger);
+      });
+      body.append(investigate);
     }
   }
 
@@ -305,8 +371,10 @@ export function createTimelineContext({
     comments.close();
     const drawer = $("#timeline-content-context-drawer");
     const activeID = state.timelineContentContextActiveID;
-    const activeContext = state.timelineContentContext.get(activeID);
-    if (activeContext?.feedbackDirty) state.timelineContentContext.delete(activeID);
+    localRequest?.abort();
+    activeEntry = null;
+    state.timelineContentContext.delete(activeID);
+    $("#timeline-content-context-body")?.replaceChildren();
     state.timelineContentContextDrawerOpen = false;
     observeTimelineContentContextAnchor(null);
     state.timelineContentContextExpanded = false;
@@ -336,9 +404,8 @@ export function createTimelineContext({
     else state.timelineContentContextCloseTimer = window.setTimeout(finish, duration);
     if (focusTrigger) {
       const trigger = timelineContentContextTrigger(activeID);
-      const target = trigger?.classList.contains("is-visible") ? trigger : $("#timeline-heading");
+      const target = trigger?.isConnected ? trigger : $("#timeline-heading");
       target?.focus({ preventScroll: true });
-      target?.scrollIntoView?.({ block:"nearest", behavior:"instant" });
     }
   }
 
@@ -347,40 +414,54 @@ export function createTimelineContext({
     return Boolean(drawer && drawer.contains(document.activeElement));
   }
 
-  function openTimelineContentContext(entry, { focus = true } = {}) {
+  function openTimelineContentContext(entry, { focus = true, localRefresh = false } = {}) {
     if (!entry?.id || state.currentView !== "timeline") return;
+    installContextControls();
     comments.close();
+    localRequest?.abort();
+    localRequest = new AbortController();
+    activeEntry = entry;
     const previousID = state.timelineContentContextActiveID;
-    if (previousID !== entry.id) state.timelineContentContextExpanded = false;
-    if (previousID && previousID !== entry.id && state.timelineContentContext.get(previousID)?.feedbackDirty) {
-      state.timelineContentContext.delete(previousID);
+    if (previousID !== entry.id) {
+      state.timelineContentContextExpanded = false;
+      $("#timeline-content-context-drawer").scrollTop = 0;
     }
+    state.timelineContentContext.delete(previousID);
     state.timelineContentContextActiveID = entry.id;
     const pending = beginTimelineContentContextLookup(state.timelineContentContext, entry.id);
+    const embedded = entry.evidence?.directContext || [];
+    Object.assign(pending, {
+      source: entry.source || entry.item?.source,
+      postId: entry.evidence?.platformId,
+      postUrl: entry.evidence?.permalink || entry.item?.sourceUrl,
+      directContext: Array.isArray(embedded) ? embedded.filter(row => row.kind !== "quotes").slice(0, 8) : [],
+    });
     revealTimelineContentContextDrawer({ focus });
-    void api(buildTimelineContentContextPath(entry.id)).then((payload) => {
+    void api(contextPath(buildTimelineContentContextPath(entry.id), sources), { signal: localRequest.signal }).then((payload) => {
       if (!settleTimelineContentContextLookup(state.timelineContentContext, entry.id, pending, {
         status: "success",
-        matches: Array.isArray(payload?.matches) ? payload.matches : [],
+        matches: Array.isArray(payload?.matches) ? payload.matches.slice(0, CONTENT_CONTEXT_MAX_LIMIT) : [],
+        followUp: payload?.followUp || [],
+        earlier: payload?.earlier || [],
+        dismissed: payload?.dismissed || [],
         topicInsights: Array.isArray(payload?.topicInsights) ? payload.topicInsights : [],
         directContext: Array.isArray(payload?.directContext) ? payload.directContext : [],
         source: entry.source || entry.item?.source,
         postId: entry.evidence?.platformId,
         postUrl: entry.evidence?.permalink || entry.item?.sourceUrl,
-        feedbackDirty: false,
       })) return;
       if (state.timelineContentContextActiveID === entry.id && state.timelineContentContextDrawerOpen) {
-        comments.open(entry.id, state.timelineContentContext.get(entry.id));
+        comments.open(entry.id, state.timelineContentContext.get(entry.id), { localRefresh });
         renderTimelineContentContextDrawer();
         scheduleTimelineContentContextPosition();
       }
     }).catch((error) => {
       if (!settleTimelineContentContextLookup(state.timelineContentContext, entry.id, pending, {
+        ...pending,
         status: "error",
         message: error.message || String(error),
         matches: [],
         topicInsights: [],
-        feedbackDirty: false,
       })) return;
       if (state.timelineContentContextActiveID === entry.id) {
         renderTimelineContentContextDrawer();

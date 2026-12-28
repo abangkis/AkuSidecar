@@ -744,7 +744,7 @@ func TestEmbeddedContentContextUpScrollModeSettingContract(t *testing.T) {
 
 func TestEmbeddedContentContextFeedbackContract(t *testing.T) {
 	for asset, markers := range map[string][]string{
-		"web/app.js":                            {"submitTimelineContentContextFeedback", "Marked not relevant", "feedbackDirty", "buildContentContextFeedbackUndoPath"},
+		"web/app.js":                            {"submitTimelineContentContextFeedback", "Marked not relevant", "current.dismissed.map", "buildContentContextFeedbackUndoPath"},
 		"web/styles.css":                        {"is-feedback-not-relevant", "timeline-content-context-feedback-status"},
 		"web/timeline-content-context-state.js": {"buildTimelineContentContextFeedbackPath", "buildContentContextFeedbackUndoPath"},
 	} {

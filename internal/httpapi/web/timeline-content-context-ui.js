@@ -99,9 +99,16 @@ export function renderTimelineDirectContext(relation, source, { documentRef = do
     if (url) { const link = documentRef.createElement("a"); link.className = "source-link"; link.href = url; configureNativePostLink(link, url, source); link.textContent = "Open source"; box.append(link); }
     const meta = documentRef.createElement("small");
     meta.textContent = [object.evidenceOrigin === "local_timeline" ? "Retained Timeline" : object.evidenceOrigin === "local_memory" ? "Local full copy" : lookup ? "LinkedIn lookup" : relation?.provenance === "legacy_capture" ? "Earlier capture" : "Source capture", object.id || null, object.capturedAt ? "captured " + formatDate(object.capturedAt) : null].filter(Boolean).join(" · ");
-    if (meta.textContent) box.append(meta); article.append(box);
+    if (meta.textContent) {
+      const details = documentRef.createElement("details");
+      const summary = documentRef.createElement("summary");
+      summary.textContent = "Evidence details";
+      details.append(summary, meta);
+      box.append(details);
+    }
+    article.append(box);
   };
-  appendObject(relation?.parent, "Parent comment");
+  if (!relation?.parentAlreadyShown) appendObject(relation?.parent, "Parent comment");
   appendObject(relation?.target, relation?.kind === "feed_reply" ? "Reply" : relation?.kind === "feed_comment" ? "Comment" : "Post");
   if (relation?.kind === "feed_reply" && !relation.parent) { const missing = documentRef.createElement("small"); missing.textContent = "Parent comment not captured."; article.append(missing); }
   if (relation?.capturedAt) { const time = documentRef.createElement("small"); time.textContent = "Observed " + formatDate(relation.capturedAt); article.append(time); }

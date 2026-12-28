@@ -21,6 +21,8 @@ func TestContentContextHTTPRouteIsGETOnlyAndBounded(t *testing.T) {
 		want   int
 	}{
 		{name: "missing Timeline", method: http.MethodGet, path: "/api/timeline/missing/content-context", want: http.StatusNotFound},
+		{name: "unknown source", method: http.MethodGet, path: "/api/timeline/missing/content-context?include=private", want: http.StatusBadRequest},
+		{name: "ambiguous scope", method: http.MethodGet, path: "/api/timeline/missing/content-context?include=history&include=library", want: http.StatusBadRequest},
 		{name: "zero limit", method: http.MethodGet, path: "/api/timeline/missing/content-context?limit=0", want: http.StatusBadRequest},
 		{name: "large limit", method: http.MethodGet, path: "/api/timeline/missing/content-context?limit=6", want: http.StatusBadRequest},
 		{name: "non numeric limit", method: http.MethodGet, path: "/api/timeline/missing/content-context?limit=nope", want: http.StatusBadRequest},
@@ -106,6 +108,16 @@ func TestContentContextHTTPReturnsBoundedPublicMatchReasonAndProjection(t *testi
 	if len(payload.Matches) != 1 {
 		t.Fatalf("matches=%+v", payload.Matches)
 	}
+	if !strings.Contains(response.Header().Get("Cache-Control"), "no-store") {
+		t.Fatal("context must not be cached")
+	}
+	for _, scope := range []string{"", "history", "topics"} {
+		restricted := httptest.NewRecorder()
+		server.api().ServeHTTP(restricted, httptest.NewRequest(http.MethodGet, request.URL.String()+"&include="+scope, nil))
+		if restricted.Code != http.StatusOK || strings.Contains(restricted.Body.String(), memory.ID) {
+			t.Fatalf("scope %q leaked a Library result: %s", scope, restricted.Body.String())
+		}
+	}
 	var returnedID, returnedTitle, reason string
 	if err := json.Unmarshal(payload.Matches[0].Item["id"], &returnedID); err != nil {
 		t.Fatal(err)
@@ -150,7 +162,11 @@ func TestContentContextHTTPReturnsBoundedPublicMatchReasonAndProjection(t *testi
 		t.Fatalf("suppressed status=%d body=%s", suppressedResponse.Code, suppressedResponse.Body.String())
 	}
 
-	undoRequest := httptest.NewRequest(http.MethodPost, "/api/content-context-feedback/"+feedbackPayload.Feedback.ID+"/undo", nil)
+	var reopened domain.ContentContextResult
+	if err := json.Unmarshal(suppressedResponse.Body.Bytes(), &reopened); err != nil || len(reopened.Dismissed) != 1 || reopened.Dismissed[0].ID != feedbackPayload.Feedback.ID || strings.Contains(suppressedResponse.Body.String(), returnedTitle) {
+		t.Fatalf("expected only the hidden relationship handle: %s", suppressedResponse.Body.String())
+	}
+	undoRequest := httptest.NewRequest(http.MethodPost, "/api/content-context-feedback/"+reopened.Dismissed[0].ID+"/undo", nil)
 	undoResponse := httptest.NewRecorder()
 	server.api().ServeHTTP(undoResponse, undoRequest)
 	if undoResponse.Code != http.StatusOK || !strings.Contains(undoResponse.Body.String(), `"verdict":"clear"`) {

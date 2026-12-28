@@ -607,6 +607,21 @@ h3 { letter-spacing: -0.02em; }
 .timeline-content-context-drawer.is-overlay.is-closing { transform: translate3d(24px, 0, 0) scale(0.985); }
 .timeline-content-context-drawer.is-sheet.is-closing { transform: translate3d(0, 24px, 0) scale(0.985); }
 .timeline-content-context-drawer > header { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; position: sticky; z-index: 2; top: -18px; margin: -18px -18px 12px; padding: 18px; border-bottom: 1px solid var(--line); background: rgba(12, 16, 14, 0.97); backdrop-filter: blur(14px); }
+.context-source-options { margin: 0 0 12px; }
+.timeline-content-context-drawer summary { cursor: pointer; color: var(--muted); line-height: 1.5; }
+.timeline-content-context-drawer summary:hover { color: var(--accent); }
+.context-source-options fieldset { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0; border: 1px solid var(--line); border-radius: 9px; padding: 8px; }
+.context-source-options label { display: flex; align-items: center; gap: 6px; min-height: 32px; }
+.context-source-options input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.context-section { display: grid; min-width: 0; gap: 9px; padding: 12px 0 4px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.context-section h3 { margin: 0; font-size: .9rem; color: var(--text); }
+.context-section .context-owner { color: var(--accent); font-weight: 650; }
+.context-citation { padding-left: 12px; border-left: 2px solid var(--line-strong); }
+.context-citation p, .timeline-direct-context-object p { margin: 4px 0; line-height: 1.5; white-space: pre-line; color: var(--text); }
+.timeline-direct-context-object { display: grid; gap: 4px; min-width: 0; }
+.timeline-direct-context-object + .timeline-direct-context-object { margin-left: 12px; padding-left: 10px; border-left: 2px solid var(--line-strong); }
+.context-investigate { width: 100%; margin-top: 10px; }
+.timeline-content-context-drawer.is-sheet :is(button, summary, .context-source-options label) { min-height: 40px; }
 .timeline-content-context-drawer h2 { margin: 2px 0 0; font-size: 1.2rem; }
 .timeline-content-context-drawer > .review-guidance { margin: 0 0 14px; font-size: 0.76rem; }
 .timeline-content-context-body { display: grid; gap: 9px; min-height: 48px; }

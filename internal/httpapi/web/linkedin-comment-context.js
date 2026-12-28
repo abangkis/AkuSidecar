@@ -1,3 +1,4 @@
+import { conversationRows } from "./context-sections.js";
 // Ephemeral drawer state. Remote evidence never enters the Timeline model.
 const messages = {
   manual: "Check visible comments in a minimized LinkedIn window using your source session.",
@@ -61,12 +62,12 @@ export function createCommentLookup({ state, bridgeApi, onChange }) {
     active.status = "cancelled";
     onChange();
   }
-  function open(id, current) {
+  function open(id, current, { localRefresh = false } = {}) {
     close();
     const mode = commentMode(state, current);
     if (!mode) return;
-    active = { id, current, status: mode, openedMode: mode };
-    if (mode === "on_open") void start("on_open");
+    active = { id, current, status: localRefresh && mode === "on_open" ? "manual" : mode, openedMode: mode };
+    if (mode === "on_open" && !localRefresh) void start("on_open");
   }
   async function start(intent = "manual") {
     const job = active;
@@ -126,8 +127,8 @@ export function createCommentLookup({ state, bridgeApi, onChange }) {
     if (status === "found" && mode === active.openedMode && ["manual", "on_open"].includes(mode)) {
       message.textContent = (cached ? "Recently checked" : "Found on LinkedIn") + " · " + rows.length +
         (rows.length === 1 ? " profile match" : " profile matches");
-      list.replaceChildren(section, ...rows.map(v => renderRelation(v, "linkedin", true)),
-        ...current.directContext.filter(v => v.target?.kind !== "comment").map(v => renderRelation(v, "linkedin")));
+      const combined = conversationRows([...rows, ...current.directContext.filter(v => v.target?.kind !== "comment")]);
+      list.replaceChildren(section, ...combined.map(v => renderRelation(v, "linkedin", v.target.kind === "comment")));
       return;
     }
     message.textContent = commentNotice(status, active.diagnostics);

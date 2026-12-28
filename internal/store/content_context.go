@@ -24,9 +24,13 @@ var ErrContentContextFeedbackNotCurrent = errors.New("only the current content c
 var contentContextEngine = contentcontext.NewEngine()
 
 // ContentContext reads one final Timeline item and searches only the local
-// Personal Memory FTS index. It intentionally has no write path, provider
+// Timeline and Personal Memory. It intentionally has no write path, provider
 // invocation, Bridge call, or Timeline/feedback side effect.
 func (s *Store) ContentContext(ctx context.Context, timelineID string, limit int) (domain.ContentContextResult, error) {
+	return s.ScopedContentContext(ctx, timelineID, limit, domain.AllContextSources())
+}
+
+func (s *Store) ScopedContentContext(ctx context.Context, timelineID string, limit int, sources domain.ContextSources) (domain.ContentContextResult, error) {
 	if limit == 0 {
 		limit = contentContextDefaultLimit
 	}
@@ -69,40 +73,81 @@ func (s *Store) ContentContext(ctx context.Context, timelineID string, limit int
 	if err := tx.Commit(); err != nil {
 		return domain.ContentContextResult{}, fmt.Errorf("commit content context read snapshot: %w", err)
 	}
-	direct, err := s.directContext(ctx, timeline)
+	if timeline.Evidence != nil && domain.TimelineAd(timeline.Source, *timeline.Evidence) {
+		return domain.ContentContextResult{}, ErrContentContextNotEligible
+	}
+	direct, err := s.directContext(ctx, timeline, sources)
 	if err != nil {
 		return domain.ContentContextResult{}, err
 	}
-	if len(query.Terms) == 0 && len(query.IdentityPhrases) == 0 {
-		return domain.ContentContextResult{DirectContext: direct, Matches: []domain.ContentContextMatch{}, TopicInsights: []domain.ContentContextTopicInsight{}}, nil
+	result := domain.ContentContextResult{DirectContext: direct, Matches: []domain.ContentContextMatch{}, TopicInsights: []domain.ContentContextTopicInsight{}}
+	seen := newContextIdentities(timeline, direct)
+	if sources.History {
+		if err := s.contextHistory(ctx, timeline, limit, seen, &result); err != nil {
+			return domain.ContentContextResult{}, err
+		}
 	}
-
-	items, err := s.searchMemoryContextCandidates(ctx, query, contentContextEngine.CandidatePool)
+	if len(query.Terms) == 0 && len(query.IdentityPhrases) == 0 {
+		return result, nil
+	}
+	if sources.Topics {
+		result.TopicInsights, err = s.livingTopicContentContextInsights(ctx, query, limit)
+		if err != nil {
+			return domain.ContentContextResult{}, err
+		}
+	}
+	if !sources.History && !sources.Library && !sources.Saved {
+		return result, nil
+	}
+	items, err := s.scopedMemoryContextCandidates(ctx, query, contentContextEngine.CandidatePool, &sources)
 	if err != nil {
 		return domain.ContentContextResult{}, err
 	}
 	candidates := make([]contentcontext.Candidate, 0, len(items))
 	for _, candidate := range items {
-		if sameTimelineMemoryIdentity(timeline, candidate.Item) {
+		item := candidate.Item
+		if sameTimelineMemoryIdentity(timeline, item) || seen.contains(item.Source, item.CanonicalEvidenceKey, item.CanonicalPlatformID, item.CanonicalPermalink) {
 			continue
 		}
+		if !contextMemoryAllowed(item, sources) {
+			continue
+		}
+		candidate.Item.Saved = item.Saved && sources.Saved
+		candidate.Item.PermanentKeep = item.PermanentKeep && sources.Library
+
 		candidates = append(candidates, candidate)
 	}
 	feedback, err := s.latestContentContextFeedbackStates(ctx, contentContextKey(timeline), candidates)
 	if err != nil {
 		return domain.ContentContextResult{}, err
 	}
+	var suppressed []contentcontext.Candidate
 	for index := range candidates {
 		if state, ok := feedback[candidates[index].Item.ID]; ok {
+			if state.Verdict == domain.ContentContextFeedbackNotRelevant {
+				suppressed = append(suppressed, candidates[index])
+			}
 			candidates[index].Feedback = state.Verdict
 			candidates[index].FeedbackID = state.ID
 		}
 	}
-	topicInsights, err := s.livingTopicContentContextInsights(ctx, query, limit)
-	if err != nil {
-		return domain.ContentContextResult{}, err
+	// Re-evaluate negative pairs without their verdict. Only still-admissible
+	// matches receive an Undo handle, and never their hidden title or text.
+	for _, m := range contentContextEngine.Match(query, suppressed, contentContextMaxLimit) {
+		result.Dismissed = append(result.Dismissed, domain.ContextUndo{ID: feedback[m.Item.ID].ID, MemoryItemID: m.Item.ID})
 	}
-	return domain.ContentContextResult{DirectContext: direct, Matches: contentContextEngine.Match(query, candidates, limit), TopicInsights: topicInsights}, nil
+	for _, m := range contentContextEngine.MatchAll(query, candidates) {
+		item := m.Item
+		if seen.contains(item.Source, item.CanonicalEvidenceKey, item.CanonicalPlatformID, item.CanonicalPermalink) {
+			continue
+		}
+		seen.add(item.Source, item.CanonicalEvidenceKey, item.CanonicalPlatformID, item.CanonicalPermalink)
+		result.Matches = append(result.Matches, m)
+		if len(result.Matches) == limit {
+			break
+		}
+	}
+	return result, nil
 }
 
 func (s *Store) livingTopicContentContextInsights(ctx context.Context, query contentcontext.Query, limit int) ([]domain.ContentContextTopicInsight, error) {
@@ -219,12 +264,16 @@ func livingTopicKnowledgeClaimEligible(claim domain.LivingTopicClaim) bool {
 // a match the current engine can reproduce. The server derives rank, reason,
 // context identity, and engine version; clients cannot author learning data.
 func (s *Store) AddContentContextFeedback(ctx context.Context, timelineID string, input domain.ContentContextFeedbackInput) (domain.ContentContextFeedbackEvent, error) {
+	return s.AddScopedContentContextFeedback(ctx, timelineID, input, domain.AllContextSources())
+}
+
+func (s *Store) AddScopedContentContextFeedback(ctx context.Context, timelineID string, input domain.ContentContextFeedbackInput, sources domain.ContextSources) (domain.ContentContextFeedbackEvent, error) {
 	if err := input.Validate(); err != nil {
 		return domain.ContentContextFeedbackEvent{}, err
 	}
 	timelineID = strings.TrimSpace(timelineID)
 	input.MemoryItemID = strings.TrimSpace(input.MemoryItemID)
-	result, err := s.ContentContext(ctx, timelineID, contentContextMaxLimit)
+	result, err := s.ScopedContentContext(ctx, timelineID, contentContextMaxLimit, sources)
 	if err != nil {
 		return domain.ContentContextFeedbackEvent{}, err
 	}
@@ -322,6 +371,14 @@ func (s *Store) UndoContentContextFeedback(ctx context.Context, id string) (doma
 	if latestID != prior.ID {
 		return domain.ContentContextFeedbackEvent{}, ErrContentContextFeedbackNotCurrent
 	}
+	var available bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM (`+discoverableMemory+`) mi WHERE mi.id=? AND `+panelMemorySQL+`)`, prior.MemoryItemID, true, true, true).Scan(&available)
+	if err != nil {
+		return domain.ContentContextFeedbackEvent{}, err
+	}
+	if !available {
+		return domain.ContentContextFeedbackEvent{}, ErrContentContextFeedbackNotCurrent
+	}
 	value := prior
 	value.ID = domain.NewID("content_context_feedback")
 	value.Verdict = domain.ContentContextFeedbackClear
@@ -387,11 +444,24 @@ func contentContextKey(timeline domain.TimelineItem) string {
 	return source + "|" + evidenceKey
 }
 
+// Topic-only evidence is projected through a supported topic insight. Filter
+// before ranking so inaccessible items cannot exhaust the candidate pool.
+const panelMemorySQL = `(
+ (? AND NOT EXISTS (SELECT 1 FROM memory_retention_claims c WHERE c.memory_item_id=mi.id)
+    AND NOT EXISTS (SELECT 1 FROM living_topic_memberships t WHERE t.memory_item_id=mi.id))
+ OR EXISTS (SELECT 1 FROM memory_retention_claims c WHERE c.memory_item_id=mi.id
+      AND c.resolved_at IS NULL AND ((? AND c.claim_kind='saved') OR (? AND c.claim_kind='keep')))
+)`
+
 // searchMemoryContextCandidates uses the existing FTS5 index with a bounded
 // OR query. It intentionally overfetches so the relevance engine can reject
 // weak generic-token matches without filling the public result quota from the
 // first BM25 rows.
 func (s *Store) searchMemoryContextCandidates(ctx context.Context, query contentcontext.Query, limit int) ([]contentcontext.Candidate, error) {
+	return s.scopedMemoryContextCandidates(ctx, query, limit, nil)
+}
+
+func (s *Store) scopedMemoryContextCandidates(ctx context.Context, query contentcontext.Query, limit int, sources *domain.ContextSources) ([]contentcontext.Candidate, error) {
 	quoted := make([]string, 0, len(query.Terms)+len(query.IdentityPhrases))
 	seen := make(map[string]bool)
 	for _, term := range contentContextFTSFeatures(query) {
@@ -421,13 +491,20 @@ func (s *Store) searchMemoryContextCandidates(ctx context.Context, query content
 	}
 	defer tx.Rollback()
 	rank := libraryBM25Expression()
+	filter := ""
+	args := []any{strings.Join(quoted, " OR ")}
+	if sources != nil {
+		filter = " AND " + panelMemorySQL
+		args = append(args, sources.History, sources.Saved, sources.Library)
+	}
+	args = append(args, limit)
 	rows, err := tx.QueryContext(ctx, `
 		SELECT mi.id,`+rank+` AS score
 		FROM memory_search_fts
 		JOIN (`+discoverableMemory+`) mi ON mi.id=memory_search_fts.memory_item_id
-		WHERE memory_search_fts MATCH ?
+		WHERE memory_search_fts MATCH ?`+filter+`
 		ORDER BY `+rank+` ASC,mi.updated_at DESC,mi.id DESC
-		LIMIT ?`, strings.Join(quoted, " OR "), limit)
+		LIMIT ?`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("search local content context: %w", err)
 	}

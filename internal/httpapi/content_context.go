@@ -28,6 +28,35 @@ func parseContentContextLimit(values url.Values) (int, error) {
 	return limit, nil
 }
 
+func parseContextSources(values url.Values) (domain.ContextSources, error) {
+	raw, ok := values["include"]
+	if !ok {
+		return domain.AllContextSources(), nil
+	}
+	var sources domain.ContextSources
+	if len(raw) != 1 {
+		return sources, badRequest("expected one context source list")
+	}
+	if raw[0] == "" {
+		return sources, nil
+	}
+	for _, name := range strings.Split(raw[0], ",") {
+		switch name {
+		case "history":
+			sources.History = true
+		case "saved":
+			sources.Saved = true
+		case "library":
+			sources.Library = true
+		case "topics":
+			sources.Topics = true
+		default:
+			return domain.ContextSources{}, badRequest("unknown context source")
+		}
+	}
+	return sources, nil
+}
+
 type contentContextMatchView struct {
 	Item        libraryItemView                     `json:"item"`
 	MatchReason string                              `json:"matchReason"`
@@ -72,7 +101,11 @@ func (s *Server) contentContext(w http.ResponseWriter, r *http.Request, p string
 	if err != nil {
 		return err
 	}
-	result, err := s.engine.ContentContext(ctx, id, limit)
+	sources, err := parseContextSources(r.URL.Query())
+	if err != nil {
+		return err
+	}
+	result, err := s.engine.ScopedContentContext(ctx, id, limit, sources)
 	if errors.Is(err, sql.ErrNoRows) {
 		return notFound("timeline item")
 	}
@@ -97,7 +130,7 @@ func (s *Server) contentContext(w http.ResponseWriter, r *http.Request, p string
 	if len(direct) > domain.DirectContextLimit {
 		direct = direct[:domain.DirectContextLimit]
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"matches": matches, "topicInsights": topicInsights, "directContext": direct})
+	return writeJSON(w, http.StatusOK, map[string]any{"matches": matches, "topicInsights": topicInsights, "directContext": direct, "followUp": result.FollowUp, "earlier": result.Earlier, "dismissed": result.Dismissed})
 }
 
 func (s *Server) addContentContextFeedback(w http.ResponseWriter, r *http.Request, p string) error {
@@ -107,7 +140,11 @@ func (s *Server) addContentContextFeedback(w http.ResponseWriter, r *http.Reques
 	if err := readJSON(r, &body); err != nil {
 		return err
 	}
-	feedback, err := s.engine.AddContentContextFeedback(ctx, id, body)
+	sources, err := parseContextSources(r.URL.Query())
+	if err != nil {
+		return err
+	}
+	feedback, err := s.engine.AddScopedContentContextFeedback(ctx, id, body, sources)
 	if errors.Is(err, sql.ErrNoRows) {
 		return notFound("Timeline item or related context")
 	}

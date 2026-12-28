@@ -36,7 +36,36 @@ type ContentContextMatch struct {
 	Feedback    *ContentContextFeedbackState `json:"feedback,omitempty"`
 }
 
+// ContextSources narrows this read only. It never grants retention rights.
+type ContextSources struct {
+	History, Saved, Library, Topics bool
+}
+
+func AllContextSources() ContextSources {
+	return ContextSources{History: true, Saved: true, Library: true, Topics: true}
+}
+
+// A local citation is deliberately smaller than a Timeline item.
+type ContextCitation struct {
+	Source    Source `json:"source"`
+	Author    string `json:"author,omitempty"`
+	Text      string `json:"text"`
+	URL       string `json:"url,omitempty"`
+	At        string `json:"at"`
+	Published bool   `json:"published"`
+	Relation  string `json:"relation"`
+}
+
+// Never send the contents of a suppressed match in the undo list.
+type ContextUndo struct {
+	ID           string `json:"id"`
+	MemoryItemID string `json:"memoryItemId"`
+}
+
 type ContentContextResult struct {
+	FollowUp      []ContextCitation            `json:"followUp,omitempty"`
+	Earlier       []ContextCitation            `json:"earlier,omitempty"`
+	Dismissed     []ContextUndo                `json:"dismissed,omitempty"`
 	DirectContext []DirectContext              `json:"directContext"`
 	Matches       []ContentContextMatch        `json:"matches"`
 	TopicInsights []ContentContextTopicInsight `json:"topicInsights"`

@@ -227,8 +227,16 @@ func (e *Engine) ContentContext(ctx context.Context, timelineID string, limit in
 	return e.store.ContentContext(ctx, timelineID, limit)
 }
 
+func (e *Engine) ScopedContentContext(ctx context.Context, timelineID string, limit int, sources domain.ContextSources) (domain.ContentContextResult, error) {
+	return e.store.ScopedContentContext(ctx, timelineID, limit, sources)
+}
+
 func (e *Engine) AddContentContextFeedback(ctx context.Context, timelineID string, input domain.ContentContextFeedbackInput) (domain.ContentContextFeedbackEvent, error) {
 	return e.store.AddContentContextFeedback(ctx, timelineID, input)
+}
+
+func (e *Engine) AddScopedContentContextFeedback(ctx context.Context, timelineID string, input domain.ContentContextFeedbackInput, sources domain.ContextSources) (domain.ContentContextFeedbackEvent, error) {
+	return e.store.AddScopedContentContextFeedback(ctx, timelineID, input, sources)
 }
 
 func (e *Engine) UndoContentContextFeedback(ctx context.Context, id string) (domain.ContentContextFeedbackEvent, error) {

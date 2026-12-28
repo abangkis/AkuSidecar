@@ -296,7 +296,7 @@ export function buildTimelineContentContextPath(id, limit = CONTENT_CONTEXT_DEFA
 // A drawer opening starts a fresh local lookup. The pending object also fences
 // responses from an earlier opening of the same post.
 export function beginTimelineContentContextLookup(cache, id) {
-  const pending = { status: "loading", matches: [], topicInsights: [], feedbackDirty: false };
+  const pending = { status: "loading", matches: [], topicInsights: [] };
   cache.set(id, pending);
   return pending;
 }
