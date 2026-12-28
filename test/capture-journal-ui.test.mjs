@@ -21,30 +21,25 @@ test("the banner only changes a button's disabled state when the caller supplies
   assert.equal(banner.action.disabled, false);
 });
 
-test("polling leaves both Codex usage recovery buttons disabled until the request settles", async t => {
-  const originalWindow = globalThis.window;
-  t.after(() => {
-    if (originalWindow === undefined) delete globalThis.window;
-    else globalThis.window = originalWindow;
-  });
-  globalThis.window = { confirm: () => true };
+test("polling leaves both Codex usage recovery buttons disabled until the request settles", async () => {
+  const paused = { enabled: true, state: "usage_limit_paused" };
 
   const $ = elements();
   let complete;
   const pending = new Promise(resolve => { complete = resolve; });
   const requests = [];
   const autoUpdate = createAutoUpdateUi({
-    $, state: { bootstrap: {} }, api: (path, options) => { requests.push({ path, options }); return pending; },
+    $, state: { bootstrap: { autoUpdate: paused } }, confirmAction: async () => true, api: (path, options) => { requests.push({ path, options }); return pending; },
     renderNativeReaderNotice() {}, renderTimelineActions() {}, setNoticeText() {}, showError(error) { throw error; },
     humanize: String, formatTokenCount: String, formatDate: String,
   });
-  const paused = { enabled: true, state: "usage_limit_paused" };
   const timeline = $("#auto-update-timeline-settings");
   const settings = $("#confirm-codex-usage-restored");
   autoUpdate.renderAutoUpdateStatus(paused);
   assert.equal(timeline.textContent, "Confirm usage restored");
 
   const recovery = autoUpdate.confirmCodexUsageRestored();
+  await Promise.resolve();
   assert.equal(timeline.disabled, true);
   assert.equal(settings.disabled, true);
   try {

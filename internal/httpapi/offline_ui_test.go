@@ -20,6 +20,9 @@ func TestRetainedUIOfflineChrome(t *testing.T) {
 	if chrome == "" {
 		t.Skip("set AKU_OFFLINE_CHROME for isolated UI fixtures")
 	}
+	t.Run("confirmations", func(t *testing.T) {
+		runOfflineUIFixture(t, chrome, "confirmations-ui-fixture.mjs", t.TempDir())
+	})
 	t.Run("timeline-feedback", func(t *testing.T) {
 		runOfflineUIFixture(t, chrome, "timeline-feedback-ui-fixture.mjs", t.TempDir())
 	})

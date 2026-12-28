@@ -1,3 +1,4 @@
+import { askAction } from "./action-confirmation.js";
 const endpoint = "/api/recommendation/rules";
 
 const topicKey = value => value.trim().replace(/\s+/gu, " ").toLowerCase();
@@ -86,8 +87,13 @@ export function bindReaderRules({ $, api, showError }) {
       const title = document.createElement("span");
       title.textContent = ruleSummary(rule);
       const controls = document.createElement("div");
-      controls.append(action("Edit", () => edit(index)), " ", action("Forget", () => {
-        if (window.confirm("Forget this local rule? Original More and Less feedback will remain.")) {
+      controls.append(action("Edit", () => edit(index)), " ", action("Forget", async event => {
+        const original = snapshot;
+        const approved = await askAction({
+          trigger: event.currentTarget, anchor: row, title: "Forget this rule?",
+          detail: "Original More and Less feedback will remain.", label: "Forget rule", warning: true,
+        });
+        if (approved && !busy && panel.open && snapshot === original && snapshot.rules[index] === rule) {
           return sync(snapshot.rules.filter((_, i) => i !== index));
         }
       }));

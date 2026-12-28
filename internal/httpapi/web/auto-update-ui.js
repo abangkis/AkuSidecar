@@ -1,3 +1,4 @@
+import { askAction } from "./action-confirmation.js";
 import { captureBehaviorDiagnostics } from "./capture-behavior-status.js";
 import { confirmSourceCaptureRecovery, renderSourceCapturePause } from "./source-capture-pause.js";
 import { renderOperationalBanner } from "./operational-banner.js";
@@ -12,10 +13,11 @@ export function preparedRecommendationLabel(version) {
 }
 
 export function createAutoUpdateUi({
-  clearNotice,
+  confirmAction = askAction, clearNotice,
   $, api, formatDate, formatSchedulerMoment, formatTokenCount, humanize, renderNativeReaderNotice, renderSession, renderTimelineActions, setNoticeText, setView, showError, sourceLabel, startPolling, state
 }) {
   let restoringCodexUsage = false;
+  let resettingBudget = false;
 
   function renderAutoUpdateStatus(status) {
     if (status?.preparedBatches?.length && state.emptyBatchNotice) {
@@ -160,7 +162,7 @@ export function createAutoUpdateUi({
     budget.textContent = `${formatTokenCount(quotaUsed)} of ${formatTokenCount(dailyBudget)} quota used${actual}${manualReset} · ${formatTokenCount(dailyRemaining)} remaining · resets ${formatDate(status.budgetResetAt)}`;
     budgetDetail.textContent = `${formatTokenCount(automaticRemaining)} automatic · ${formatTokenCount(reserve)} user reserve`;
     const usageLimitPaused = status.state === "usage_limit_paused";
-    if (reset) reset.disabled = Boolean(state.session);
+    if (reset) reset.disabled = resettingBudget || Boolean(state.session);
     if (confirmRestored) {
       confirmRestored.classList.toggle("hidden", !usageLimitPaused);
       confirmRestored.disabled = restoringCodexUsage || Boolean(state.session);
@@ -223,8 +225,7 @@ export function createAutoUpdateUi({
 
   function handleAutoUpdateTimelineAction() {
     if (state.bootstrap?.autoUpdate?.state === "usage_limit_paused") {
-      confirmCodexUsageRestored();
-      return;
+      return confirmCodexUsageRestored($("#auto-update-timeline-settings"));
     }
     openAutoUpdateSettings();
   }
@@ -234,8 +235,19 @@ export function createAutoUpdateUi({
       showError(new Error("Finish or cancel the active check before resetting today’s Auto Update quota."));
       return;
     }
-    if (!window.confirm("Reset today’s local Auto Update quota? Usage history remains intact, but automatic work may start again and spend more model tokens today.")) return;
+    if (resettingBudget) return;
     const button = $("#reset-auto-update-budget");
+    const resetAt = state.bootstrap?.autoUpdate?.budgetResetAt;
+    const lastReset = state.bootstrap?.autoUpdate?.lastManualBudgetResetAt;
+    if (!await confirmAction({
+      trigger: button, anchor: button.closest(".settings-row"), title: "Reset today’s quota?",
+      detail: "Automatic checks may spend more tokens today. Usage history and any Codex pause stay unchanged.",
+      label: "Reset quota", warning: true,
+    })) return;
+    const status = state.bootstrap?.autoUpdate;
+    if (resettingBudget || state.session || status?.budgetResetAt !== resetAt ||
+        status?.lastManualBudgetResetAt !== lastReset) return;
+    resettingBudget = true;
     button.disabled = true;
     try {
       const { autoUpdate } = await api("/api/auto-update/budget/reset", { method: "POST" });
@@ -249,6 +261,7 @@ export function createAutoUpdateUi({
     } catch (error) {
       showError(error);
     } finally {
+      resettingBudget = false;
       button.disabled = Boolean(state.session);
     }
   }
@@ -256,8 +269,13 @@ export function createAutoUpdateUi({
   async function confirmXCaptureRecovery() {
     const pause = state.bootstrap?.autoUpdate?.sourceCapturePause;
     if (!pause) return;
-    if (!window.confirm("Have you completed verification manually in X? This allows another capture attempt; it does not verify X automatically or turn Auto Update on.")) return;
     const button = $("#confirm-x-capture-recovery");
+    if (button.disabled || !await confirmAction({
+      trigger: button, anchor: $("#x-capture-pause"), title: "Completed verification in X?",
+      detail: "This allows another capture attempt. It won’t verify X for you or turn on Auto Update.",
+      label: "Allow retry",
+    })) return;
+    if (button.disabled || state.bootstrap?.autoUpdate?.sourceCapturePause?.id !== pause.id) return;
     button.disabled = true;
     try {
       const { autoUpdate } = await confirmSourceCaptureRecovery(api, pause, true);
@@ -267,13 +285,21 @@ export function createAutoUpdateUi({
     finally { button.disabled = false; }
   }
 
-  async function confirmCodexUsageRestored() {
+  async function confirmCodexUsageRestored(origin) {
     if (restoringCodexUsage) return;
     if (state.session) {
       showError(new Error("Finish or cancel the active check before confirming restored Codex usage."));
       return;
     }
-    if (!window.confirm("Confirm that your Codex usage limit has been restored? Auto Update may resume immediately.")) return;
+    const button = origin?.currentTarget || origin || $("#confirm-codex-usage-restored");
+    const pauseAt = state.bootstrap?.autoUpdate?.usageLimitPausedAt;
+    if (state.bootstrap?.autoUpdate?.state !== "usage_limit_paused" || !await confirmAction({
+      trigger: button, anchor: button.closest?.(".settings-row, .auto-update-timeline-status"),
+      title: "Codex usage restored?", detail: "Auto Update may resume immediately and use model tokens.",
+      label: "Confirm restored", warning: true,
+    })) return;
+    const status = state.bootstrap?.autoUpdate;
+    if (restoringCodexUsage || state.session || status?.state !== "usage_limit_paused" || status.usageLimitPausedAt !== pauseAt) return;
     restoringCodexUsage = true;
     const buttons = [$("#confirm-codex-usage-restored"), $("#auto-update-timeline-settings")].filter(Boolean);
     for (const button of buttons) button.disabled = true;

@@ -1,3 +1,22 @@
+.action-confirmation {
+  grid-column: 1 / -1; min-width: 0; max-width: 100%; margin: 10px 0;
+  color: var(--text); background: var(--panel-raised); border: 1px solid var(--line-strong);
+  border-left: 3px solid var(--accent); border-radius: 12px; padding: 16px;
+  overflow-wrap: anywhere; font-size: 0.93rem; text-align: left; scroll-margin-block: 16px;
+}
+.action-confirmation.is-warning { border-left-color: var(--amber); }
+dialog.action-confirmation {
+  width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); margin: auto;
+  border-left-color: var(--danger); padding: 22px; box-shadow: 0 16px 60px #0007;
+}
+dialog.action-confirmation::backdrop { background: rgb(4 9 7 / 72%); }
+.action-confirmation > strong { font-size: 1rem; }
+.action-confirmation > p { margin: 6px 0 16px; font-size: 0.88rem; color: var(--muted); line-height: 1.5; }
+.action-confirmation > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+.action-confirmation > div button { max-width: 100%; min-height: 40px; white-space: normal; }
+
+.auto-update-timeline-status + .action-confirmation { width: min(100%, var(--stream-width)); margin: -8px auto 18px; }
+
 :root {
   color-scheme: dark;
   --background: #0a0d0c;

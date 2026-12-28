@@ -1,3 +1,4 @@
+import { askAction } from "./action-confirmation.js";
 
 
 export function createTimelineAiUi({
@@ -130,18 +131,19 @@ export function createTimelineAiUi({
     target.addEventListener("change", syncScopeNotice);
     syncScopeNotice();
     fields.append(target, reason, scopeNotice);
+    const author = entry.evidence?.author || entry.item?.author;
     const notAI = document.createElement("button");
     notAI.type = "button";
     notAI.textContent = "Mark as not AI-generated";
-    notAI.addEventListener("click", () => applyAIFeedback(entry.id, "not_ai", target, reason, notAI));
+    notAI.addEventListener("click", () => applyAIFeedback(entry.id, "not_ai", target, reason, notAI, author));
     const unsure = document.createElement("button");
     unsure.type = "button";
     unsure.textContent = "Unsure · Review more deeply";
-    unsure.addEventListener("click", () => applyAIFeedback(entry.id, "unsure", target, reason, unsure));
+    unsure.addEventListener("click", () => applyAIFeedback(entry.id, "unsure", target, reason, unsure, author));
     const isAI = document.createElement("button");
     isAI.type = "button";
     isAI.textContent = "Mark as AI-generated";
-    isAI.addEventListener("click", () => applyAIFeedback(entry.id, "ai", target, reason, isAI));
+    isAI.addEventListener("click", () => applyAIFeedback(entry.id, "ai", target, reason, isAI, author));
     const decisions = document.createElement("div");
     decisions.className = "ai-feedback-decisions";
     decisions.append(notAI, unsure, isAI);
@@ -177,11 +179,16 @@ export function createTimelineAiUi({
     return { badge, details };
   }
 
-  async function applyAIFeedback(timelineId, verdict, target, reason, trigger) {
-    if (target.value === "account" && !window.confirm(
-      "Apply this as an explicit account-level AI rule? It will affect posts from the same captured account identity, but never Timeline ranking or preference learning."
-    )) {
-      return;
+  async function applyAIFeedback(timelineId, verdict, target, reason, trigger, author) {
+    if (trigger.disabled) return;
+    if (target.value === "account") {
+      const originalReason = reason.value;
+      const approved = await askAction({
+        trigger, anchor: trigger.parentElement, title: "Apply to " + (author || "this account") + "?",
+        detail: "This rule affects AI classification for the same captured account. Timeline ranking and preference learning stay unchanged.",
+        label: trigger.textContent, warning: true,
+      });
+      if (!approved || trigger.disabled || target.value !== "account" || reason.value !== originalReason) return;
     }
     trigger.disabled = true;
     try {

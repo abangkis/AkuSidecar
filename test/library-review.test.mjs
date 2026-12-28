@@ -40,11 +40,10 @@ test("Spring Cleaning expires missing previews but preserves transient errors an
 test("Skipping a suggestion and cancelling Done do not call the API or change ownership", async (t) => {
   const state = { library: { items: [], mutationLoading: false } };
   const events = [];
-  const ui = createLibraryUi({ state, api: () => events.push("write"), $: () => null,
+  const ui = createLibraryUi({ state, confirmAction: async () => false, api: () => events.push("write"), $: () => null,
     sourceLabel: () => "X", formatDate: () => "" });
   const entry = { id: "one", saved: true, retentionTier: "full_copy", fullContent: "text" };
-  t.after(() => { delete globalThis.window; delete globalThis.document; });
-  globalThis.window = { confirm: () => false };
+  t.after(() => { delete globalThis.document; });
   globalThis.document = { createElement: () => ({
     dataset: {}, children: [], setAttribute() {}, append(...nodes) { this.children.push(...nodes); },
     addEventListener(type, handler) { this[type] = handler; }, remove() { this.removed = true; },

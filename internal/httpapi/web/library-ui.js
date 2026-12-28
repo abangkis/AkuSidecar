@@ -1,6 +1,8 @@
+import { askAction } from "./action-confirmation.js";
 import { invalidateMemoryViews, reviewStillCurrent, savedReviewEffect, savedCopyState, LIBRARY_TAB_CLEANING, LIBRARY_TAB_LIBRARY, LIBRARY_TAB_SAVED, buildLibraryDonePath, buildLibraryForgetPath, buildLibraryKeepPath, buildLibraryReleasePath, buildLibraryRemovePath, buildLibraryRequestPath, buildLibraryStorageRequestPath, buildSavedLibraryRequestPath, formatLibraryStorageBytes, formatLibraryTier, libraryDoneConfirmation, libraryForgetConfirmation, libraryHasFullContent, libraryKeepConfirmation, libraryReleaseConfirmation, libraryRemoveConfirmation, mergeLibraryPage, normalizeLibraryFilters, normalizeLibraryStorageReport, normalizeLibraryTab } from "./library-state.js";
 
 export function createLibraryUi({
+  confirmAction = askAction,
   $, api, buildSourceIcon, configureNativePostLink, formatDate, safeMediaUrl, safeSourceUrl, sourceDescriptors, sourceLabel, state
 }) {
   function setLibraryTab(tab, focus = false) {
@@ -779,14 +781,14 @@ export function createLibraryUi({
         ? "Keeping…" : "Keep in Library";
       keep.disabled = state.library.mutationLoading || !copyState.canKeep;
       keep.setAttribute("aria-describedby", savedNote.id);
-      keep.addEventListener("click", () => keepSavedItem(item));
+      keep.addEventListener("click", () => keepSavedItem(item, keep));
       const done = document.createElement("button");
       done.type = "button";
       done.className = "secondary-button library-detail-done";
       done.textContent = state.library.mutationLoading && state.library.mutationAction === "done"
         ? "Finishing…" : "Done";
       done.disabled = state.library.mutationLoading;
-      done.addEventListener("click", () => doneSavedItem(item));
+      done.addEventListener("click", () => doneSavedItem(item, done));
       savedActions.append(savedHeading, savedNote);
       if (!item.permanentKeep) savedActions.append(keep);
       savedActions.append(done);
@@ -822,18 +824,18 @@ export function createLibraryUi({
     release.textContent = state.library.mutationLoading && state.library.mutationAction === "release" ? "Releasing…" : "Release full copy";
     release.disabled = state.library.mutationLoading || item.retentionTier !== "full_copy" || item.saved;
     release.setAttribute("aria-describedby", releaseNote.id);
-    release.addEventListener("click", () => releaseLibraryItem(item));
+    release.addEventListener("click", () => releaseLibraryItem(item, release));
     const removeNote = document.createElement("p");
     removeNote.className = "library-detail-action-note";
     removeNote.id = "library-remove-note";
     removeNote.textContent = "Remove clears this item from Saved, Library and linked topics. You can save it again.";
     const remove = document.createElement("button");
     remove.type = "button";
-    remove.className = "secondary-button";
+    remove.className = "secondary-button library-detail-remove";
     remove.textContent = state.library.mutationLoading && state.library.mutationAction === "remove" ? "Removing…" : item.saved ? "Remove from device" : "Remove from Library";
     remove.disabled = state.library.mutationLoading;
     remove.setAttribute("aria-describedby", removeNote.id);
-    remove.addEventListener("click", () => removeLibraryItem(item));
+    remove.addEventListener("click", () => removeLibraryItem(item, remove));
     const forgetNote = document.createElement("p");
     forgetNote.className = "library-detail-action-note library-detail-action-note-danger";
     forgetNote.id = "library-forget-note";
@@ -844,7 +846,7 @@ export function createLibraryUi({
     forget.textContent = state.library.mutationLoading && state.library.mutationAction === "forget" ? "Forgetting…" : "Forget permanently";
     forget.disabled = state.library.mutationLoading;
     forget.setAttribute("aria-describedby", forgetNote.id);
-    forget.addEventListener("click", () => forgetLibraryItem(item));
+    forget.addEventListener("click", () => forgetLibraryItem(item, forget));
     actions.append(actionHeading);
     if (item.retentionTier === "full_copy") actions.append(releaseNote, release);
     actions.append(removeNote, remove, forgetNote, forget);
@@ -859,27 +861,27 @@ export function createLibraryUi({
     return fragment;
   }
 
-  function removeLibraryItem(item) {
-    return mutateLibraryItem(item, "remove");
+  function removeLibraryItem(item, trigger) {
+    return mutateLibraryItem(item, "remove", trigger);
   }
 
-  function releaseLibraryItem(item) {
-    return mutateLibraryItem(item, "release");
+  function releaseLibraryItem(item, trigger) {
+    return mutateLibraryItem(item, "release", trigger);
   }
 
-  function forgetLibraryItem(item) {
-    return mutateLibraryItem(item, "forget");
+  function forgetLibraryItem(item, trigger) {
+    return mutateLibraryItem(item, "forget", trigger);
   }
 
-  function keepSavedItem(item) {
-    return mutateLibraryItem(item, "keep");
+  function keepSavedItem(item, trigger) {
+    return mutateLibraryItem(item, "keep", trigger);
   }
 
-  function doneSavedItem(item) {
-    return mutateLibraryItem(item, "done");
+  function doneSavedItem(item, trigger) {
+    return mutateLibraryItem(item, "done", trigger);
   }
 
-  async function mutateLibraryItem(item, action) {
+  async function mutateLibraryItem(item, action, trigger) {
     if (!item?.id || state.library.mutationLoading) return;
     if (action === "keep" && (!item.saved || !savedCopyState(item).canKeep)) return;
     const config = action === "keep"
@@ -926,7 +928,16 @@ export function createLibraryUi({
         failure: "Library did not confirm the local removal.",
         notice: "Removed locally. You can save this item again.",
       };
-    if (config.confirm && !window.confirm(config.confirm(item))) return;
+    const danger = ["forget", "release", "remove"].includes(action);
+    const label = trigger?.textContent || action;
+    const title = Array.from(item.title || "");
+    const preview = title.length > 96 ? title.slice(0, 95).join("") + "…" : item.title;
+    if (!await confirmAction({
+      trigger, anchor: trigger?.closest(".library-saved-actions") || trigger,
+      title: action === "done" ? "Done reading?" : label + "?", detail: config.confirm({ ...item, title: preview }), label, danger,
+      warning: action === "done" && savedCopyState(item).canKeep,
+    })) return;
+    if (state.library.mutationLoading || state.library.selectedItem !== item || state.library.selectedId !== item.id) return;
     state.library.mutationLoading = true;
     state.library.mutationAction = action;
     state.library.mutationError = null;

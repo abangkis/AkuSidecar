@@ -117,7 +117,7 @@ export function buildLibraryDonePath(id) {
 
 export function libraryKeepConfirmation(item = {}) {
   const title = String(item?.title ?? "").trim() || "this memory";
-  return `Keep “${title}” in Library? This keeps the locally available full copy after it leaves Saved.`;
+  return `“${title}” will leave Saved. Library keeps the locally available full copy.`;
 }
 
 export function invalidateMemoryViews(state, item, response) {
@@ -171,22 +171,22 @@ export function savedCopyState(item = {}) {
 
 export function libraryDoneConfirmation(item = {}) {
   const title = String(item?.title ?? "").trim() || "this memory";
-  return `Done reading “${title}”? It will leave Saved. ${savedCopyState(item).effect}`;
+  return `“${title}” will leave Saved. ${savedCopyState(item).effect}`;
 }
 
 export function libraryRemoveConfirmation(item = {}) {
   const title = String(item?.title ?? "").trim() || "this memory";
-  return `Remove “${title}” from Personal Memory on this device? This removes the local Library copy, Saved entry and linked topic evidence. Past topic summaries may still mention it. You can save it again.`;
+  return `This removes the local Library copy, Saved entry and linked topic evidence for “${title}”. Past topic summaries may still mention it. You can save it again.`;
 }
 
 export function libraryForgetConfirmation(item = {}) {
   const title = String(item?.title ?? "").trim() || "this memory";
-  return `Forget “${title}” permanently? This removes the Saved entry, Library copy and linked topic evidence and blocks automatic recapture of the same source item. Past topic summaries may still mention it. This cannot be undone without a reset.`;
+  return `This permanently removes the Saved entry, Library copy and linked topic evidence for “${title}”. It blocks automatic recapture of the same source item. Past topic summaries may still mention it. This cannot be undone without a reset.`;
 }
 
 export function libraryReleaseConfirmation(item = {}) {
   const title = String(item?.title ?? "").trim() || "this memory";
-  return `Release the full copy for “${title}”? This removes the item from Library and permanently deletes the stored text. Only recall metadata stays on this device.`;
+  return `“${title}” will leave Library. This permanently deletes the stored text. Only recall metadata stays on this device.`;
 }
 
 export function libraryFilterKey(filters = {}) {

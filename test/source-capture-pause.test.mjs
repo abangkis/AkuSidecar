@@ -31,14 +31,8 @@ test('recovery makes no request without explicit confirmation and never changes 
   assert.equal(reply.autoUpdate.enabled, false);
 });
 
-test('restored X pause renders with Auto Update off and remains locked across polling until confirmation completes', async t => {
-  const originalWindow = globalThis.window;
-  t.after(() => {
-    if (originalWindow === undefined) delete globalThis.window;
-    else globalThis.window = originalWindow;
-  });
+test('restored X pause renders with Auto Update off and remains locked across polling until confirmation completes', async () => {
   let confirmed = false;
-  globalThis.window = { confirm: () => confirmed };
 
   const paused = { enabled: false, state: 'disabled', sourceCapturePause: {
     id: 'persisted-pause', category: 'x_human_verification', message: 'Manual verification required',
@@ -53,6 +47,7 @@ test('restored X pause renders with Auto Update off and remains locked across po
   };
   const state = { bootstrap: { autoUpdate: paused } };
   const ui = createAutoUpdateUi({
+    confirmAction: async () => confirmed,
     $: selector => nodes[selector] ?? null,
     state, renderNativeReaderNotice() {}, showError(error) { throw error; },
     api: (...args) => { calls.push(args); return pending; },
@@ -65,6 +60,7 @@ test('restored X pause renders with Auto Update off and remains locked across po
 
   confirmed = true;
   const recovery = ui.confirmXCaptureRecovery();
+  await Promise.resolve();
   try {
     ui.renderAutoUpdateStatus(paused);
     assert.equal(nodes['#confirm-x-capture-recovery'].disabled, true);
