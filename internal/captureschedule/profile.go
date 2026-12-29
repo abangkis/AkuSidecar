@@ -26,6 +26,7 @@ type Observation struct {
 	FirstMS                        int64
 	FollowUpMS                     []int64
 	Candidates                     int
+	Keys                           int
 	EvaluationMS                   int64
 }
 
@@ -54,6 +55,11 @@ type Profile struct {
 	Completed, Failed, ReadinessFailed, Ready int
 	WithCandidates, WithFollowUp              int
 	First, FollowUp, Evaluation               Timing
+	PeakBrowserMS                             int64
+	PeakFirstMS, PeakFollowUpMS               int64
+	PeakKeys                                  int
+	// Newest usable Instagram runs first. Failures are not dry captures.
+	InstagramProductive [8]bool
 }
 
 func (p Profile) Status(at time.Time) string {
@@ -112,6 +118,9 @@ func Summarize(source domain.Source, version string, before time.Time, samples [
 		}
 		p.Completed++
 		if o.Ready {
+			if source == domain.SourceInstagram && p.Ready < len(p.InstagramProductive) {
+				p.InstagramProductive[p.Ready] = o.Candidates > 0
+			}
 			p.Ready++
 		}
 		if o.Candidates > 0 {
@@ -122,11 +131,17 @@ func Summarize(source domain.Source, version string, before time.Time, samples [
 		}
 		first = append(first, o.FirstMS)
 		n := len(next)
+		total := o.FirstMS
+		p.PeakFirstMS = max(p.PeakFirstMS, o.FirstMS)
 		for _, d := range o.FollowUpMS {
 			if d > 0 {
 				next = append(next, d)
+				total += d
+				p.PeakFollowUpMS = max(p.PeakFollowUpMS, d)
 			}
 		}
+		p.PeakBrowserMS = max(p.PeakBrowserMS, total)
+		p.PeakKeys = max(p.PeakKeys, o.Keys)
 		if len(next) > n {
 			p.WithFollowUp++
 		}

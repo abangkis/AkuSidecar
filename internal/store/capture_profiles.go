@@ -16,7 +16,7 @@ import (
 // The date filter is coarse; Go enforces the exact RFC3339Nano boundary.
 const captureHistorySQL = `
 WITH recent AS MATERIALIZED (
- SELECT id,completed_at FROM sessions NOT INDEXED
+ SELECT id,completed_at,json_extract(coverage_json,'$.captureBudgetShadow.profiles[0].decisions') AS ledger FROM sessions NOT INDEXED
  WHERE status IN ('completed','partial','failed')
  AND julianday(completed_at) BETWEEN julianday(?) AND julianday(?)
  AND json_extract(coverage_json,'$.delivery')='prepared'
@@ -30,6 +30,8 @@ SELECT s.completed_at,r.source,r.status,
  COALESCE(json_extract(r.coverage_json,'$.adapterVersion'),''),
  COALESCE(json_extract(r.coverage_json,'$.sourceReadinessState'),''),
  COALESCE(json_extract(r.error_json,'$.code'),''),
+ (SELECT COALESCE(sum(json_extract(d.value,'$.usedKeys')),0)
+  FROM json_each(s.ledger) d WHERE json_extract(d.value,'$.source')=r.source),
  (SELECT count(*) FROM candidate_assessments a WHERE a.run_id=r.id
   AND julianday(a.created_at)<=julianday(s.completed_at)),
  (SELECT COALESCE(sum(CASE WHEN provider_execution_ms>0 THEN provider_execution_ms
@@ -71,7 +73,7 @@ func (s *Store) CaptureProfiles(ctx context.Context, before time.Time) (map[doma
 		var completed, status, readiness, code, raw string
 		var source domain.Source
 		var o captureschedule.Observation
-		if err = rows.Scan(&completed, &source, &status, &o.Version, &readiness, &code, &o.Candidates, &o.EvaluationMS, &raw); err != nil {
+		if err = rows.Scan(&completed, &source, &status, &o.Version, &readiness, &code, &o.Keys, &o.Candidates, &o.EvaluationMS, &raw); err != nil {
 			return nil, err
 		}
 		o.Completed, err = time.Parse(time.RFC3339Nano, completed)
