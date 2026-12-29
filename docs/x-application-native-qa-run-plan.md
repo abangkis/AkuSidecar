@@ -1,12 +1,15 @@
 # Native X application QA: preparation and operator plan
 
-## Current readiness
+> Use a newly prepared, reviewed plan for the exact build under test.
+> Earlier executions and their approvals apply only to those plans.
 
-The published base is `d24d882969a0817649c56b1a3d7345fbf6b8bc6e`. Preparation
+## Recorded readiness
+
+The recorded base was `d24d882969a0817649c56b1a3d7345fbf6b8bc6e`. Preparation
 `1617147ae968446cb6887b138d4edd7f`, with the separately pinned uncommitted
 capture-start controller, passed one explicitly authorized native execution:
 startup, one observation/two post blocks, reader foreground/post navigation,
-observed backend overlap and full cleanup. See [the accepted journey](x-unified-native-qa-1617147.md).
+observed backend overlap and full cleanup. See [the accepted journey](https://github.com/abangkis/AkuSidecar/blob/e61287876b17cc13d6116e31a4375728230d66c3/docs/x-unified-native-qa-1617147.md).
 The earlier 856c7939 trial's missing-overlap verdict is unchanged. Native execution
 remains separately gated; never reuse a consumed preparation or permission.
 
@@ -18,7 +21,7 @@ the native pilot, execute the driver, inspect the retained manifest/profile,
 acquire its lease, create a database or start a browser. Invoke it with:
 
 ```powershell
-.\runtime\dev\headless-worker\node.exe .\scripts\prepare-x-application-qa.mjs
+.\runtime\dev\capture-worker\node.exe .\scripts\prepare-x-application-qa.mjs
 ```
 
 Output is under `build/x-application-qa-prepared/<id>`. Its `prepared-review.json`
@@ -59,8 +62,8 @@ native attempt. Never rerun them or reset their execution claims. The second
 instance/collector remains retained because application cleanup was uncertain;
 the new source correction does not retroactively upgrade its cleanup verdict.
 The third attempt verified cleanup and its new disposable collector was removed;
-its overlap acceptance remains open. See [the third attempt](x-unified-native-qa-d24d882.md).
-See [the recorded outcome](x-unified-native-qa-fb36e37b.md). Prepare a fresh package
+its overlap acceptance remains open. See [the third attempt](https://github.com/abangkis/AkuSidecar/blob/e61287876b17cc13d6116e31a4375728230d66c3/docs/x-unified-native-qa-d24d882.md).
+See [the recorded outcome](https://github.com/abangkis/AkuSidecar/blob/e61287876b17cc13d6116e31a4375728230d66c3/docs/x-unified-native-qa-fb36e37b.md). Prepare a fresh package
 after the current source changes; no new native execution is authorized here.
 
 ## Shared ownership and one application journey

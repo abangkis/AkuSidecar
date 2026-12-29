@@ -1,6 +1,10 @@
 # Daily X main-dev activation and rollback
 
-## Current ordinary development procedure (2026-10-28)
+> This package reference includes the October 2026 handoff. For new
+> development builds, check the current Sidecar README and active maintenance
+> holds first. Preparing a package grants no activation or session transfer.
+
+## Ordinary development procedure (2026-10-28)
 
 The canonical daily executable is `runtime/dev/aku-sidecar.exe`. Keep the existing
 build/restart entry points; concurrency is an optional capability delivered with
@@ -86,12 +90,12 @@ The default build/restart remains fast; the regression runner is opt-in.
 
 The next increments adapt optional ownership and X routing to ordinary behavior,
 then prove daily use under explicit operational/derivation authorization. See
-the [current design sequence](x-daily-development-design.md).
+the [original design sequence](https://github.com/abangkis/AkuSidecar/blob/e61287876b17cc13d6116e31a4375728230d66c3/docs/x-daily-development-design.md).
 
 ## Historical sealed-package preparation and handoff
 
 The preparer supports two explicit payload contracts: the historical v1
-dedicated-reader package and the v2 [main-profile connection](x-main-profile-connection-design.md).
+dedicated-reader package and the v2 [main-profile connection](https://github.com/abangkis/AkuSidecar/blob/e61287876b17cc13d6116e31a4375728230d66c3/docs/x-main-profile-connection-design.md).
 `--reader-source=main` selects v2, containing `main-browser-transport` and a
 `capture.xReaderSource: main` proposal without xReaderProfile. Omitting the option
 retains the dedicated-reader route; no profile is selected automatically.
