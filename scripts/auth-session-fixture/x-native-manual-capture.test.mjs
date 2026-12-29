@@ -190,7 +190,7 @@ test('production X worker and vendored parser execute on synthetic DOM',async()=
   const transport=syntheticCaptureTransport({websocket:true});const port=await syntheticCapturePort(pins,transport,bridgePath);
   const result=await port.execute({id:9,op:'manual_capture',owner:1,role:'collector',handle:'collector-handle',request:request()});
   const observation=JSON.parse(result.observationJSON),block=observation.snapshots[0].blocks[0];
-  assert.equal(block.text,'Synthetic native worker parser evidence.');assert.equal(block.platformId,'x:status:1908123456789012346');assert.equal(observation.snapshots[0].adapterVersion,'x-dom-v25');assert.equal(transport.closed,true);
+  assert.equal(block.text,'Synthetic native worker parser evidence.');assert.equal(block.platformId,'x:status:1908123456789012346');assert.equal(observation.snapshots[0].adapterVersion,'x-dom-v26');assert.equal(transport.closed,true);
   await assert.rejects(port.execute({id:12,op:'manual_capture',owner:1,role:'collector',handle:'collector-handle',request:request()}));
   assert.equal(transport.events.filter(method=>method==='Target.createTarget').length,1);
 });
