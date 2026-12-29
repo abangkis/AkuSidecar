@@ -44,8 +44,9 @@ func timing(values []int64) Timing {
 }
 
 // Counters retain their denominators. Completed includes empty captures;
-// failures only affect reliability. Evaluation measures cumulative candidate
-// evaluation latency per evaluated run, excluding the shared event resolver.
+// failures only affect reliability. WithCandidates counts runs with assessed
+// candidates, including ones that did not reach the Timeline. Evaluation is
+// cumulative provider time per evaluated run, excluding queue and resolver.
 type Profile struct {
 	Source                                    domain.Source
 	Version                                   string
@@ -85,7 +86,12 @@ func Summarize(source domain.Source, version string, before time.Time, samples [
 		if o.Completed.IsZero() || !o.Completed.Before(before) || before.Sub(o.Completed) > MaxAge {
 			continue
 		}
-		if o.Version != version && !(o.Version == "" && o.Failed) {
+		// Stop at a version transition, including on rollback. An anonymous
+		// readiness failure from the previous deployment must not leak across.
+		if o.Version != "" && o.Version != version {
+			break
+		}
+		if o.Version == "" && !o.Failed {
 			continue
 		}
 		if o.Failed {

@@ -16,6 +16,8 @@ func TestProfileSeparatesYieldsTimingAndReliability(t *testing.T) {
 		{Completed: ago(2), Failed: true, ReadinessFailed: true},
 		{Completed: ago(4), Version: "a", Failed: true, FirstMS: 8000},
 		{Completed: ago(5), Version: "old", FirstMS: 6000},
+		{Completed: ago(7), Failed: true, ReadinessFailed: true},
+		{Completed: ago(8), Version: "a", FirstMS: 6100},
 		{Completed: ago(6), FirstMS: 1000},
 		{Completed: now.Add(-MaxAge - time.Second), Version: "a", FirstMS: 6502},
 		{Completed: now, Version: "a", FirstMS: 6503},

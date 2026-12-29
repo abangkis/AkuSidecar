@@ -30,7 +30,7 @@ func TestCaptureProfilesSnapshot(t *testing.T) {
 		exec(`INSERT INTO sessions(id,intent,status,max_items_per_source,max_items_total,coverage_json,created_at,completed_at)
          VALUES(?,'fixture',?,3,5,?,?,?)`, id, status, coverage, at(-time.Minute), done)
 		exec(`INSERT INTO runs(id,session_id,source,ordinal,status,stage,created_at,completed_at,coverage_json)
-         VALUES(?,?,'x',0,'completed','completed',?,?,json_object('adapterVersion',?,'sourceReadinessState','feed_ready'))`, id, id, at(-time.Minute), at(-time.Second), adapter)
+         VALUES(?,?,'x',0,'completed','completed',?,?,json_object('adapterVersion',?,'sourceReadinessState','feed_ready'))`, id, id, at(-time.Minute), at(-3*time.Second), adapter)
 		exec(`INSERT INTO bridge_commands(id,run_id,type,status,payload_json,created_at,claimed_at,completed_at)
          VALUES(?,?,'collect_visible','completed',?,?,?,?)`, id, id, payload(1, route), at(-time.Minute), at(-48*time.Second), at(-40*time.Second))
 	}
@@ -39,7 +39,7 @@ func TestCaptureProfilesSnapshot(t *testing.T) {
 	seed("failure", "failed", "", "bridge", at(-time.Second))
 	exec(`UPDATE runs SET status='failed',coverage_json='{}',error_json='{"code":"source_readiness_failed"}' WHERE id='failure'`)
 	exec(`UPDATE bridge_commands SET status='failed' WHERE id='failure'`)
-	seed("old", "completed", "legacy", "bridge", at(-time.Second))
+	seed("old", "completed", "legacy", "bridge", at(-2*time.Second))
 	seed("other", "completed", source.AdapterVersion, "headless", at(-time.Second))
 	seed("running", "running", source.AdapterVersion, "bridge", at(-time.Second))
 	seed("boundary", "completed", source.AdapterVersion, "bridge", at(0))
@@ -54,6 +54,10 @@ func TestCaptureProfilesSnapshot(t *testing.T) {
 		exec(`INSERT INTO reasoning_invocations(id,run_id,phase,provider,model,effort,duration_ms,status,created_at)
           VALUES(?,'good',?,'fixture','fixture','high',?,'completed',?)`, fmt.Sprint(i), phase, 5000*(i+1), at(-4*time.Second))
 	}
+	// Keep actual provider execution distinct from queue wait and wrapper
+	// overhead, including on older rows missing provider execution timing.
+	exec("UPDATE reasoning_invocations SET queue_wait_ms=1000 WHERE id='0'")
+	exec("UPDATE reasoning_invocations SET provider_execution_ms=8000 WHERE id='1'")
 	exec("PRAGMA query_only=ON")
 	profiles, err := s.CaptureProfiles(ctx, cutoff)
 	if err != nil {
@@ -62,7 +66,7 @@ func TestCaptureProfilesSnapshot(t *testing.T) {
 	p := profiles[domain.SourceX]
 	if p.Completed != 2 || p.WithCandidates != 1 || p.Ready != 2 || p.ReadinessFailed != 1 || p.Failed != 1 ||
 		p.WithFollowUp != 1 || p.First.MedianMS != 8000 || p.FollowUp.MedianMS != 4000 ||
-		p.Evaluation.Count != 1 || p.Evaluation.MedianMS != 15000 || profiles[domain.SourceInstagram].Status(cutoff) != "empty" {
+		p.Evaluation.Count != 1 || p.Evaluation.MedianMS != 12000 || profiles[domain.SourceInstagram].Status(cutoff) != "empty" {
 		t.Fatalf("unexpected profile %+v", p)
 	}
 	if _, err = s.CaptureProfiles(ctx, time.Time{}); err == nil {

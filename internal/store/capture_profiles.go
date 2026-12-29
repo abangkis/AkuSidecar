@@ -11,8 +11,9 @@ import (
 )
 
 // Bound the lookup before joining the command ledger. Read only metadata and
-// counts, never observations, candidate text, or model responses. The SQLite
-// date filter is coarse; Go enforces the exact RFC3339Nano boundary.
+// counts, never observations, candidate text, or model responses. Walk the
+// newest sessions first and join runs by session, not across all run history.
+// The date filter is coarse; Go enforces the exact RFC3339Nano boundary.
 const captureHistorySQL = `
 WITH recent AS MATERIALIZED (
  SELECT id,completed_at FROM sessions NOT INDEXED
@@ -31,7 +32,8 @@ SELECT s.completed_at,r.source,r.status,
  COALESCE(json_extract(r.error_json,'$.code'),''),
  (SELECT count(*) FROM candidate_assessments a WHERE a.run_id=r.id
   AND julianday(a.created_at)<=julianday(s.completed_at)),
- (SELECT COALESCE(sum(duration_ms),0) FROM reasoning_invocations i
+ (SELECT COALESCE(sum(CASE WHEN provider_execution_ms>0 THEN provider_execution_ms
+     ELSE max(0,duration_ms-queue_wait_ms) END),0) FROM reasoning_invocations i
   WHERE i.run_id=r.id AND phase='candidate_evaluation' AND status='completed'
   AND julianday(i.created_at)<=julianday(s.completed_at)
   AND provider!='local-index' AND model NOT IN ('none','local-deterministic')),
@@ -103,23 +105,22 @@ func readCaptureDurations(raw string, o *captureschedule.Observation) bool {
 	if json.Unmarshal([]byte(raw), &cs) != nil || len(cs) == 0 {
 		return false
 	}
+	seen := make([]bool, len(cs))
 	for _, c := range cs {
 		start, err := time.Parse(time.RFC3339Nano, c.Claimed)
 		if err != nil {
 			return false
 		}
 		end, err := time.Parse(time.RFC3339Nano, c.Done)
-		if err != nil || !end.After(start) || end.After(o.Completed) || c.Seq < 1 {
+		if err != nil || !end.After(start) || end.After(o.Completed) || c.Seq < 1 || c.Seq > len(cs) || seen[c.Seq-1] {
 			return false
 		}
+		seen[c.Seq-1] = true
 		if c.Status != "completed" && !o.Failed {
 			return false
 		}
 		ms := end.Sub(start).Milliseconds()
 		if c.Seq == 1 {
-			if o.FirstMS != 0 {
-				return false
-			}
 			o.FirstMS = ms
 		} else {
 			o.FollowUpMS = append(o.FollowUpMS, ms)
