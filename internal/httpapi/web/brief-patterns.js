@@ -1,4 +1,5 @@
 import { excerptPair, partialCapture, passages, resolvedRelationship, savedFallback, words } from "./brief-evidence.js";
+import { refineExcerpt } from "./brief-excerpt.js";
 
 // Presentation labels are deliberately narrower than the evaluator taxonomy.
 // A model category alone is not evidence for an offer, result or instruction.
@@ -222,7 +223,7 @@ function capturedList(parts, kind) {
   return { title, listIntro, items: items.slice(0,limit), more: items.length > limit };
 }
 
-export function composeBrief(entry) {
+export function composeBrief(entry, variant = "local") {
   const block = entry.evidence, item = entry.item || {};
   const text = block?.text?.trim() || "";
   const relationship = resolvedRelationship(entry.semanticEvent);
@@ -256,5 +257,7 @@ export function composeBrief(entry) {
   const title = excerpt().title;
   if (!title || title.length > 480) return { ...base, mode: "excerpt", title: "Read the full passage in Source" };
   const detail = excerpt().detail || parts.find(p => p !== title && p.length <= 180 && caution.test(p));
-  return { ...base, mode: "excerpt", title, detail };
+  const view = { ...base, mode: "excerpt", title, detail };
+  if (variant === "baseline") return view;
+  return refineExcerpt(view, entry, parts, text);
 }

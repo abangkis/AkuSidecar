@@ -1,4 +1,5 @@
 import { formats } from "./brief-patterns.js";
+import { evidenceRanges, excerptContexts } from "./brief-evidence.js";
 
 const glyphs = {
   opportunity: "M3 7h18v13H3z M8 7V4h8v3 M3 11l9 3 9-3 M12 13v3",
@@ -32,7 +33,7 @@ function icon(kind) {
 function basis(view, block) {
   if (view.mode === "archive") return "Saved AI summary";
   if (view.mode === "original") return "Original wording";
-  if (view.mode === "excerpt") return "Source excerpt";
+  if (view.mode === "excerpt") return view.gaps ? "Source excerpts" : "Source excerpt";
   if (view.items) return view.more ? "List excerpt" : "From the post";
   if (view.chart) return "Local comparison of reported counts";
   if (view.kind === "research") return "Reported test";
@@ -66,12 +67,81 @@ export function provenance(block, { formatDate, sourceLabel }) {
     .filter(Boolean).join(" · ");
 }
 
+function contextDisclosure(text) {
+  const container = node("div", "", "brief-omission");
+  const trigger = node("button", "Show skipped text");
+  trigger.type = "button";
+  trigger.setAttribute("aria-expanded", "false");
+  const passage = node("p", text);
+  passage.hidden = true;
+  trigger.addEventListener("click", () => {
+    passage.hidden = !passage.hidden;
+    trigger.textContent = passage.hidden ? "Show skipped text" : "Hide skipped text";
+    trigger.setAttribute("aria-expanded", String(!passage.hidden));
+  });
+  container.append(trigger, passage);
+  return container;
+}
+
+function excerptPassages(body, view, text) {
+  body.classList.add("brief-paired");
+  const { fact, limit, label } = view.focus || { fact: view.emphasis };
+  const contexts = excerptContexts(view, text);
+  [view.title, view.detail, view.note].forEach((passage, index) => {
+    if (!passage) return;
+    if (contexts[index]) body.append(contextDisclosure(contexts[index]));
+    if (index === limit) {
+      const line = node("p", "", "brief-limit");
+      line.append(node("strong", label), node("span", passage));
+      body.append(line);
+    } else {
+      body.append(index === fact ? node("h3", passage, "brief-lead") : node("p", passage, "brief-context"));
+    }
+    if (view.gaps?.[index] && !contexts[index]) {
+      const line = body.lastElementChild;
+      line.classList.add("brief-gap");
+      line.setAttribute("aria-description", "A passage was omitted. Open View evidence for the full context.");
+    }
+  });
+}
+
+// Preserve the complete source, whitespace and attribution. Never guess which
+// occurrence to highlight when the same wording occurs more than once.
+function appendEvidence(section, text, view) {
+  const quote = node("blockquote");
+  const ranges = evidenceRanges(view, text);
+  if (!ranges.length) {
+    quote.textContent = text;
+  } else {
+    let offset = 0;
+    for (const [index, { value, start, restriction, jump: needsJump }] of ranges.entries()) {
+      const highlight = node("mark", value, restriction ? "brief-restriction" : "brief-origin");
+      quote.append(document.createTextNode(text.slice(offset, start)), highlight);
+      if (needsJump) {
+        const jump = node("button", offset ? "Jump to passage " + (index + 1) : "Jump to excerpt", "brief-jump");
+        jump.type = "button";
+        highlight.tabIndex = -1;
+        jump.addEventListener("click", () => {
+          highlight.focus({ preventScroll: true });
+          highlight.scrollIntoView({ block: "center", behavior: "instant" });
+        });
+        section.append(jump);
+      }
+      offset = start + value.length;
+    }
+    quote.append(document.createTextNode(text.slice(offset)));
+  }
+  section.append(quote);
+}
+
 export function drawBrief(host, entry, view, helpers) {
   const block = entry.evidence, item = entry.item;
   const meta = node("div", "", "brief-meta");
   meta.append(icon(view.kind), node("strong", formats.get(view.kind)), node("span", view.subject || basis(view, block)));
   const body = node("div", "", "brief-body");
-  body.append(node(view.kind === "question" ? "blockquote" : "h3", view.title, "brief-lead"));
+  const separated = view.focus || view.emphasis || view.gaps;
+  if (separated) excerptPassages(body, view, block.text);
+  else body.append(node(view.kind === "question" ? "blockquote" : "h3", view.title, "brief-lead"));
   if (view.facts?.length) {
     const list = node("dl", "", "brief-facts");
     for (const [key, value] of view.facts) {
@@ -109,8 +179,8 @@ export function drawBrief(host, entry, view, helpers) {
     if (view.more) body.append(node("small", "More items in Source.", "brief-relationship"));
   }
   if (view.chart) body.append(chart(view.chart));
-  if (view.detail) body.append(node("p", view.detail, "brief-detail"));
-  if (view.note) body.append(node("p", view.note, "brief-note"));
+  if (!separated && view.detail) body.append(node("p", view.detail, "brief-detail"));
+  if (!separated && view.note) body.append(node("p", view.note, "brief-note"));
   if (view.relationship && view.relationship !== "Possible overlap") {
     body.append(node("p", view.relationship, "brief-relationship"));
   }
@@ -125,7 +195,7 @@ export function drawBrief(host, entry, view, helpers) {
     createdAt: entry.createdAt
   }, helpers)));
   if (view.mode !== "original" && block?.text) {
-    current.append(node("blockquote", block.text));
+    appendEvidence(current, block.text, view);
   }
   if (view.job) {
     const [job] = block.attachments;

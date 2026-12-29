@@ -1,0 +1,82 @@
+[
+  {
+    "group": "opportunity",
+    "contentType": "announcement",
+    "author": "Oriole Press",
+    "text": "Applications are open for the winter printmaking residency at Oriole Press in Brighton. We reimburse travel expenses. Payment requires original receipts. Residents will have access to the press room and a small library throughout their stay.",
+    "summary": "Oriole Press opens applications for its winter residency in Brighton.",
+    "fact": "reimburse travel expenses",
+    "condition": "requires original receipts",
+    "question": "What can residents claim, and what must they provide?",
+    "choices": [
+      "Travel expenses with original receipts",
+      "Materials with original receipts",
+      "Travel expenses with a booking email"
+    ],
+    "correct": 0
+  },
+  {
+    "group": "release",
+    "contentType": "release",
+    "author": "Teras Catatan",
+    "text": "Pembaruan Teras Catatan memudahkan relawan memeriksa arsip kunjungan ketika berada di lapangan. Dokumen dapat dibaca luring. Akses luring hanya tersedia untuk dokumen yang sudah diunduh. Daftar perubahan lengkap tersedia di halaman bantuan aplikasi kami.",
+    "summary": "Teras Catatan updates the archive reader for volunteers working in the field.",
+    "fact": "Dokumen dapat dibaca luring",
+    "condition": "dokumen yang sudah diunduh",
+    "question": "Apa yang bisa dilakukan relawan setelah pembaruan?",
+    "choices": [
+      "Menyunting semua dokumen tanpa koneksi",
+      "Membaca dokumen yang sudah diunduh tanpa koneksi",
+      "Menyunting dokumen unduhan tanpa koneksi"
+    ],
+    "correct": 1
+  },
+  {
+    "group": "research",
+    "contentType": "research",
+    "author": "Northgate Lab",
+    "text": "Our field study compared two styles of signage for cyclists at busy intersections. Navigation accuracy improved. The effect appeared only on routes with separate cycle lanes. The research group is preparing a public map of the intersections.",
+    "summary": "A field study compares two types of signage for cyclists at busy intersections.",
+    "fact": "Navigation accuracy improved",
+    "condition": "only on routes with separate cycle lanes",
+    "question": "What difference did the study report?",
+    "choices": [
+      "Faster travel on routes with separate cycle lanes",
+      "Better navigation on all routes in the study",
+      "Better navigation on routes with separate cycle lanes"
+    ],
+    "correct": 2
+  },
+  {
+    "group": "story",
+    "contentType": "other",
+    "author": "Ayu",
+    "text": "Pengalaman saya berbagi ruang kerja di dekat rumah mengubah rutinitas selama musim hujan. Ongkos perjalanan saya turun. Penghematan hanya terjadi ketika saya bisa berjalan kaki. Sesekali saya masih berangkat ke kantor lama untuk bertemu rekan kerja.",
+    "summary": "Ayu describes a change in her routine after sharing a local workspace during the rainy season.",
+    "fact": "Ongkos perjalanan saya turun",
+    "condition": "ketika saya bisa berjalan kaki",
+    "question": "Perubahan apa yang dialami Ayu?",
+    "choices": [
+      "Ongkos lebih rendah setiap kali ke kantor lama",
+      "Ongkos lebih rendah saat bisa berjalan kaki",
+      "Waktu perjalanan lebih singkat saat hujan"
+    ],
+    "correct": 1
+  },
+  {
+    "group": "control",
+    "contentType": "other",
+    "author": "Westhaven Library",
+    "text": "Please return borrowed books to the front desk. The outdoor chute is closed.",
+    "summary": "Book returns at the library.",
+    "fact": "",
+    "condition": "",
+    "question": "Where should borrowers take their books?",
+    "choices": [
+      "To the reading room",
+      "To the outdoor chute",
+      "To the front desk"
+    ],
+    "correct": 2
+  }
+]

@@ -107,6 +107,33 @@ export function excerptPair(parts, summary) {
   return { title: lead.text, detail: other?.text };
 }
 
+export function evidenceRanges(view, text, includeContext = false) {
+  if (view.mode !== "excerpt" || (!view.focus && !view.trace) || text.length > 12000) return [];
+  const ranges = [];
+  let offset = 0;
+  for (const [index, value] of [view.title, view.detail, view.note].entries()) {
+    if (!value || (!includeContext && view.focus && index !== view.focus.fact && index !== view.focus.limit)) continue;
+    const start = text.indexOf(value);
+    if (start < offset || start !== text.lastIndexOf(value)) return [];
+    ranges.push({ value, start, restriction: index === view.focus?.limit, jump: start - offset > 320 });
+    offset = start + value.length;
+  }
+  return ranges;
+}
+
+// The disclosure is optional. Keep the original whitespace between the
+// anchors and defer long or ambiguous gaps to the full evidence view.
+export function excerptContexts(view, text) {
+  if (!view.gaps) return [];
+  const ranges = evidenceRanges(view, text, true);
+  return ranges.map(({start}, i) => {
+    if (!i || !view.gaps[i]) return "";
+    const previous = ranges[i - 1];
+    const gap = text.slice(previous.start + previous.value.length, start).trim();
+    return gap.length <= 600 ? gap : "";
+  });
+}
+
 export function briefRevision(entry) {
   const b = entry.evidence, item = entry.item, event = entry.semanticEvent;
   const attachment = b?.attachments?.length === 1 && b.attachments[0];
@@ -119,6 +146,7 @@ export function briefRevision(entry) {
     Boolean(b?.media?.length),
     attachment?.kind, attachment?.title, attachment?.subtitle, attachment?.detail,
     item?.author, item?.publishedAt, item?.whatChanged, item?.evidenceState,
+    item?.knowledgeDelta,
     entry.assessment?.contentType, event?.eventId, event?.corrected, event?.correctionId,
     event?.relation, event?.confidence, event?.unresolved, globalThis.document?.documentElement?.lang];
 }

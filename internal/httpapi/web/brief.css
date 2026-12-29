@@ -44,10 +44,10 @@ aku-brief .brief-meta {
   stroke-linejoin: round;
   stroke-linecap: round;
 }
-.brief-meta strong { font-size: .75em; font-weight: 700; letter-spacing: .095em; text-transform: uppercase; }
+.brief-meta strong { font-size: .87em; font-weight: 650; letter-spacing: .01em; }
 .brief-meta span { font-size: .84em; color: var(--muted); }
 .brief-meta span::before { content: "·"; color: #879c94; margin-inline-end: 8px; }
-.brief-body, .brief-comparison:not(:empty) { display: grid; gap: 12px; max-width: 45em; }
+.brief-body, .brief-comparison:not(:empty) { display: grid; gap: 12px; max-width: 68ch; }
 .brief-body > *, .brief-comparison > * { min-width: 0; margin: 0; }
 aku-brief .brief-body .brief-lead {
   margin: 0;
@@ -59,6 +59,63 @@ aku-brief .brief-body .brief-lead {
   white-space: pre-line;
 }
 aku-brief[data-mode="excerpt"] .brief-body .brief-lead { font-size: 1.12em; font-weight: 570; line-height: 1.4; }
+aku-brief[data-mode="excerpt"] .brief-paired .brief-lead {
+  font-size: clamp(1.12rem, 1.19em, 1.5rem);
+  font-weight: 650;
+  letter-spacing: -.018em;
+  line-height: 1.32;
+  text-wrap: balance;
+}
+.brief-paired { gap: .6em; font-variant-numeric: tabular-nums; }
+.brief-context { font-size: .96em; line-height: 1.5; color: color-mix(in srgb, var(--text) 75%, var(--muted)); text-wrap: pretty; }
+.brief-gap:not(.brief-limit)::before, .brief-limit.brief-gap span::before {
+  content: "… ";
+  color: var(--muted);
+  font-weight: 500;
+}
+.brief-body > .brief-omission { margin-block: -.26em; }
+.brief-omission button {
+  display: inline-flex;
+  align-items: center;
+  gap: .55em;
+  min-height: 32px;
+  padding: 3px 5px 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-weight: 550;
+  line-height: 1.35;
+  font-size: .87em;
+  cursor: pointer;
+}
+.brief-omission button::before { content: "⋯"; font-size: 1.25em; line-height: 1; }
+.brief-omission button[aria-expanded="true"]::before { content: "−"; }
+.brief-omission button:hover { color: var(--brief-tone); }
+.brief-omission button:focus-visible { outline: 2px solid var(--brief-tone); outline-offset: 2px; }
+.brief-omission p[hidden] { display: none; }
+.brief-omission p {
+  margin: .25em 0 .55em;
+  padding-inline-start: .85em;
+  border-inline-start: 2px solid var(--line-strong);
+  white-space: pre-wrap;
+  color: var(--text);
+  font-size: .96em;
+  line-height: 1.5;
+}
+.brief-limit {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: .16em .72em;
+  padding: .58em .8em;
+  border-inline-start: 2px solid var(--brief-tone);
+  border-radius: 0 8px 8px 0;
+  background: color-mix(in srgb, var(--brief-tone) 6%, transparent);
+  font-size: .95em;
+  text-wrap: pretty;
+}
+.brief-limit strong { font-size: .88em; color: var(--brief-tone); font-weight: 650; }
 aku-brief .brief-body blockquote.brief-lead { font: 1.46em/1.43 Georgia, serif; letter-spacing: -.018em; }
 .brief-detail, .brief-facts, .brief-steps { font-size: .98em; }
 .brief-facts { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 7px 16px; }
@@ -111,7 +168,16 @@ aku-brief .brief-body blockquote.brief-lead { font: 1.46em/1.43 Georgia, serif; 
 .brief-evidence[open] summary::before { transform: rotate(90deg); }
 .brief-evidence summary:hover, .brief-topic-toggle:hover { color: var(--accent); }
 .brief-evidence section:not(:empty), .brief-personal:not(:empty) { padding-block: 12px; border-top: 1px solid var(--line); }
-.brief-evidence blockquote { margin: .5em 0 0; white-space: pre-wrap; color: var(--text); }
+.brief-evidence blockquote { margin: .5em 0 0; white-space: pre-wrap; color: var(--text); max-width: 68ch; line-height: 1.55; }
+.brief-evidence mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--brief-tone) 19%, transparent);
+  box-decoration-break: clone;
+  border-radius: 3px;
+}
+.brief-evidence .brief-restriction { text-decoration: underline; text-decoration-color: var(--brief-tone); text-underline-offset: .2em; }
+.brief-jump { display: block; color: var(--brief-tone); background: none; border: 0; padding: 8px 0; font: inherit; cursor: pointer; }
+.brief-evidence :is(summary, .brief-jump, mark):focus-visible { outline: 2px solid var(--brief-tone); outline-offset: 3px; border-radius: 4px; }
 .brief-evidence small { display: block; margin-top: .4em; font-size: .94em; }
 .brief-topic-toggle { background: none; color: var(--text); border: 1px solid var(--line-strong); border-radius: 8px; padding: 8px 12px; white-space: normal; font-size: 1em; }
 .brief-personal p { margin: .45em 0 0; color: var(--brief-tone); }
@@ -123,6 +189,7 @@ aku-brief .brief-body blockquote.brief-lead { font: 1.46em/1.43 Georgia, serif; 
   .reading-post .brief-layout { padding: 14px 14px 6px; }
   .brief-chart > div { grid-template-columns: 5.5em 1fr 2.7em; gap: 7px; }
   .brief-facts { gap: 6px 10px; }
+  .brief-limit { grid-template-columns: 1fr; }
   .brief-change { gap: 8px; padding-inline: 10px; }
   .brief-evidence summary { padding-block: 12px; }
   #timeline-panel .reading-post .brief-toolbar > .reading-byline { padding-bottom: 8px; }

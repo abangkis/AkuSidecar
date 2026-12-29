@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<title>Brief · Reading exercise</title>
+<style>
+*{box-sizing:border-box}body{background:#111916;color:#e6f0ec;font:17px/1.55 system-ui;margin:0}
+main{max-width:680px;margin:clamp(18px,6vh,78px) auto;padding:0 18px 36px}
+header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{padding-bottom:16px;border-bottom:1px solid #40544d;color:#a3e2c6;font-weight:650;font-size:14px}
+small,summary,footer,aside{color:#b7c9c3;font-size:14px}
+article{background:#1b2824;padding:20px;border-radius:16px;border:1px solid #344d44;margin:22px 0}
+#question:focus{outline:none}
+h1{font-size:clamp(25px,5vw,36px);line-height:1.2}h2{font-size:19px;line-height:1.45;font-weight:600}
+p,h2{margin:12px 0}button,select{font:inherit;border:1px solid #53786b;background:#1b2824;color:inherit;border-radius:10px;padding:10px 15px;cursor:pointer}
+button:hover,button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid #a3e2c6;outline-offset:2px}
+button.primary{background:#a3e2c6;color:#0c241c;font-weight:650}
+#choices{display:grid;gap:9px;margin:14px 0}#choices button{text-align:left}
+summary{cursor:pointer}details{border-top:1px solid #40544d;padding-top:10px;margin-top:18px}
+details p{font-size:16px;white-space:pre-line}em{color:#ffd497;font-style:normal}footer{margin:20px 0}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}table{width:100%;font-size:14px;text-align:left;border-collapse:collapse}
+td,th{padding:10px 4px;border-bottom:1px solid #40544d} [hidden]{display:none!important}
+article .context{font:inherit;color:#ccddd5}
+article .fact{font-size:1.16em;line-height:1.32;font-weight:650}
+article .scope{border-inline-start:2px solid #a3e2c6;padding:8px 12px;background:#233b32}
+article .scope::before{content:attr(data-label);color:#a3e2c6;display:block;font-size:.86em;font-weight:650}
+article .gap::before{content:"… ";color:#b7c9c3}
+article mark{background:#365c50;color:inherit;border-radius:3px}
+article .condition{text-decoration:underline;text-underline-offset:.2em}
+</style>
+<main>
+<header><span>AKUBROWSER &nbsp; / &nbsp; BRIEF</span><span id="progress">Reading exercise</span></header>
+<section id="intro">
+<h1>What did the post say?</h1>
+<p>Read 20 short posts in English and Indonesian. Choose the answer each one supports. Open the source whenever you need it. Then rate how much effort the question took.</p>
+<p>All posts are fictional. Accuracy comes first. Time pauses while this tab is hidden. Answers stay in this tab and disappear on reload.</p>
+<footer><label>Reader group &nbsp;<select id="rotation"><option value="0">A</option><option value="1">B</option></select></label>
+<button class="primary" id="start">Start reading</button></footer>
+<aside>Use the next group for each new reader. Take the exercise only once.</aside>
+</section>
+<section id="trial" hidden>
+<article><small id="byline"></small><h2 id="lead"></h2><p id="detail"></p><p id="note"></p><em id="warning"></em>
+<details id="source"><summary>View source</summary><p id="text"></p></details></article>
+<h2 id="question" tabindex="-1"></h2><div id="choices"></div>
+</section>
+<section id="results" hidden><h1>Reading results</h1>
+<p>These scores describe one reading session. Median time counts correct answers only. More readers are needed for a comparison.</p>
+<table><thead><tr><th>Version</th><th>Correct</th><th>Median time</th><th>Source used</th></tr></thead><tbody id="scores"></tbody></table>
+<p id="effort"></p>
+<details><summary>Session details</summary><pre id="record"></pre></details></section>
+</main>
+<script>
+/* study schedule */
+const rows = /* synthetic data */;
+const el = id => document.getElementById(id);
+const results = [];
+let deck, started, elapsed, opened;
+function pause() {
+  if (started != null) elapsed += performance.now() - started;
+  started = null;
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) pause();
+  else if (elapsed != null) started = performance.now();
+});
+function choices(labels, act) {
+  el("choices").replaceChildren(...labels.map((label, i) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.onclick = () => act(i);
+    return b;
+  }));
+  el("question").focus({preventScroll:true});
+}
+function advance() {
+  if (results.length === deck.length) return finish();
+  const t = deck[results.length], view = t.view;
+  el("trial").hidden = false;
+  el("progress").textContent = (results.length + 1) + " / " + deck.length;
+  el("byline").textContent = t.author + "  ·  " + t.label;
+  ["lead","detail","note"].forEach((key,i)=>{
+    const focus = view.focus;
+    const primary = focus?.fact ?? view.emphasis;
+    el(key).className = !focus && !view.emphasis && !view.gaps ? "" :
+      i === primary ? "fact" : i === focus?.limit ? "scope" : "context";
+    if (view.gaps?.[i]) el(key).classList.add("gap");
+    el(key).dataset.label = focus?.label || "";
+  });
+  for (const [id, value] of Object.entries({lead:view.title,detail:view.detail,note:view.note,warning:view.warnings.join(" "),text:t.text,question:t.question})) {
+    el(id).textContent = value || "";
+    el(id).hidden = !value;
+  }
+  const spans = t.ranges[t.variant];
+  if (spans.length) {
+    let offset = 0;
+    el("text").replaceChildren();
+    for (const {start, value, restriction} of spans) {
+      const mark = document.createElement("mark");
+      if (restriction) mark.className = "condition";
+      mark.textContent = value;
+      el("text").append(t.text.slice(offset, start), mark);
+      offset = start + value.length;
+    }
+    el("text").append(t.text.slice(offset));
+  }
+  el("source").open = false;
+  el("source").hidden = view.mode === "original";
+  opened = false;
+  el("source").ontoggle = () => { if (el("source").open) opened = true; };
+  choices(t.choices, answer => {
+    pause();
+    const sample = {post:t.post, group:t.group, variant:t.variant, correct:answer === t.correct,
+      ms:Math.round(elapsed), source:opened || el("source").open};
+    elapsed = null;
+    el("question").textContent = "How much effort did this take?";
+    choices(["Low", "Moderate", "High"], effort => {
+      results.push({...sample, effort:effort+1});
+      advance();
+    });
+  });
+  window.scrollTo(0,0);
+  elapsed = 0;
+  started = document.hidden ? null : performance.now();
+}
+function finish() {
+  el("trial").hidden = true;
+  el("results").hidden = false;
+  el("progress").textContent = "Complete";
+  ["B1–B5","Local+"].forEach((label, i) => {
+    const r = results.filter(x => x.variant === i).sort((a,b) => a.ms-b.ms);
+    const row = el("scores").insertRow();
+    const times = r.filter(x => x.correct).map(x => x.ms);
+    const n = times.length, median = n ? ((times[(n-1)>>1]+times[n>>1])/2000).toFixed(1)+" s" : "—";
+    for (const value of [label,n+"/"+r.length,median,r.filter(x=>x.source).length]) {
+      row.insertCell().textContent = value;
+    }
+    const effort = [1,2,3].map(level => r.filter(x=>x.effort===level).length);
+    el("effort").append(label+" effort · "+effort[0]+" low, "+effort[1]+" moderate, "+effort[2]+" high.",document.createElement("br"));
+  });
+  el("record").textContent = JSON.stringify({rotation:el("rotation").value,results},null,2);
+  window.scrollTo(0,0);
+}
+el("start").onclick = () => {
+  deck = schedule(rows, Number(el("rotation").value));
+  el("intro").hidden = true;
+  advance();
+};
+</script>
+</html>

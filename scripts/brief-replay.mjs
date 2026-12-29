@@ -3,7 +3,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { composeBrief } from "../internal/httpapi/web/brief-patterns.js";
-import { partialCapture, words } from "../internal/httpapi/web/brief-evidence.js";
+import { evidenceRanges, excerptContexts, partialCapture, words } from "../internal/httpapi/web/brief-evidence.js";
 
 const start = "2026-12-24";
 const end = "2026-12-27T13:28:19Z";
@@ -40,6 +40,38 @@ export function passageAudit(view, block) {
     ...(view.change || []).map(([,value])=>value)
   ].filter(Boolean);
   return { passages:fields.length, assembled:fields.filter(value=>!source.includes(plain(value))).length };
+}
+
+// Excerpt-only B6 comparison. Use the same corrected text, assessment and
+// final event for both variants. Return only counts and flags to the caller.
+export function localExcerptAudit(entry, view = composeBrief(entry)) {
+  const base = composeBrief(entry, "baseline");
+  if (base.mode !== "excerpt") return null;
+  const text = entry.evidence.text;
+  const body = v => [v.title, v.detail, v.note].filter(Boolean);
+  const before = body(base), after = body(view);
+  const changed = before.join(" ") !== after.join(" ");
+  const spans = evidenceRanges(view, text);
+  const counts = lines => lines.join(" ").match(/(?:\p{Sc}\s*)?\d+(?:[.,:]\d+)*(?:%|[x×])?/gu) || [];
+  const present = new Set(counts(after));
+  return {
+    noDigits: !/\d/.test(text), traceable: spans.length > 0, jump: spans.some(s => s.jump),
+    changed, withGaps: Boolean(view.gaps), inlineContext: excerptContexts(view, text).some(Boolean),
+    paired: Boolean(view.focus),
+    differentEmphasis: Boolean(view.focus || view.emphasis),
+    unchangedFallback: !view.trace && !changed,
+    omittedPassage: before.some(p => !after.includes(p)),
+    removedQuantity: counts(before).some(n => !present.has(n)),
+    addedOutsideSource: after.some(p => !before.includes(p) && !text.includes(p)),
+    addedOverBudget: changed && words(after.join(" ")) > 45
+  };
+}
+
+function summarizeExcerpts(rows) {
+  const excerpts = rows.map(row => row.excerptAudit).filter(Boolean);
+  const totals = list => ({n:list.length, ...Object.fromEntries(Object.keys(excerpts[0] || {})
+    .filter(k => k !== "noDigits").map(k => [k, count(list, r => r[k])]))});
+  return {all:totals(excerpts), withoutDigits:totals(excerpts.filter(r => r.noDigits))};
 }
 
 function group(rows) {
@@ -93,10 +125,12 @@ export function historicalBriefAudit(filename) {
       // of which rows the current page, grouping or visibility filters select.
       const actual = row.evidence_json ? JSON.parse(row.evidence_json) :
         blocks[0] || (row.evidence_snapshot_json && JSON.parse(row.evidence_snapshot_json));
-      const projectedView = composeBrief({ ...entry, evidence:actual });
+      const projectedEntry = { ...entry, evidence:actual };
+      const projectedView = composeBrief(projectedEntry);
       const rendered = visibleBriefText(projectedView), raw = actual?.text || "";
       projected.push({ mode:projectedView.mode, override:!!row.evidence_json, differentText:text!==raw,
         differentBrief:brief!==rendered, partial:partialCapture(actual), ...passageAudit(projectedView,actual),
+        excerptAudit:localExcerptAudit(projectedEntry, projectedView),
         oldMiss:numericMisses(item.whatChanged || "",raw), newMiss:numericMisses(rendered,raw),
         sourceWords:words(raw), oldWords:words(item.whatChanged), newWords:words(rendered) });
       return {
@@ -122,6 +156,7 @@ export function historicalBriefAudit(filename) {
     return { start, end, sources: frequency(rows.map(r => r.source)), algorithms: frequency(rows.map(r => r.algo)),
       evaluator: frequency(rows.map(r => r.type)), modes: frequency(rows.map(r => r.mode)), totals: group(rows),
       captured: count(rows, r => r.hasCapture), bothSummaryFields: count(rows, r => r.both),
+      localPlus: summarizeExcerpts(projected),
       projected: { ...group(projected), overrides:count(projected,r=>r.override),
         differentText:count(projected,r=>r.differentText), differentBrief:count(projected,r=>r.differentBrief) },
       resolved: count(rows, r => r.final), corrected: count(rows, r => r.corrected), uncertain: count(rows, r => r.unresolved),

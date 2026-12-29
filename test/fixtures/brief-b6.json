@@ -1,0 +1,242 @@
+[
+  {
+    "group": "opportunity",
+    "contentType": "hiring",
+    "author": "Fern Workshop",
+    "text": "Applications are open for the summer furniture residency at our riverside wood shop. The workshop covers 320 euros in materials per resident. Only residents who finish the safety course qualify. A community exhibition will follow in September.",
+    "summary": "Applications are open for the summer furniture residency with 320 euros toward materials.",
+    "fact": "320 euros",
+    "condition": "safety course qualify",
+    "question": "What can a resident receive, and on what terms?",
+    "choices": [
+      "320 euros for travel after the course",
+      "320 euros for materials after the course",
+      "320 euros for materials on acceptance"
+    ],
+    "correct": 1
+  },
+  {
+    "group": "opportunity",
+    "contentType": "announcement",
+    "author": "Juniper Lab",
+    "text": "Our open call for visiting illustrators offers space in a shared studio downtown. The studio team will host informal talks with local artists throughout the winter. The offer excludes weekend access. Each visitor gets 15 hours of printing time.",
+    "summary": "Open call for visiting illustrators in a shared studio downtown.",
+    "fact": "15 hours",
+    "condition": "excludes weekend access",
+    "question": "What does the studio offer?",
+    "choices": [
+      "15 hours of printing on weekdays",
+      "15 hours of printing including weekends",
+      "15 sessions of printing on weekdays"
+    ],
+    "correct": 0
+  },
+  {
+    "group": "opportunity",
+    "contentType": "announcement",
+    "author": "Pine School",
+    "text": "We invite independent teachers to design a new science lesson in our garden. The school pays 600 dollars per team. Payment requires a finished lesson plan. Each team can bring teaching materials from home and work with our gardener.",
+    "summary": "The school invites independent teachers to design a new science lesson in the garden. 600 dollars.",
+    "fact": "600 dollars",
+    "condition": "requires a finished",
+    "question": "When and how much does the school pay?",
+    "choices": [
+      "600 dollars per teacher on completion",
+      "600 dollars per team in advance",
+      "600 dollars per team on completion"
+    ],
+    "correct": 2
+  },
+  {
+    "group": "release",
+    "contentType": "release",
+    "author": "Birch Audio",
+    "text": "Birch Audio now has a recovery window for discarded recordings on the desktop. The activity log shows deletion dates next to the names of the original editors. Deleted clips remain recoverable for 14 days. Recovery works only with local projects.",
+    "summary": "Birch Audio recovery window for discarded recordings on the desktop is 14 days.",
+    "fact": "14 days",
+    "condition": "only with local",
+    "question": "Which recordings can be recovered?",
+    "choices": [
+      "Local clips for 14 days",
+      "Cloud clips for 14 days",
+      "Local clips for 14 hours"
+    ],
+    "correct": 0
+  },
+  {
+    "group": "release",
+    "contentType": "release",
+    "author": "Lagoon Mail",
+    "text": "The new export panel in Lagoon Mail turns project conversations into print archives. A single file holds up to 80 messages. The archive does not include inline images. Folder colors and custom labels appear in the preview pane.",
+    "summary": "Lagoon Mail export panel turns project conversations into print archives.",
+    "fact": "80 messages",
+    "condition": "not include inline",
+    "question": "What is in the exported file?",
+    "choices": [
+      "80 messages per folder with images",
+      "Up to 80 messages including images",
+      "Up to 80 messages without images"
+    ],
+    "correct": 2
+  },
+  {
+    "group": "release",
+    "contentType": "release",
+    "author": "Stone Maps",
+    "text": "Stone Maps brings a new offline atlas to the watch app for walkers. The watch can store six regions. Downloads require a phone on Wi-Fi. The maps include contour lines and labels for paths maintained by local walking clubs.",
+    "summary": "Stone Maps brings an offline atlas to the watch app for walkers.",
+    "fact": "store six regions",
+    "condition": "require a phone",
+    "question": "What does the watch support?",
+    "choices": [
+      "Six regions downloaded over cellular",
+      "Six regions downloaded with a phone on Wi-Fi",
+      "Six tracks downloaded with a phone on Wi-Fi"
+    ],
+    "correct": 1
+  },
+  {
+    "group": "research",
+    "contentType": "research",
+    "author": "Dune Lab",
+    "text": "Our field study compared two low-cost sensors for measuring humidity in coastal gardens. The newer device lasted 18 weeks on one battery. The trial covered only shaded sites. The team plans to publish the raw measurements in a separate report.",
+    "summary": "Our field study compared two low-cost sensors for measuring humidity in coastal gardens. 18 weeks.",
+    "fact": "18 weeks",
+    "condition": "only shaded sites",
+    "question": "Which result did the study establish?",
+    "choices": [
+      "18 weeks at sunny sites",
+      "18 days at shaded sites",
+      "18 weeks at shaded sites"
+    ],
+    "correct": 2
+  },
+  {
+    "group": "research",
+    "contentType": "research",
+    "author": "Port Survey",
+    "text": "Our survey tracked commuting habits among workers at the new harbor terminal this spring. A separate report on bus use is due later in the year. The survey excludes night shifts. Cycling accounted for 23% of trips.",
+    "summary": "Our survey tracked commuting habits among workers at the new harbor terminal this spring.",
+    "fact": "23% of trips",
+    "condition": "excludes night shifts",
+    "question": "What does the cycling figure cover?",
+    "choices": [
+      "23% of workers across all shifts",
+      "23% of trips excluding night shifts",
+      "23% of trips including night shifts"
+    ],
+    "correct": 1
+  },
+  {
+    "group": "research",
+    "contentType": "research",
+    "author": "Grove Institute",
+    "text": "Our lab compared three insulation materials in a small cabin during the winter. Wool reduced heat loss by 9%. The effect appeared only in dry weather. A local building cooperative supplied the panels for the experiment last year.",
+    "summary": "Our lab compared three insulation materials in a small cabin during the winter. 9%.",
+    "fact": "by 9%",
+    "condition": "only in dry",
+    "question": "What changed in the cabin?",
+    "choices": [
+      "9% less heat loss in dry weather",
+      "9% less heat loss in all weather",
+      "9% less fuel use in dry weather"
+    ],
+    "correct": 0
+  },
+  {
+    "group": "story",
+    "contentType": "other",
+    "author": "Rina",
+    "text": "My experience making lunch ahead of time surprised me during the busy season. I saved about 25 minutes each morning. I counted only weekdays at home. My partner helped choose recipes and wrote the shopping list for the first week.",
+    "summary": "My experience making lunch ahead of time in the busy season. 25 minutes.",
+    "fact": "about 25 minutes",
+    "condition": "only weekdays",
+    "question": "What did Rina observe?",
+    "choices": [
+      "About 25 minutes every week",
+      "Exactly 25 minutes on every weekday",
+      "About 25 minutes per weekday morning at home"
+    ],
+    "correct": 2
+  },
+  {
+    "group": "story",
+    "contentType": "other",
+    "author": "Jules",
+    "text": "I spent a month keeping track of the costs of my weekend pottery stall. The stall next door sold plants and handmade paper decorations. I earned about 85 pounds per market. My estimate does not cover travel costs.",
+    "summary": "I spent a month tracking the costs of my weekend pottery stall.",
+    "fact": "about 85 pounds",
+    "condition": "not cover travel",
+    "question": "What does the estimate describe?",
+    "choices": [
+      "About 85 pounds per market before travel costs",
+      "About 85 pounds per month before travel costs",
+      "About 85 pounds per market after travel costs"
+    ],
+    "correct": 0
+  },
+  {
+    "group": "story",
+    "contentType": "other",
+    "author": "Sam",
+    "text": "My experience learning the cello as an adult changed my morning routine considerably. The teacher lent me sheet music to take home between classes. I logged only days with a lesson. I practiced for roughly 40 minutes a day.",
+    "summary": "My experience learning the cello as an adult changed my morning routine. 40 minutes.",
+    "fact": "roughly 40 minutes",
+    "condition": "only days with",
+    "question": "Which practice time did Sam report?",
+    "choices": [
+      "Exactly 40 minutes every day",
+      "Roughly 40 minutes on lesson days",
+      "Roughly 40 minutes on days without lessons"
+    ],
+    "correct": 1
+  },
+  {
+    "group": "control",
+    "contentType": "other",
+    "author": "Luz",
+    "text": "Which library has a scanner open on Sunday?",
+    "summary": "Question about library scanners.",
+    "fact": "",
+    "condition": "",
+    "question": "What does Luz want to find?",
+    "choices": [
+      "A Sunday printer",
+      "A Sunday scanner",
+      "A Saturday scanner"
+    ],
+    "correct": 1
+  },
+  {
+    "group": "control",
+    "contentType": "announcement",
+    "author": "Harbor Club",
+    "text": "The garden tour starts at noon. Bring a hat.",
+    "summary": "Garden tour at noon.",
+    "fact": "",
+    "condition": "",
+    "question": "What did the club announce?",
+    "choices": [
+      "A noon tour",
+      "A morning workshop",
+      "A canceled tour"
+    ],
+    "correct": 0
+  },
+  {
+    "group": "control",
+    "contentType": "other",
+    "author": "Sky Circle",
+    "text": "The observatory club is arranging a bus to the hill for the next evening session. Seats are assigned by lottery. The organizers will send a message to every applicant next week. The final fare will be…",
+    "summary": "The observatory club is arranging a bus for an evening session.",
+    "fact": "",
+    "condition": "",
+    "question": "What does the capture establish about the fare?",
+    "choices": [
+      "The fare is fixed at zero",
+      "The fare depends on seats",
+      "The amount is missing"
+    ],
+    "correct": 2
+  }
+]

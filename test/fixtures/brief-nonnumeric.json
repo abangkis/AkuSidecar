@@ -1,0 +1,110 @@
+[
+  {
+    "lang": "en",
+    "contentType": "opportunity",
+    "summary": "The community college invites parents to a weekend course on creating illustrated books for children.",
+    "text": "The community college invites parents to a weekend course on creating illustrated books for children. The college covers childcare costs. The subsidy applies only to families attending the whole course. A librarian will introduce the visiting artists at the start of the event.",
+    "fact": "The college covers childcare costs.",
+    "condition": "The subsidy applies only to families attending the whole course.",
+    "linked": true
+  },
+  {
+    "lang": "id",
+    "contentType": "opportunity",
+    "summary": "Pendaftaran pelatihan fasilitator untuk penggerak perpustakaan kampung dibuka mulai pekan ini di aula kota.",
+    "text": "Pendaftaran pelatihan fasilitator untuk penggerak perpustakaan kampung dibuka mulai pekan ini di aula kota. Biaya penginapan ditanggung panitia. Penggantian hanya tersedia bagi peserta dari luar provinsi. Brosur program tersedia di balai desa dan di ruang baca.",
+    "fact": "Biaya penginapan ditanggung panitia.",
+    "condition": "Penggantian hanya tersedia bagi peserta dari luar provinsi.",
+    "linked": true
+  },
+  {
+    "lang": "en",
+    "contentType": "release",
+    "summary": "Our latest desktop editor helps reporters review field notes while they are away from their desks.",
+    "text": "Our latest desktop editor helps reporters review field notes while they are away from their desks. The editor now works offline. Offline edits require a previously downloaded copy. The help page lists shortcuts for reviewing documents.",
+    "fact": "The editor now works offline.",
+    "condition": "Offline edits require a previously downloaded copy.",
+    "linked": true
+  },
+  {
+    "lang": "id",
+    "contentType": "release",
+    "summary": "Kami merilis pembaruan aplikasi jurnal untuk membantu relawan merekam cerita warga saat berada di lapangan.",
+    "text": "Kami merilis pembaruan aplikasi jurnal untuk membantu relawan merekam cerita warga saat berada di lapangan. Catatan suara tersimpan di perangkat. Hanya pemilik perangkat yang dapat memutarnya. Pilihan tema dan ukuran huruf juga tersedia di menu tampilan.",
+    "fact": "Catatan suara tersimpan di perangkat.",
+    "condition": "Hanya pemilik perangkat yang dapat memutarnya.",
+    "linked": true
+  },
+  {
+    "lang": "en",
+    "contentType": "research",
+    "summary": "Our campus study followed pairs of students through an unfamiliar neighborhood with different types of signs.",
+    "text": "Our campus study followed pairs of students through an unfamiliar neighborhood with different types of signs. Students remembered the route better. The difference disappeared when they walked alone. Next season the team will visit another district with different street names.",
+    "fact": "Students remembered the route better.",
+    "condition": "The difference disappeared when they walked alone.",
+    "linked": true
+  },
+  {
+    "lang": "id",
+    "contentType": "research",
+    "summary": "Tim kami membandingkan proses antrean di puskesmas kota sebelum dan sesudah penerapan loket bersama.",
+    "text": "Tim kami membandingkan proses antrean di puskesmas kota sebelum dan sesudah penerapan loket bersama. Waktu tunggu berkurang. Dampak itu hanya terlihat pada jam sibuk. Para petugas mendokumentasikan proses uji coba dalam laporan internal layanan warga.",
+    "fact": "Waktu tunggu berkurang.",
+    "condition": "Dampak itu hanya terlihat pada jam sibuk.",
+    "linked": true
+  },
+  {
+    "lang": "en",
+    "contentType": "story",
+    "summary": "My experience changing the way I handle incoming mail surprised me during a hectic month at work.",
+    "text": "My experience changing the way I handle incoming mail surprised me during a hectic month at work. I stopped missing important messages. The benefit lasted only until I returned to night shifts. I keep notes about my routine on a small notepad by my desk.",
+    "fact": "I stopped missing important messages.",
+    "condition": "The benefit lasted only until I returned to night shifts.",
+    "linked": true
+  },
+  {
+    "lang": "id",
+    "contentType": "story",
+    "summary": "Pengalaman saya bekerja di ruang baca dekat rumah selama liburan sekolah mengubah kebiasaan pagi saya.",
+    "text": "Pengalaman saya bekerja di ruang baca dekat rumah selama liburan sekolah mengubah kebiasaan pagi saya. Saya lebih mudah berkonsentrasi. Manfaat itu hanya terasa ketika telepon saya matikan. Sepulang kerja saya biasanya singgah di warung dekat halte bus.",
+    "fact": "Saya lebih mudah berkonsentrasi.",
+    "condition": "Manfaat itu hanya terasa ketika telepon saya matikan.",
+    "linked": true
+  },
+  {
+    "lang": "en",
+    "contentType": "opportunity",
+    "summary": "The community kitchen welcomes applications for a weekend placement in its neighborhood garden project.",
+    "text": "The community kitchen welcomes applications for a weekend placement in its neighborhood garden project. The cafe provides warm lunches. Travel subsidies are only available to members. The recruitment office is near the railway bridge.",
+    "fact": "The cafe provides warm lunches.",
+    "condition": "Travel subsidies are only available to members.",
+    "linked": false
+  },
+  {
+    "lang": "id",
+    "contentType": "release",
+    "summary": "Our public beta brings changes to the layout of the workspace for readers on small screens.",
+    "text": "Our public beta brings changes to the layout of the workspace for readers on small screens. The editor allows comments. No account is required for comments. You can reach the support desk through the menu on the left.",
+    "fact": "The editor allows comments.",
+    "condition": "No account is required for comments.",
+    "linked": false
+  },
+  {
+    "lang": "en",
+    "contentType": "research",
+    "summary": "Tim kampus membandingkan kenyamanan ruang belajar selama masa ujian akhir di perpustakaan daerah.",
+    "text": "Tim kampus membandingkan kenyamanan ruang belajar selama masa ujian akhir di perpustakaan daerah. Kenyamanan ruang belajar meningkat. Kantin hanya buka pada pagi hari. Pengelola menyiapkan laporan untuk rapat pada akhir semester ini.",
+    "fact": "Kenyamanan ruang belajar meningkat.",
+    "condition": "Kantin hanya buka pada pagi hari.",
+    "linked": false
+  },
+  {
+    "lang": "id",
+    "contentType": "story",
+    "summary": "Saya pernah mencoba mengganti kebiasaan membaca menjelang tidur selama musim liburan di rumah keluarga.",
+    "text": "Saya pernah mencoba mengganti kebiasaan membaca menjelang tidur selama musim liburan di rumah keluarga. Pengeluaran bulanan menurun. Di sisi lain, loket hanya menerima uang tunai. Kios di seberang penginapan menjual koran yang saya sukai.",
+    "fact": "Pengeluaran bulanan menurun.",
+    "condition": "Di sisi lain, loket hanya menerima uang tunai.",
+    "linked": false
+  }
+]
